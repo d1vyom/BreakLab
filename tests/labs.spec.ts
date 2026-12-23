@@ -190,3 +190,46 @@ test("review evidence locks the selected test case during execution", async ({
   await expect(run).toBeEnabled();
   await expect(selector).toBeEnabled();
 });
+
+test("tester explains the 20-step limit and recovers when steps are removed or cleared", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/#/lab/vanishing-cart/tester");
+
+  const add = button(page, "Add step");
+  const next = page.getByLabel("Next step");
+  const notice = page.getByRole("status").filter({ hasText: /Step limit/i });
+
+  for (let i = 0; i < 19; i++) await add.click();
+  await expect(add).toBeVisible();
+  await expect(next).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  await add.click();
+  await expect(add).toHaveCount(0);
+  await expect(next).toHaveCount(0);
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(/20/);
+  await expect(notice).toContainText(/remove/i);
+  await expect(notice).toContainText(/clear/i);
+
+  const box = await notice.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+
+  await expect(button(page, "Remove step 20")).toBeVisible();
+  await page.getByLabel("Field").selectOption("cart.notebook");
+  await page.getByLabel("Expected value").fill("1");
+
+  await button(page, "Remove step 20").click();
+  await expect(notice).toHaveCount(0);
+  await expect(add).toBeVisible();
+  await expect(next).toBeVisible();
+
+  await button(page, "Clear steps").click();
+  await expect(button(page, "Remove step 1")).toHaveCount(0);
+  await expect(button(page, "Clear steps")).toHaveCount(0);
+  await expect(add).toBeVisible();
+});

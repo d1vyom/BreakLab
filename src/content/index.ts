@@ -160,8 +160,10 @@ export function same(a: unknown, b: unknown): boolean {
     )
   );
 }
+export const MAX_ACTIONS = 20;
+
 export function controls(lab: Lab, trace: Action[]) {
-  if (trace.length >= 20) return [];
+  if (trace.length >= MAX_ACTIONS) return [];
   if (lab.view.kind !== "search") return lab.view.controls;
   let next = 1;
   const pending = new Map<Json, Json>();
@@ -185,7 +187,7 @@ function check(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(message);
 }
 export function validateActions(lab: Lab, trace: Action[]) {
-  check(Array.isArray(trace) && trace.length <= 20, "Invalid trace length");
+  check(Array.isArray(trace) && trace.length <= MAX_ACTIONS, "Invalid trace length");
   for (let i = 0; i < trace.length; i++) {
     check(
       controls(lab, trace.slice(0, i)).some((c) => same(c.action, trace[i])),

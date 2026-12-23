@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
-import { controls, validateActions, type Lab } from "../content";
+import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import { actionLabel } from "./Simulation";
@@ -94,7 +94,7 @@ export function Steps({
           </li>
         ))}
       </ol>
-      {items.length > 0 && (
+      {items.length > 0 ? (
         <div className={s.actions}>
           <select
             aria-label="Next step"
@@ -114,6 +114,13 @@ export function Steps({
             Add step
           </button>
         </div>
+      ) : (
+        test.actions.length >= MAX_ACTIONS && (
+          <p role="status">
+            Step limit reached ({MAX_ACTIONS} actions max). Remove a step or use
+            Clear steps to add another.
+          </p>
+        )
       )}
       {warning && <p role="alert">{warning}</p>}
       <label>
