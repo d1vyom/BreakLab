@@ -54,6 +54,36 @@ test("invalid JSON names the file and leaves out the rest of the source", () => 
   expect(error.length).toBeLessThan(200);
 });
 
+test("an unexpected token is located without quoting the source", () => {
+  const short = '{ "secret":}';
+  const long = files()[cart + "view.json"].replace('"quantity"', "secret");
+  for (const [source, line] of [
+    [short, 1],
+    [long, 17],
+  ] as const) {
+    let error: unknown;
+    try {
+      decodeCatalog({ ...files(), [cart + "view.json"]: source });
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(Error);
+    const { message, cause } = error as Error;
+    expect(message).toMatch(
+      /^labs\/vanishing-cart\/view\.json: invalid JSON\. Unexpected token/,
+    );
+    expect(message).toContain(`near line ${line}`);
+    expect(message).not.toContain("secret");
+    expect(cause).toBeUndefined();
+  }
+});
+
+test("an ID that is not text is reported like any other mismatch", () => {
+  expect(message(edit("manifest.json", ["id"], { toString: null }))).toBe(
+    'labs/vanishing-cart/manifest.json: id must be "vanishing-cart" to match the folder',
+  );
+});
+
 test.each(["manifest.json", "view.json", "fixtures.json", "candidates.json"])(
   "a missing %s is reported by name",
   (name) => {
