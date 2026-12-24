@@ -1,0 +1,134 @@
+import { expect, test } from "vitest";
+import { catalog, decodeCatalog } from "./index";
+
+const real = import.meta.glob<string>("../../labs/*/*.{json,js}", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+const cart = "../../labs/vanishing-cart/";
+
+function files(from = cart, to = from) {
+  return Object.fromEntries(
+    Object.entries(real)
+      .filter(([path]) => path.startsWith(from))
+      .map(([path, text]) => [path.replace(from, to), text]),
+  );
+}
+type Path = (string | number)[];
+function edit(name: string, path: Path, value: unknown) {
+  const map = files();
+  const root: unknown = JSON.parse(map[cart + name]);
+  const parent = path
+    .slice(0, -1)
+    .reduce((node, key) => (node as Record<string, unknown>)[key], root);
+  (parent as Record<string, unknown>)[path.at(-1)!] = value;
+  return { ...map, [cart + name]: JSON.stringify(root) };
+}
+function without(name: string) {
+  const map = files();
+  delete map[cart + name];
+  return map;
+}
+function message(map: Record<string, string>) {
+  try {
+    decodeCatalog(map);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error("Expected the catalog to be rejected");
+}
+
+test("valid folders decode to the shipped catalog", () => {
+  expect(decodeCatalog(files())).toEqual([
+    catalog.find((lab) => lab.id === "vanishing-cart"),
+  ]);
+  expect(decodeCatalog(real)).toEqual(catalog);
+});
+
+test("invalid JSON names the file and leaves out the rest of the source", () => {
+  const map = files();
+  const view = map[cart + "view.json"].trimEnd().slice(0, -1);
+  const error = message({ ...map, [cart + "view.json"]: view });
+  expect(error).toMatch(/^labs\/vanishing-cart\/view\.json: invalid JSON/);
+  expect(error.length).toBeLessThan(200);
+});
+
+test.each(["manifest.json", "view.json", "fixtures.json", "candidates.json"])(
+  "a missing %s is reported by name",
+  (name) => {
+    expect(message(without(name))).toBe(
+      `labs/vanishing-cart/${name}: file is missing`,
+    );
+  },
+);
+
+test.each(["original.js", "reference.js"])(
+  "a missing %s is reported by name",
+  (name) => {
+    expect(message(without(name))).toBe(
+      `labs/vanishing-cart/${name}: file is missing`,
+    );
+  },
+);
+
+test("a missing candidate source names the file and the candidate", () => {
+  expect(message(without("seed.js"))).toBe(
+    'labs/vanishing-cart/seed.js: file is missing for candidate "seed"',
+  );
+});
+
+test.each<[string, string, Path, unknown]>([
+  ["manifest.json", "author.name", ["author", "name"], 1],
+  ["view.json", "fields[0].format", ["fields", 0, "format"], "euros"],
+  ["fixtures.json", "[1].title", [1, "title"], ""],
+  ["candidates.json", "[0].approve", [0, "approve"], "no"],
+  // These pass the lesson schema and fail the checks for the shop view.
+  ["view.json", "initial.cart.pencil", ["initial", "cart", "pencil"], -1],
+  ["view.json", "controls[0].action", ["controls", 0, "action", "sku"], "pen"],
+  [
+    "fixtures.json",
+    "[0].expected[1].saved.notebook",
+    [0, "expected", 1, "saved", "notebook"],
+    99,
+  ],
+  ["fixtures.json", "[0]", [0, "outcomes"], {}],
+])("an invalid field in %s is located at %s", (name, shown, path, value) => {
+  const error = message(edit(name, path, value));
+  expect(error.split(": ").slice(0, 2)).toEqual([
+    "labs/vanishing-cart/" + name,
+    shown,
+  ]);
+});
+
+test("an oversized source is reported against its own file", () => {
+  const map = { ...files(), [cart + "seed.js"]: "/".repeat(16385) };
+  const error = message(map);
+  expect(error).toMatch(/^labs\/vanishing-cart\/seed\.js: /);
+  expect(error.length).toBeLessThan(200);
+});
+
+test("a copied folder reports both conflicting folders", () => {
+  const copy = files(cart, "../../labs/cart-copy/");
+  expect(message({ ...files(), ...copy })).toBe(
+    'Duplicate lab ID "vanishing-cart" in labs/cart-copy/manifest.json and labs/vanishing-cart/manifest.json',
+  );
+});
+
+test("a renamed folder asks for a matching ID", () => {
+  expect(message(files(cart, "../../labs/cart-copy/"))).toBe(
+    'labs/cart-copy/manifest.json: id must be "cart-copy" to match the folder',
+  );
+});
+
+test("a lesson-level check still names the folder", () => {
+  expect(message(edit("manifest.json", ["cause"], "nope"))).toBe(
+    "labs/vanishing-cart: Missing cause",
+  );
+});
+
+test("a broken lesson is not skipped when others are valid", () => {
+  const map = { ...real };
+  delete map[cart + "seed.js"];
+  expect(() => decodeCatalog(map)).toThrow("labs/vanishing-cart/seed.js");
+});
