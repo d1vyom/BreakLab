@@ -326,6 +326,20 @@ function describe(error: unknown, folder: string, ids: string[] = []) {
   );
 }
 
+// Some engine messages quote the source instead of giving a position.
+function jsonProblem(message: string, source: string) {
+  const quoted = message.match(
+    /^(?:(Unexpected token .+?), )?(\.{3})?"([^]*)"(?:\.{3})? is not valid JSON$/,
+  );
+  if (!quoted) return message;
+  const [, problem = "Unexpected value", clipped, excerpt] = quoted;
+  const start = source.indexOf(excerpt);
+  if (start < 0) return problem;
+  // A clipped excerpt starts ten characters before the error.
+  const line = source.slice(0, start + (clipped ? 10 : 0)).split("\n").length;
+  return `${problem} near line ${line}`;
+}
+
 /** Decodes lesson files keyed by path. Throws on the first broken lesson. */
 export function decodeCatalog(files: Files): Lab[] {
   const text = (path: string, detail = "") => {
@@ -337,16 +351,16 @@ export function decodeCatalog(files: Files): Lab[] {
   };
   const json = (path: string) => {
     const source = text(path);
+    let problem: string;
     try {
       return JSON.parse(source);
     } catch (error) {
-      throw new Error(
-        `${shown(path)}: invalid JSON. ${(error as Error).message}`,
-        { cause: error },
-      );
+      problem = jsonProblem((error as Error).message, source);
     }
+    // Thrown without a cause, because the original error can quote the source.
+    throw new Error(`${shown(path)}: invalid JSON. ${problem}`);
   };
-  const owners = new Map<unknown, string>();
+  const owners = new Map<string, string>();
   const lessons = [
     ...new Set(
       Object.keys(files).map((path) => path.replace(/[^/]*$/, "manifest.json")),
@@ -356,12 +370,14 @@ export function decodeCatalog(files: Files): Lab[] {
     .map((path) => {
       const manifest = json(path);
       const id: unknown = manifest?.id;
-      const owner = owners.get(id);
-      check(
-        id === undefined || !owner,
-        `Duplicate lab ID "${id}" in ${owner} and ${shown(path)}`,
-      );
-      owners.set(id, shown(path));
+      if (typeof id === "string") {
+        const owner = owners.get(id);
+        check(
+          !owner,
+          `Duplicate lab ID "${id}" in ${owner} and ${shown(path)}`,
+        );
+        owners.set(id, shown(path));
+      }
       return { folder: path.slice(0, path.lastIndexOf("/")), manifest };
     });
   return lessons.map(({ folder, manifest }) => {
