@@ -198,6 +198,26 @@ export function validateActions(lab: Lab, trace: Action[]) {
 function unique(keys: string[]) {
   check(new Set(keys).size === keys.length, "Duplicate ID or field");
 }
+// Adds the position inside the lab to an error thrown by a nested check.
+function within(path: PropertyKey[], run: () => void) {
+  try {
+    run();
+  } catch (error) {
+    const issues =
+      error instanceof z.ZodError
+        ? error.issues
+        : [
+            {
+              code: "custom" as const,
+              path: [],
+              message: String((error as Error).message),
+            },
+          ];
+    throw new z.ZodError(
+      issues.map((issue) => ({ ...issue, path: [...path, ...issue.path] })),
+    );
+  }
+}
 export function validateLab(input: unknown): Lab {
   const lab = schema.parse(input);
   const { view, fixtures, candidates, target } = lab;
@@ -209,8 +229,12 @@ export function validateLab(input: unknown): Lab {
   );
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
-  validateState(lab, view.initial);
-  for (const c of view.controls) actions[view.kind].parse(c.action);
+  within(["view", "initial"], () => validateState(lab, view.initial));
+  view.controls.forEach((c, i) =>
+    within(["view", "controls", i, "action"], () => {
+      actions[view.kind].parse(c.action);
+    }),
+  );
   for (const f of view.fields)
     check(formats[view.kind][f.path] === f.format, "Unknown field");
   check(
@@ -224,18 +248,25 @@ export function validateLab(input: unknown): Lab {
   );
   const variants = ["original", ...candidates.map((c) => c.id)];
   unique([...variants, "reference"]);
-  for (const f of fixtures) {
-    validateActions(lab, f.actions);
-    check(f.actions.length === f.expected.length, "Missing snapshot");
-    for (const state of f.expected) validateState(lab, state);
-    check(
-      Object.keys(f.outcomes).length === variants.length &&
-        variants.every((key) => Object.hasOwn(f.outcomes, key)),
-      "Missing variant",
-    );
-    for (const o of Object.values(f.outcomes))
-      check(o === "pass" || o.step <= f.actions.length, "Invalid failure step");
-  }
+  fixtures.forEach((f, i) =>
+    within(["fixtures", i], () => {
+      validateActions(lab, f.actions);
+      check(f.actions.length === f.expected.length, "Missing snapshot");
+      f.expected.forEach((state, j) =>
+        within(["expected", j], () => validateState(lab, state)),
+      );
+      check(
+        Object.keys(f.outcomes).length === variants.length &&
+          variants.every((key) => Object.hasOwn(f.outcomes, key)),
+        "Missing variant",
+      );
+      for (const o of Object.values(f.outcomes))
+        check(
+          o === "pass" || o.step <= f.actions.length,
+          "Invalid failure step",
+        );
+    }),
+  );
   check(
     fixtures.some(
       (f) => f.id === lab.example && f.outcomes.original !== "pass",
@@ -259,31 +290,128 @@ export function validateLab(input: unknown): Lab {
   return lab;
 }
 
+type Files = Record<string, string>;
+const MAX_REPORTED = 5;
+
+function formatPath(path: PropertyKey[]) {
+  return path
+    .map((key) => (typeof key === "number" ? `[${key}]` : "." + String(key)))
+    .join("")
+    .replace(/^\./, "");
+}
+// Names the author's file for a path inside the assembled lab.
+function locate(folder: string, path: PropertyKey[], ids: string[]) {
+  const [part, ...rest] = path;
+  if (part === "original" || part === "reference")
+    return `${folder}/${part}.js`;
+  if (part === "candidates" && rest[1] === "source")
+    return `${folder}/${ids[Number(rest[0])]}.js`;
+  const [name, field] =
+    part === "view" || part === "fixtures" || part === "candidates"
+      ? [part, rest]
+      : ["manifest", path];
+  return [`${folder}/${name}.json`, formatPath(field)]
+    .filter(Boolean)
+    .join(": ");
+}
+function describe(error: unknown, folder: string, ids: string[] = []) {
+  if (!(error instanceof z.ZodError))
+    return `${folder}: ${(error as Error).message}`;
+  const lines = error.issues
+    .slice(0, MAX_REPORTED)
+    .map(({ path, message }) => `${locate(folder, path, ids)}: ${message}`);
+  const hidden = error.issues.length - lines.length;
+  return [...lines, ...(hidden ? [`${hidden} more in ${folder}`] : [])].join(
+    "\n",
+  );
+}
+
+/** Decodes lesson files keyed by path. Throws on the first broken lesson. */
+export function decodeCatalog(files: Files): Lab[] {
+  const text = (path: string, detail = "") => {
+    check(
+      Object.hasOwn(files, path),
+      `${shown(path)}: file is missing${detail}`,
+    );
+    return files[path];
+  };
+  const json = (path: string) => {
+    const source = text(path);
+    try {
+      return JSON.parse(source);
+    } catch (error) {
+      throw new Error(
+        `${shown(path)}: invalid JSON. ${(error as Error).message}`,
+        { cause: error },
+      );
+    }
+  };
+  const owners = new Map<unknown, string>();
+  const lessons = [
+    ...new Set(
+      Object.keys(files).map((path) => path.replace(/[^/]*$/, "manifest.json")),
+    ),
+  ]
+    .sort()
+    .map((path) => {
+      const manifest = json(path);
+      const id: unknown = manifest?.id;
+      const owner = owners.get(id);
+      check(
+        id === undefined || !owner,
+        `Duplicate lab ID "${id}" in ${owner} and ${shown(path)}`,
+      );
+      owners.set(id, shown(path));
+      return { folder: path.slice(0, path.lastIndexOf("/")), manifest };
+    });
+  return lessons.map(({ folder, manifest }) => {
+    const label = shown(folder);
+    const name = folder.split("/").at(-1);
+    check(
+      manifest?.id === name,
+      `${label}/manifest.json: id must be "${name}" to match the folder`,
+    );
+    const view = json(folder + "/view.json");
+    const fixtures = json(folder + "/fixtures.json");
+    const original = text(folder + "/original.js");
+    const reference = text(folder + "/reference.js");
+    const parsed = z
+      .object({ candidates: z.array(candidate) })
+      .safeParse({ candidates: json(folder + "/candidates.json") });
+    if (!parsed.success) throw new Error(describe(parsed.error, label));
+    const candidates = parsed.data.candidates.map((c) => ({
+      ...c,
+      source: text(`${folder}/${c.id}.js`, ` for candidate "${c.id}"`),
+    }));
+    try {
+      return validateLab({
+        ...manifest,
+        view,
+        fixtures,
+        original,
+        reference,
+        candidates,
+      });
+    } catch (error) {
+      throw new Error(
+        describe(
+          error,
+          label,
+          candidates.map((c) => c.id),
+        ),
+        { cause: error },
+      );
+    }
+  });
+}
+function shown(path: string) {
+  return path.replace(/^(\.\.\/)+/, "");
+}
+
 const files = import.meta.glob<string>("../../labs/*/*.{json,js}", {
   eager: true,
   query: "?raw",
   import: "default",
 });
-export const catalog = Object.keys(files)
-  .filter((k) => k.endsWith("/manifest.json"))
-  .sort()
-  .map((path) => {
-    const folder = path.slice(0, path.lastIndexOf("/"));
-    const read = (name: string) =>
-      JSON.parse(files[folder + "/" + name + ".json"]);
-    const manifest = read("manifest");
-    check(manifest.id === folder.split("/").at(-1), "Folder ID mismatch");
-    return validateLab({
-      ...manifest,
-      view: read("view"),
-      fixtures: read("fixtures"),
-      original: files[folder + "/original.js"],
-      reference: files[folder + "/reference.js"],
-      candidates: z
-        .array(candidate)
-        .parse(read("candidates"))
-        .map((c) => ({ ...c, source: files[folder + "/" + c.id + ".js"] })),
-    });
-  });
-unique(catalog.map((l) => l.id));
+export const catalog = decodeCatalog(files);
 export const cart = catalog.find((l) => l.id === "vanishing-cart")!;
