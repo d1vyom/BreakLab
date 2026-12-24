@@ -1,4 +1,4 @@
-import { execute, type Json, type State } from "../runner/engine";
+import { EngineError, execute, type Json, type State } from "../runner/engine";
 import {
   observe,
   same,
@@ -28,12 +28,25 @@ export async function audit(input: Lab): Promise<void> {
   ];
   for (const f of lab.fixtures) {
     for (const variant of variants) {
-      const rows = await execute(variant.source, lab.view.initial, f.actions);
-      for (const row of rows) validateState(lab, row);
+      const where = [lab.id, f.id, variant.id].join("/");
+      let rows: State[];
+      let event = 1;
+      try {
+        rows = await execute(variant.source, lab.view.initial, f.actions);
+        for (const row of rows) {
+          validateState(lab, row);
+          event++;
+        }
+      } catch (cause) {
+        if (!(cause instanceof Error)) throw cause;
+        if (cause instanceof EngineError) event = cause.step;
+        throw new Error(`${where} at event ${event}: ${cause.message}`, {
+          cause,
+        });
+      }
       const first = rows.findIndex((row, i) => !same(row, f.expected[i]));
       const outcome =
         variant.id === "reference" ? "pass" : f.outcomes[variant.id];
-      const where = [lab.id, f.id, variant.id].join("/");
       if (outcome === "pass") {
         if (first !== -1)
           throw new Error(where + " diverged at event " + (first + 1));

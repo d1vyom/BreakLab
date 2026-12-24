@@ -49,6 +49,16 @@ Run the focused audit with your folder ID in place of `vanishing-cart`. Confirm 
 npm test -- src/content/catalog.test.ts -t "audit lab vanishing-cart$"
 ```
 
+To see which fixtures distinguish each patch from the reference, run the local report with your lab ID.
+
+```sh
+npm run report -- coupon-boundary
+```
+
+The command runs the same bounded QuickJS audit before printing the table. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
+
+An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
+
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
 Fork the repository, branch from current `main` and submit one focused PR to `d1vyom/BreakLab:main`. Link the issue, include test results and disclose checks you skipped. Keep dependency and workflow changes separate. Never include tokens or private data.
