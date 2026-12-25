@@ -235,11 +235,17 @@ export function validateLab(input: unknown): Lab {
       actions[view.kind].parse(c.action);
     }),
   );
-  view.fields.forEach((f, i) =>
-    within(["view", "fields", i], () =>
-      check(formats[view.kind][f.path] === f.format, "Unknown field"),
-    ),
-  );
+  view.fields.forEach((f, i) => {
+    within(["view", "fields", i, "path"], () =>
+      check(Object.hasOwn(formats[view.kind], f.path), "Unknown field"),
+    );
+    within(["view", "fields", i, "format"], () =>
+      check(
+        formats[view.kind][f.path] === f.format,
+        `Expected "${formats[view.kind][f.path]}" for ${f.path}`,
+      ),
+    );
+  });
   target.fields.forEach((path, i) =>
     within(["target", "fields", i], () =>
       check(
@@ -284,18 +290,20 @@ export function validateLab(input: unknown): Lab {
     fixtures.some((f) => f.outcomes.original === "pass"),
     "Missing control",
   );
-  candidates.forEach((c, i) =>
-    within(["candidates", i], () => {
+  candidates.forEach((c, i) => {
+    within(["candidates", i, "reason"], () =>
       check(
         lab.reasons.some((r) => r.id === c.reason),
         "Missing reason",
-      );
+      ),
+    );
+    within(["candidates", i, "approve"], () =>
       check(
         fixtures.every((f) => f.outcomes[c.id] === "pass") === c.approve,
         "Unsupported verdict",
-      );
-    }),
-  );
+      ),
+    );
+  });
   return lab;
 }
 
@@ -383,20 +391,22 @@ function describe(error: unknown, folder: string, ids: string[] = []) {
 }
 
 const badToken = /^Unexpected token .+?(?=, )/;
+const quotesSource = /"(?:\.{3})? is not valid JSON$/;
 
 // Some engine messages quote the source instead of giving a position.
 function jsonProblem(message: string, source: string) {
-  if (!/"(?:\.{3})? is not valid JSON$/.test(message)) return message;
+  if (!quotesSource.test(message)) return message;
   const problem = message.match(badToken)?.[0];
   if (!problem) return "Unexpected value";
   // The quote does not say where the error is. A start of the file fails in the
   // same way only when it includes the bad token, so search for the shortest.
+  // "undefined" alone gives a message without a token, but it quotes too.
   const fails = (end: number) => {
     try {
       JSON.parse(source.slice(0, end));
       return false;
     } catch (error) {
-      return badToken.test((error as Error).message);
+      return quotesSource.test((error as Error).message);
     }
   };
   let low = 1;
