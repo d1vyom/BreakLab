@@ -8,6 +8,10 @@ const button = (page: Page, name: string) =>
 
 test("catalog discovers the receipt and search folders", async ({ page }) => {
   await page.goto("/");
+  const links = page.locator("article h2 a");
+  for (const [i, id] of ["vanishing-cart", coupon, search].entries()) {
+    await expect(links.nth(i)).toHaveAttribute("href", "#/lab/" + id + "/detective");
+  }
   const catalog: { id: string }[] = await page.evaluate(
     async (path) => (await import(path)).catalog,
     "/src/content/index.ts",
@@ -28,6 +32,13 @@ test("catalog discovers the receipt and search folders", async ({ page }) => {
 });
 
 for (const lab of [
+  {
+    id: "remove-cart",
+    steps: ["Add notebook", "Add pencil", "Remove notebook", "Reload shop"],
+    cause: "storage",
+    value: "0",
+    reviews: [["discard", "reject", "last"]],
+  },
   {
     id: coupon,
     steps: ["₹500", "SAVE10", "Apply"],

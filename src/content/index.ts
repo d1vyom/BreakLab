@@ -101,9 +101,11 @@ const states = {
   }),
 };
 const command = (type: string) => z.strictObject({ type: z.literal(type) });
+const sku = z.enum(["notebook", "pencil"]);
 const actions = {
   shop: z.union([
-    command("add").extend({ sku: z.enum(["notebook", "pencil"]) }),
+    command("add").extend({ sku }),
+    command("remove").extend({ sku }),
     command("reload"),
     command("clear"),
   ]),
