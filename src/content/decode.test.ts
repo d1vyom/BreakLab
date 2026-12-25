@@ -65,6 +65,8 @@ test("an unexpected token is located without quoting the source", () => {
     ['{\n  "a": }' + " ".repeat(200), 2],
     // The same character is fine on line 1.
     ['{"}": 1,\n"secret":\n}', 3],
+    // The engine has its own message for a file that only holds this word.
+    ["undefined\n12345678", 1],
   ] as const) {
     let error: unknown;
     try {
@@ -121,9 +123,12 @@ test.each<[string, string, Path, unknown]>([
   // These pass the lesson schema and fail the checks for the shop view.
   ["view.json", "initial.cart.pencil", ["initial", "cart", "pencil"], -1],
   ["view.json", "controls[0].action.sku", ["controls", 0, "action", "sku"], "pen"],
-  ["view.json", "fields[0]", ["fields", 0, "path"], "cart.notebok"],
+  ["view.json", "fields[0].path", ["fields", 0, "path"], "cart.notebok"],
+  ["view.json", "fields[0].path", ["fields", 0, "path"], "toString"],
+  ["view.json", "fields[0].format", ["fields", 0, "format"], "rupees"],
   ["manifest.json", "target.fields[0]", ["target", "fields", 0], "cart.pen"],
-  ["candidates.json", "[0]", [0, "reason"], "nope"],
+  ["candidates.json", "[0].reason", [0, "reason"], "nope"],
+  ["candidates.json", "[0].approve", [0, "approve"], true],
   [
     "fixtures.json",
     "[0].expected[1].saved.notebook",
@@ -160,6 +165,13 @@ test.each<[string, string, Path, unknown, string]>([
     ["controls", 2, "action", "sku"],
     "pencil",
     'controls[2].action: Unrecognized key: "sku"',
+  ],
+  [
+    "a format that does not fit the field",
+    "view.json",
+    ["fields", 0, "format"],
+    "rupees",
+    'fields[0].format: Expected "quantity" for cart.notebook',
   ],
   [
     "a step after the last one",
