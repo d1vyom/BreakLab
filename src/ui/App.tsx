@@ -13,7 +13,7 @@ import { catalog, type Lab } from "../content";
 import { load, roles, type Role, type Progress } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
-import { actionLabel, formatRupees } from "./Simulation";
+import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import s from "./App.module.css";
 
@@ -218,7 +218,7 @@ function Debrief({ lab }: { lab: Lab }) {
                 <strong>Expected value:</strong>{" "}
                 <code>
                   {field?.format === "rupees" && expected !== undefined
-                    ? formatRupees(Number(expected))
+                    ? "₹" + String(expected)
                     : field?.format === "first" && expected === ""
                       ? "No results"
                       : String(expected ?? "")}
