@@ -60,6 +60,11 @@ test("an unexpected token is located without quoting the source", () => {
   for (const [source, line] of [
     [short, 1],
     [long, 17],
+    // The quoted part starts at the top of the file in these.
+    ['{\n  "secret": }\n}', 2],
+    ['{\n  "a": }' + " ".repeat(200), 2],
+    // The same character is fine on line 1.
+    ['{"}": 1,\n"secret":\n}', 3],
   ] as const) {
     let error: unknown;
     try {
@@ -115,7 +120,10 @@ test.each<[string, string, Path, unknown]>([
   ["candidates.json", "[0].approve", [0, "approve"], "no"],
   // These pass the lesson schema and fail the checks for the shop view.
   ["view.json", "initial.cart.pencil", ["initial", "cart", "pencil"], -1],
-  ["view.json", "controls[0].action", ["controls", 0, "action", "sku"], "pen"],
+  ["view.json", "controls[0].action.sku", ["controls", 0, "action", "sku"], "pen"],
+  ["view.json", "fields[0]", ["fields", 0, "path"], "cart.notebok"],
+  ["manifest.json", "target.fields[0]", ["target", "fields", 0], "cart.pen"],
+  ["candidates.json", "[0]", [0, "reason"], "nope"],
   [
     "fixtures.json",
     "[0].expected[1].saved.notebook",
@@ -129,6 +137,48 @@ test.each<[string, string, Path, unknown]>([
     "labs/vanishing-cart/" + name,
     shown,
   ]);
+});
+
+test.each<[string, string, Path, unknown, string]>([
+  [
+    "a value that only one kind of action has",
+    "view.json",
+    ["controls", 0, "action", "sku"],
+    "pen",
+    'controls[0].action.sku: Invalid option: expected one of "notebook"|"pencil"',
+  ],
+  [
+    "an unknown action",
+    "view.json",
+    ["controls", 0, "action", "type"],
+    "ad",
+    'controls[0].action.type: Invalid option: expected one of "add"|"reload"|"clear"',
+  ],
+  [
+    "a field that the action does not have",
+    "view.json",
+    ["controls", 2, "action", "sku"],
+    "pencil",
+    'controls[2].action: Unrecognized key: "sku"',
+  ],
+  [
+    "a step after the last one",
+    "fixtures.json",
+    [0, "outcomes", "seed"],
+    { step: 21, path: "cart.notebook", value: 1 },
+    "[0].outcomes.seed.step: Too big: expected number to be <=20",
+  ],
+  [
+    "an outcome that is neither a pass nor a failure",
+    "fixtures.json",
+    [0, "outcomes", "seed"],
+    "fail",
+    '[0].outcomes.seed: Invalid input: expected "pass", or expected object, received string',
+  ],
+])("%s is explained", (_, name, path, value, expected) => {
+  expect(message(edit(name, path, value))).toBe(
+    `labs/vanishing-cart/${name}: ${expected}`,
+  );
 });
 
 test("an oversized source is reported against its own file", () => {
