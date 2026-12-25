@@ -283,7 +283,7 @@ export function App() {
     if (h) {
       h.tabIndex = -1;
       h.focus({ preventScroll: true });
-      document.title = h.textContent + " · BreakLab";
+      document.title = (h.dataset.pageTitle ?? h.textContent) + " · BreakLab";
     }
     window.scrollTo(0, 0);
   }, [hash]);
