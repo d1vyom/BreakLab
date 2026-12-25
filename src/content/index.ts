@@ -235,11 +235,18 @@ export function validateLab(input: unknown): Lab {
       actions[view.kind].parse(c.action);
     }),
   );
-  for (const f of view.fields)
-    check(formats[view.kind][f.path] === f.format, "Unknown field");
-  check(
-    target.fields.every((path) => view.fields.some((f) => f.path === path)),
-    "Missing target field",
+  view.fields.forEach((f, i) =>
+    within(["view", "fields", i], () =>
+      check(formats[view.kind][f.path] === f.format, "Unknown field"),
+    ),
+  );
+  target.fields.forEach((path, i) =>
+    within(["target", "fields", i], () =>
+      check(
+        view.fields.some((f) => f.path === path),
+        "Missing target field",
+      ),
+    ),
   );
   check(
     view.controls.some((c) => c.action.type === target.action) ||
@@ -277,16 +284,18 @@ export function validateLab(input: unknown): Lab {
     fixtures.some((f) => f.outcomes.original === "pass"),
     "Missing control",
   );
-  for (const c of candidates) {
-    check(
-      lab.reasons.some((r) => r.id === c.reason),
-      "Missing reason",
-    );
-    check(
-      fixtures.every((f) => f.outcomes[c.id] === "pass") === c.approve,
-      "Unsupported verdict",
-    );
-  }
+  candidates.forEach((c, i) =>
+    within(["candidates", i], () => {
+      check(
+        lab.reasons.some((r) => r.id === c.reason),
+        "Missing reason",
+      );
+      check(
+        fixtures.every((f) => f.outcomes[c.id] === "pass") === c.approve,
+        "Unsupported verdict",
+      );
+    }),
+  );
   return lab;
 }
 
@@ -314,30 +323,90 @@ function locate(folder: string, path: PropertyKey[], ids: string[]) {
     .filter(Boolean)
     .join(": ");
 }
+type Issue = z.core.$ZodIssue;
+
+// True when the value was not meant for this union option at all: it has the
+// wrong shape or another "type".
+function unrelated({ code, path }: Issue) {
+  return (
+    (code === "invalid_type" || code === "invalid_value") &&
+    (path.length === 0 || (path.length === 1 && path[0] === "type"))
+  );
+}
+// A union only says "Invalid input". This finds the problems inside it.
+function expand(issue: Issue): Issue[] {
+  if (issue.code !== "invalid_union") return [issue];
+  const options = issue.errors.map((issues) => issues.flatMap(expand));
+  const meant = options.filter((issues) => !issues.some(unrelated));
+  // When no option fits, only the reasons why they do not fit are useful.
+  const found = meant.length
+    ? meant.flat()
+    : options.flat().filter(unrelated);
+  const merged = new Map<string, Issue>();
+  for (const inner of found) {
+    const key = JSON.stringify(inner.path);
+    const seen = merged.get(key);
+    if (seen?.code === "invalid_value" && inner.code === "invalid_value") {
+      const values = [...new Set([...seen.values, ...inner.values])];
+      const names = values.map((value) => JSON.stringify(value)).join("|");
+      merged.set(key, {
+        ...seen,
+        values,
+        message: `Invalid option: expected one of ${names}`,
+      });
+    } else if (!seen) merged.set(key, inner);
+    else if (!seen.message.includes(inner.message))
+      merged.set(key, {
+        ...seen,
+        message: [
+          seen.message,
+          inner.message.replace(/^Invalid input: /, ""),
+        ].join(", or "),
+      });
+  }
+  return [...merged.values()].map((inner) => ({
+    ...inner,
+    path: [...issue.path, ...inner.path],
+  }));
+}
 function describe(error: unknown, folder: string, ids: string[] = []) {
   if (!(error instanceof z.ZodError))
     return `${folder}: ${(error as Error).message}`;
-  const lines = error.issues
+  const issues = error.issues.flatMap(expand);
+  const lines = issues
     .slice(0, MAX_REPORTED)
     .map(({ path, message }) => `${locate(folder, path, ids)}: ${message}`);
-  const hidden = error.issues.length - lines.length;
+  const hidden = issues.length - lines.length;
   return [...lines, ...(hidden ? [`${hidden} more in ${folder}`] : [])].join(
     "\n",
   );
 }
 
+const badToken = /^Unexpected token .+?(?=, )/;
+
 // Some engine messages quote the source instead of giving a position.
 function jsonProblem(message: string, source: string) {
-  const quoted = message.match(
-    /^(?:(Unexpected token .+?), )?(\.{3})?"([^]*)"(?:\.{3})? is not valid JSON$/,
-  );
-  if (!quoted) return message;
-  const [, problem = "Unexpected value", clipped, excerpt] = quoted;
-  const start = source.indexOf(excerpt);
-  if (start < 0) return problem;
-  // A clipped excerpt starts ten characters before the error.
-  const line = source.slice(0, start + (clipped ? 10 : 0)).split("\n").length;
-  return `${problem} near line ${line}`;
+  if (!/"(?:\.{3})? is not valid JSON$/.test(message)) return message;
+  const problem = message.match(badToken)?.[0];
+  if (!problem) return "Unexpected value";
+  // The quote does not say where the error is. A start of the file fails in the
+  // same way only when it includes the bad token, so search for the shortest.
+  const fails = (end: number) => {
+    try {
+      JSON.parse(source.slice(0, end));
+      return false;
+    } catch (error) {
+      return badToken.test((error as Error).message);
+    }
+  };
+  let low = 1;
+  let high = source.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (fails(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return `${problem} near line ${source.slice(0, low).split("\n").length}`;
 }
 
 /** Decodes lesson files keyed by path. Throws on the first broken lesson. */
