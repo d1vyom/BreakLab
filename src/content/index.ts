@@ -230,11 +230,21 @@ export function validateLab(input: unknown): Lab {
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
   within(["view", "initial"], () => validateState(lab, view.initial));
-  view.controls.forEach((c, i) =>
+  view.controls.forEach((c, i) => {
+    const previous = view.controls.slice(0, i);
+    within(["view", "controls", i, "label"], () =>
+      check(
+        !previous.some((other) => other.label === c.label),
+        `Duplicate control label "${c.label}"`,
+      ),
+    );
     within(["view", "controls", i, "action"], () => {
       actions[view.kind].parse(c.action);
-    }),
-  );
+      const match = previous.find((other) => same(other.action, c.action));
+      if (match)
+        throw new Error(`Duplicate control action matching "${match.label}"`);
+    });
+  });
   view.fields.forEach((f, i) => {
     within(["view", "fields", i, "path"], () =>
       check(Object.hasOwn(formats[view.kind], f.path), "Unknown field"),

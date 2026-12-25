@@ -51,6 +51,63 @@ test("only defined actions and complete bounded states are valid", () => {
   ).toThrow();
   expect(same({ b: 1, a: 2 }, { a: 2, b: 1 })).toBe(true);
 });
+test.each([
+  ["trimmed label", " Add notebook ", { type: "add", sku: "pencil" }, "label"],
+  [
+    "identical control",
+    "Add notebook",
+    { type: "add", sku: "notebook" },
+    "label",
+  ],
+  ["same action", "Another button", { type: "add", sku: "notebook" }, "action"],
+  [
+    "reordered keys",
+    "Another button",
+    { sku: "notebook", type: "add" },
+    "action",
+  ],
+] as const)("rejects duplicate controls: %s", (_, label, action, field) => {
+  const lab = structuredClone(cart);
+  lab.view.controls[1] = { label, action };
+  expect(() => validateLab(lab)).toThrow(
+    expect.objectContaining({
+      issues: [
+        expect.objectContaining({
+          path: ["view", "controls", 1, field],
+          message:
+            field === "label"
+              ? 'Duplicate control label "Add notebook"'
+              : 'Duplicate control action matching "Add notebook"',
+        }),
+      ],
+    }),
+  );
+});
+
+test.each(["shop", "receipt", "search"] as const)(
+  "accepts distinct %s controls sharing an action type",
+  (kind) => {
+    const lab = structuredClone(catalog.find((l) => l.view.kind === kind)!);
+    expect(validateLab(lab).view.controls).toEqual(lab.view.controls);
+  },
+);
+
+test("repeated searches generate separate delivery controls", () => {
+  const lab = validateLab(
+    structuredClone(catalog.find((l) => l.view.kind === "search")!),
+  );
+  const trace = [
+    { type: "search", query: "ca", id: 1 },
+    { type: "search", query: "ca", id: 2 },
+  ];
+  expect(
+    controls(lab, trace).filter((c) => c.action.type === "deliver"),
+  ).toEqual([
+    { label: "Deliver ca #1", action: { type: "deliver", id: 1 } },
+    { label: "Deliver ca #2", action: { type: "deliver", id: 2 } },
+  ]);
+});
+
 test("invalid author data fails closed", () => {
   for (const lab of [
     { ...cart, id: "../cart" },
