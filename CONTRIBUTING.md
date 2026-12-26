@@ -83,7 +83,7 @@ State fields for a receipt lab:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
-| `code` | string | Coupon code set by a button. Only `""`, `"SAVE10"` and `"INVALID"` are permitted. There is no typed input. |
+| `code` | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three values are permitted. There is no typed input. |
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
 
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
