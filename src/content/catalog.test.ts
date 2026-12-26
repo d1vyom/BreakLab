@@ -156,3 +156,23 @@ test("intermediate states are checked even if the final state matches", async ()
   };
   await expect(audit(copy)).rejects.toThrow();
 });
+
+test("shop removal is opt-in for each supported SKU", () => {
+  const lab = structuredClone(cart);
+  for (const sku of ["notebook", "pencil"]) {
+    const action = { type: "remove", sku };
+    expect(() => validateActions(cart, [action])).toThrow();
+    lab.view.controls.push({ label: "Remove " + sku, action });
+    validateActions(validateLab(lab), [action]);
+  }
+});
+
+test.each<Record<string, string | number>>([
+  { type: "remove" },
+  { type: "remove", sku: "eraser" },
+  { type: "remove", sku: "pencil", count: 2 },
+])("rejects malformed removal %j", (action) => {
+  const lab = structuredClone(cart);
+  lab.view.controls.push({ label: "Remove", action });
+  expect(() => validateLab(lab)).toThrow();
+});

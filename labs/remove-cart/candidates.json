@@ -1,0 +1,9 @@
+[
+  {
+    "id": "discard",
+    "title": "Clear the saved quantity for the removed product",
+    "approve": false,
+    "reason": "last",
+    "pitfall": "Clearing the saved count works for the last unit. Remove one of two notebooks and reload to see the other disappear."
+  }
+]
