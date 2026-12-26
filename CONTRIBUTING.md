@@ -82,11 +82,11 @@ State fields for a receipt lab:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. |
-| `code` | string | Coupon code set by a button, for example `SAVE10` or `INVALID`. There is no typed input. |
+| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
+| `code` | string | Coupon code set by a button. Only `""`, `"SAVE10"` and `"INVALID"` are permitted. There is no typed input. |
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
 
-In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `exact-500` expects a `discount` of `5000`, while `below-500` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
 
 #### Search shape (`kind: "search"`)
 
@@ -102,7 +102,7 @@ A search lab shows search buttons, a clear button, and the first result. There i
     "results": []
     },
   "fields": [{ "path": "results", "label": "First result", "format": "first" }], "controls": [
-    ion": { "type": "search", "query": "cat" } }, { "label": "Clear", "action": { "type": "clear" } }
+    { "label": "Search ca", "action": { "type": "search", "query": "ca" } }, { "label": "Search cat", "action": { "type": "search", "query": "cat" } }, { "label": "Clear", "action": { "type": "clear" } }
   ]
   }
   
@@ -117,7 +117,7 @@ State fields for a search lab:
 | `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. |
 | `results` | array | Result strings for the latest delivered request. The `fields` entry observes them with `path: "results"` and `format: "first"`. |
 
-In `step`, a `search` action sets `query`, sets `latest` to the action's `id`, and appends a `{ "id": ..., "query": ... }` entry to `pending`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs, for example `{ "type": "search", "id": 1, "query": "ca" }`. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `deliver` action removes the matching pending entry and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest` and `results` but leaves `pending` intact, so pending requests remain deliverable after clearing and a late delivery still cannot bring results back. The fixture cases `stale-response-ignored` and `clear-then-late-response` cover both sequences.
+In `step`, a `search` action sets `query` to the action's `query`, sets `latest` to the action's `id`, appends a `{ "id": ..., "query": ... }` entry to `pending`, and resets `results` to `[]`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs, for example `{ "type": "search", "id": 1, "query": "ca" }`. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `deliver` action removes the matching pending entry and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest` and `results` but leaves `pending` intact, so pending requests remain deliverable after clearing and a late delivery still cannot bring results back. The fixture cases `reverse` and `cleared` cover both sequences.
 
 #### Checklist for receipt and search labs
 
