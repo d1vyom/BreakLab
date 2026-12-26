@@ -5,6 +5,11 @@ const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
+async function waitForEvidence(page: Page) {
+  await expect(page.locator("details summary").first()).toContainText(
+    /^(Pass|Fail) ·/,
+  );
+}
 test("all four passes require evidence, persist and unlock debrief", async ({
   page,
 }) => {
@@ -45,6 +50,7 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await button(page, "Submit review").click();
   await expect(page.getByText(/^Find a failing/)).toBeVisible();
   await button(page, "Run evidence").click();
+  await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
   await page.reload();
@@ -105,6 +111,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
   await button(page, "Run evidence").click();
+  await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByText(/2 of 4 roles/)).toBeVisible();
   await page.goto(cart + "developer");

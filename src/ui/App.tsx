@@ -11,7 +11,9 @@ import {
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
 import { load, roles, type Role, type Progress } from "../session";
+import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import s from "./App.module.css";
 
@@ -178,7 +180,10 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
 function Debrief({ lab }: { lab: Lab }) {
   const p = load(lab),
     remaining = next(p),
-    other = labs.find((l) => l !== lab && next(load(l)));
+    other = labs.find((l) => l !== lab && next(load(l))),
+    accepted = p.accepted,
+    field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
+    expected = accepted && expectation(lab, accepted);
   return (
     <article className={s.paper}>
       <Count p={p} />
@@ -190,6 +195,37 @@ function Debrief({ lab }: { lab: Lab }) {
       ) : (
         <>
           <p>{lab.debrief}</p>
+          {accepted && (
+            <>
+              <h2>Accepted regression test</h2>
+              <ol
+                className={s.steps}
+                aria-label="Accepted regression test steps"
+              >
+                {accepted.actions.map((_, i) => (
+                  <li key={i}>
+                    <span>
+                      {i + 1}. {actionLabel(lab, accepted.actions, i)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <p>
+                <strong>Selected field:</strong>{" "}
+                {field?.label ?? accepted.field}
+              </p>
+              <p>
+                <strong>Expected value:</strong>{" "}
+                <code>
+                  {field?.format === "rupees" && expected !== undefined
+                    ? "₹" + String(expected)
+                    : field?.format === "first" && expected === ""
+                      ? "No results"
+                      : String(expected ?? "")}
+                </code>
+              </p>
+            </>
+          )}
           <Diff lab={lab} source={lab.reference} />
           <h2>Patch review</h2>
           {lab.candidates.map((c) => (
