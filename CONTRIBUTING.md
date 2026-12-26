@@ -113,11 +113,11 @@ State fields for a search lab:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
-| `latest` | number or `null` | ID of the most recent search request, or `null` before any search and after `clear`. |
-| `pending` | array | IDs of requests still in flight. A `deliver` action removes its ID whether or not it is the latest. |
+| `latest` | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`. |
+| `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. |
 | `results` | array | Result strings for the latest delivered request. The `fields` entry observes them with `path: "results"` and `format: "first"`. |
 
-In `step`, a `search` action sets `query` and `latest` to the action's `id` and appends that ID to `pending`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs. A `deliver` action, which has no control, removes its ID from `pending` and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest`, `pending` and `results`, so a response delivered after clearing cannot bring results back. The fixture cases `stale-response-ignored` and `clear-then-late-response` cover both sequences.
+In `step`, a `search` action sets `query`, sets `latest` to the action's `id`, and appends a `{ "id": ..., "query": ... }` entry to `pending`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs, for example `{ "type": "search", "id": 1, "query": "ca" }`. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `deliver` action removes the matching pending entry and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest` and `results` but leaves `pending` intact, so pending requests remain deliverable after clearing and a late delivery still cannot bring results back. The fixture cases `stale-response-ignored` and `clear-then-late-response` cover both sequences.
 
 #### Checklist for receipt and search labs
 
