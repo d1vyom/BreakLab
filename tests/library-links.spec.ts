@@ -27,6 +27,41 @@ async function expectUniqueNames(page: Page, names: string[]) {
     await expect(page.getByRole("link", { name, exact: true })).toHaveCount(1);
 }
 
+// Marks every visited lab complete in saved progress.
+async function completeVisited(page: Page) {
+  const saved = {
+    "coupon-boundary": {
+      field: "discount",
+      action: { type: "subtotal", value: 50000 },
+    },
+    "remove-cart": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
+    "stale-search": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+    },
+    "vanishing-cart": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
+  };
+  await page.evaluate((saved) => {
+    for (const key of Object.keys(localStorage)) {
+      const progress = JSON.parse(localStorage.getItem(key)!);
+      const { field, action } = saved[progress.id as keyof typeof saved];
+      progress.accepted = { actions: [action], field, value: "0" };
+      for (const role of Object.keys(progress.earned))
+        progress.earned[role] = true;
+      for (const review of Object.values<{ passed: boolean }>(progress.reviews))
+        review.passed = true;
+      localStorage.setItem(key, JSON.stringify(progress));
+    }
+  }, saved);
+  await page.reload();
+}
+
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
   await expect(page.locator("article")).toHaveCount(4);
@@ -55,33 +90,9 @@ test("action names follow visited and complete state", async ({ page }) => {
     action(page, "coupon-boundary", "developer"),
   ).toHaveAccessibleName("Resume Developer: Coupon boundary");
 
-  // Mark both visited labs complete in saved progress.
-  // The Tester role counts as complete only with a saved accepted test.
-  const saved = {
-    "vanishing-cart": {
-      field: "cart.notebook",
-      action: { type: "add", sku: "notebook" },
-    },
-    "coupon-boundary": {
-      field: "discount",
-      action: { type: "subtotal", value: 49900 },
-    },
-  };
-  await page.evaluate((saved) => {
-    for (const key of Object.keys(localStorage)) {
-      const progress = JSON.parse(localStorage.getItem(key)!);
-      const { field, action } = saved[progress.id as keyof typeof saved];
-      progress.accepted = { actions: [action], field, value: "0" };
-      for (const role of Object.keys(progress.earned))
-        progress.earned[role] = true;
-      for (const review of Object.values<{ passed: boolean }>(progress.reviews))
-        review.passed = true;
-      localStorage.setItem(key, JSON.stringify(progress));
-    }
-  }, saved);
-  await page.reload();
+  await completeVisited(page);
 
-  // One of these is the featured card, the other a smaller one.
+  // Unfinished labs are featured first, so both of these are smaller cards.
   for (const [id, title] of [
     ["vanishing-cart", "Vanishing cart"],
     ["coupon-boundary", "Coupon boundary"],
@@ -90,4 +101,23 @@ test("action names follow visited and complete state", async ({ page }) => {
       new RegExp(`^(View debrief|Debrief): ${title}$`),
     );
   }
+});
+
+test("the featured completed lab names its debrief on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const id of Object.keys(labs)) await visit(page, id, "detective");
+  await completeVisited(page);
+
+  const names = [];
+  for (const [id, title] of Object.entries(labs)) {
+    const link = action(page, id, "debrief");
+    const featured = (await link.innerText()).includes("View debrief");
+    const name = `${featured ? "View debrief" : "Debrief"}: ${title}`;
+    await expect(link).toHaveAccessibleName(name);
+    names.push(name);
+  }
+  expect(names.filter((n) => n.startsWith("View debrief"))).toHaveLength(1);
+  await expectUniqueNames(page, names);
 });
