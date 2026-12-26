@@ -3,11 +3,49 @@ import { readFileSync } from "node:fs";
 
 const cart = "/#/lab/vanishing-cart/";
 const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
+const coupon = "/#/lab/coupon-boundary/";
+const couponReference = readFileSync(
+  "labs/coupon-boundary/reference.js",
+  "utf8",
+);
 const search = "/#/lab/stale-search/";
 const searchReference = readFileSync("labs/stale-search/reference.js", "utf8");
 
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
+}
+
+async function runEvidence(page: Page) {
+  const summaries = page.locator("details summary"),
+    retry = button(page, "Retry");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button(page, attempt === 0 ? "Run evidence" : "Retry").click();
+    await expect
+      .poll(
+        async () => (await summaries.count()) > 0 || (await retry.isVisible()),
+      )
+      .toBe(true);
+    if ((await summaries.count()) > 0) {
+      await expect(summaries.first()).toContainText(/^(Pass|Fail) ·/);
+      return;
+    }
+  }
+  throw new Error("Review evidence did not complete after retries.");
+}
+
+async function passRole(page: Page, action: string, nextRole: string) {
+  const next = page.getByRole("link", {
+      name: new RegExp("Continue to " + nextRole),
+    }),
+    retry = button(page, "Retry");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button(page, attempt === 0 ? action : "Retry").click();
+    await expect
+      .poll(async () => (await next.isVisible()) || (await retry.isVisible()))
+      .toBe(true);
+    if (await next.isVisible()) return;
+  }
+  throw new Error(action + " did not pass after retries.");
 }
 
 async function completeCart(page: Page) {
@@ -17,11 +55,11 @@ async function completeCart(page: Page) {
   await button(page, "Reload shop").click();
   await page.getByLabel("First unexpected event").selectOption("3");
   await page.getByLabel("Likely cause").selectOption("restore");
-  await button(page, "Check diagnosis").click();
+  await passRole(page, "Check diagnosis", "Tester");
   await page.getByRole("link", { name: "Continue to Tester" }).click();
   await button(page, "Use replay").click();
   await page.getByLabel("Expected value").fill("2");
-  await button(page, "Check test").click();
+  await passRole(page, "Check test", "Developer");
   await page.getByRole("link", { name: "Continue to Developer" }).click();
 
   const editor = page.locator(".cm-content");
@@ -30,14 +68,50 @@ async function completeCart(page: Page) {
   await page.keyboard.insertText(reference);
   await page.keyboard.press("Escape");
   await button(page, "Try draft").click();
-  await button(page, "Run checks").click();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await passRole(page, "Run checks", "Reviewer");
   await page.getByRole("link", { name: "Continue to Reviewer" }).click();
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
   await button(page, "Submit review").click();
-  await button(page, "Run evidence").click();
+  await runEvidence(page);
   await button(page, "Submit review").click();
   await page.goto(cart + "debrief");
+}
+
+async function completeCoupon(page: Page) {
+  await page.goto(coupon + "detective");
+  await button(page, "₹500").click();
+  await button(page, "SAVE10").click();
+  await button(page, "Apply").click();
+  await page.getByLabel("First unexpected event").selectOption("3");
+  await page.getByLabel("Likely cause").selectOption("threshold");
+  await passRole(page, "Check diagnosis", "Tester");
+  await page.getByRole("link", { name: "Continue to Tester" }).click();
+
+  for (const step of ["₹500", "SAVE10", "Apply"]) {
+    await page.getByLabel("Next step").selectOption({ label: step });
+    await button(page, "Add step").click();
+  }
+  await page.getByLabel("Expected value").fill("50");
+  await passRole(page, "Check test", "Developer");
+  await page.getByRole("link", { name: "Continue to Developer" }).click();
+
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(couponReference);
+  await passRole(page, "Run checks", "Reviewer");
+  await page.getByRole("link", { name: "Continue to Reviewer" }).click();
+
+  for (const [patch, verdict, reason] of [
+    ["lower", "reject", "early"],
+    ["strict", "approve", "integer"],
+  ]) {
+    await page.getByRole("combobox", { name: "Patch" }).selectOption(patch);
+    await page.getByLabel("Verdict").selectOption(verdict);
+    await page.getByRole("combobox", { name: "Reason" }).selectOption(reason);
+    await runEvidence(page);
+    await button(page, "Submit review").click();
+  }
 }
 
 async function completeSearch(page: Page) {
@@ -48,7 +122,7 @@ async function completeSearch(page: Page) {
   await button(page, "Deliver ca #1").click();
   await page.getByLabel("First unexpected event").selectOption("4");
   await page.getByLabel("Likely cause").selectOption("stale");
-  await button(page, "Check diagnosis").click();
+  await passRole(page, "Check diagnosis", "Tester");
   await page.getByRole("link", { name: "Continue to Tester" }).click();
 
   await page.getByLabel("Next step").selectOption({ label: "Search ca" });
@@ -60,8 +134,7 @@ async function completeSearch(page: Page) {
   });
   await button(page, "Add step").click();
   await page.getByLabel("Expected value").fill("");
-  await button(page, "Check test").click();
-  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await passRole(page, "Check test", "Developer");
   await page.getByRole("link", { name: "Continue to Developer" }).click();
 
   const editor = page.locator(".cm-content");
@@ -70,12 +143,13 @@ async function completeSearch(page: Page) {
   await page.keyboard.insertText(searchReference);
   await page.keyboard.press("Escape");
   await button(page, "Try draft").click();
-  await button(page, "Run checks").click();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await passRole(page, "Run checks", "Reviewer");
   await page.getByRole("link", { name: "Continue to Reviewer" }).click();
 
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("repeat");
-  await button(page, "Run evidence").click();
+  await runEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
 }
@@ -105,7 +179,8 @@ test("completed debrief keeps the accepted cart case across reload and later dra
   await page.reload();
   await expect(page.getByText("Expected value: 2")).toBeVisible();
 
-  await page.goto(cart + "tester");
+  await page.getByRole("link", { name: /Tester completed/ }).click();
+  await expect(page).toHaveURL(/tester$/);
   await expect(page.getByLabel("Expected value")).toHaveValue("0");
   await page.getByLabel("Expected value").fill("2");
   await page.getByLabel("Next step").selectOption({ label: "Add pencil" });
@@ -148,4 +223,22 @@ test("empty search results and accepted no-result cases are explicit", async ({
   ]);
   await expect(page.getByText("Selected field: First result")).toBeVisible();
   await expect(page.getByText("Expected value: No results")).toBeVisible();
+});
+
+test("completed coupon debrief displays the accepted rupee expectation", async ({
+  page,
+}) => {
+  await completeCoupon(page);
+  await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+
+  const steps = page.getByRole("list", {
+    name: "Accepted regression test steps",
+  });
+  await expect(steps.getByRole("listitem")).toHaveText([
+    "1. ₹500",
+    "2. SAVE10",
+    "3. Apply",
+  ]);
+  await expect(page.getByText("Selected field: Discount")).toBeVisible();
+  await expect(page.getByText("Expected value: ₹50")).toBeVisible();
 });
