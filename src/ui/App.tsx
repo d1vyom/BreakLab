@@ -340,7 +340,10 @@ function resolve(hash: string) {
     ),
   };
 }
-const currentHash = () => location.hash || "#/";
+const currentHash = () => {
+  const hash = location.hash || "#/";
+  return hash.length > 2 && hash.endsWith("/") ? hash.slice(0, -1) : hash;
+};
 function onHashChange(change: () => void) {
   window.addEventListener("hashchange", change);
   return () => window.removeEventListener("hashchange", change);

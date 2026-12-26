@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
 test("direct role links identify the role and lab", async ({ page }) => {
   for (const role of ["Detective", "Tester", "Developer", "Reviewer"]) {
@@ -33,5 +35,91 @@ test("other routes keep their heading titles", async ({ page }) => {
   ]) {
     await page.goto("/#" + route);
     await expect(page).toHaveTitle(heading + " · BreakLab");
+  }
+});
+
+for (const [route, heading, title, activeNav] of [
+  ["/#/", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
+  ["/#//", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
+  ["/#/contribute", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
+  ["/#/contribute/", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
+  [
+    "/#/lab/vanishing-cart/detective",
+    "Lab 01 Vanishing cart",
+    "Detective · Vanishing cart · BreakLab",
+    null,
+  ],
+  [
+    "/#/lab/vanishing-cart/detective/",
+    "Lab 01 Vanishing cart",
+    "Detective · Vanishing cart · BreakLab",
+    null,
+  ],
+  [
+    "/#/lab/vanishing-cart/debrief",
+    "Vanishing cart · Debrief",
+    "Vanishing cart · Debrief · BreakLab",
+    null,
+  ],
+  [
+    "/#/lab/vanishing-cart/debrief/",
+    "Vanishing cart · Debrief",
+    "Vanishing cart · Debrief · BreakLab",
+    null,
+  ],
+] as const) {
+  test(`route ${route} renders heading, title, focus, and active nav`, async ({ page }) => {
+    await page.goto(route);
+    await expect(page).toHaveTitle(title);
+    const h1 = page.locator("h1");
+    await expect(h1).toHaveText(heading);
+    await expect(h1).toBeFocused();
+    const nav = mainNav(page);
+    if (activeNav) {
+      await expect(nav.getByRole("link", { name: activeNav, exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+    } else {
+      await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+    }
+    if (route.includes("/detective")) {
+      await expect(page.getByRole("link", { name: "Detective", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    }
+    if (route.includes("/debrief")) {
+      await expect(page.getByRole("link", { name: "Resume Detective", exact: true })).toBeVisible();
+    }
+  });
+}
+
+test("invalid routes and extra segments remain unavailable", async ({ page }) => {
+  for (const route of [
+    "/#///",
+    "/#/contribute//",
+    "/#/lab/vanishing-cart/detective//",
+    "/#/lab/vanishing-cart/debrief//",
+    "/#/lab/unknown-lab/detective",
+    "/#/lab/unknown-lab/detective/",
+    "/#/lab/unknown-lab/debrief/",
+    "/#/lab/vanishing-cart/unknown",
+    "/#/lab/vanishing-cart/unknown/",
+    "/#/lab/vanishing-cart",
+    "/#/lab/vanishing-cart/",
+    "/#/contribute/extra",
+    "/#/contribute/extra/",
+    "/#/lab/vanishing-cart/detective/extra",
+    "/#/lab/vanishing-cart/detective/extra/",
+    "/#/lab/vanishing-cart/debrief/extra/",
+  ]) {
+    await page.goto(route);
+    await expect(page, route).toHaveTitle("Lab or role unavailable · BreakLab");
+    const h1 = page.locator("h1");
+    await expect(h1, route).toHaveText("Lab or role unavailable");
+    await expect(h1, route).toBeFocused();
+    await expect(mainNav(page).locator('[aria-current="page"]'), route).toHaveCount(0);
   }
 });
