@@ -243,7 +243,29 @@ function controller(lab: Lab, role: Role) {
     }
   }
   function reset() {
-    update(fresh(lab));
+    const prefix = "breaklab:v1:" + lab.id + ":";
+    let storageModified = true;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) keysToRemove.push(k);
+      }
+      for (const k of keysToRemove) localStorage.removeItem(k);
+    } catch {
+      storageModified = false;
+    }
+    for (const k of [...fallback.keys()]) {
+      if (k.startsWith(prefix)) fallback.delete(k);
+    }
+    conflicts.delete(key(lab));
+    baseline = null;
+    const freshProgress = fresh(lab);
+    publish({
+      progress: freshProgress,
+      staleDraft: null,
+      status: storageModified ? "saved" : "session-only",
+    });
   }
   async function operate<T>(
     work: (p: Progress, signal: AbortSignal) => Promise<T>,

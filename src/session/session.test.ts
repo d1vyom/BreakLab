@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, test, expect, vi } from "vitest";
 import { cart } from "../content";
@@ -313,4 +312,61 @@ test("recovers from an oversized stored pending assertion independently", () => 
   expect(load(cart).accepted).toEqual(valid);
   expect(load(cart).source).toBe("draft");
   expect(load(cart).test.value).toBe("");
+});
+
+test("reset clears all revisions and stale draft for one lab", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft1" });
+  const s = renderHook(() => useSession({ ...cart, revision: 2 }, "developer"));
+  expect(s.result.current.staleDraft).toBe("draft1");
+  act(() => s.result.current.reset());
+  expect(s.result.current.staleDraft).toBeNull();
+  expect(s.result.current.progress.source).toBe(cart.original);
+  const keys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(keys).toHaveLength(0);
+  s.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.staleDraft).toBeNull();
+  s2.unmount();
+});
+
+test("reset leaves a lab with a shared ID prefix untouched", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft-cart" });
+  const otherId = cart.id + "-extra";
+  const otherLab = { ...cart, id: otherId, revision: 1 };
+  const p2 = load(otherLab);
+  save({ ...p2, source: "draft-other" });
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.reset());
+  const cartKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(cartKeys).toHaveLength(0);
+  const otherKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + otherId + ":"),
+  );
+  expect(otherKeys).toHaveLength(1);
+  s.unmount();
+});
+
+test("reset resolves an unresolved conflict copy", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  expect(s.result.current.status).toBe("conflict");
+  act(() => s.result.current.reset());
+  expect(s.result.current.status).not.toBe("conflict");
+  expect(s.result.current.staleDraft).toBeNull();
+  s.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.status).not.toBe("conflict");
+  s2.unmount();
 });
