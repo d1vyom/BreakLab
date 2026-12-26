@@ -121,7 +121,18 @@ function Library() {
               </div>
               {featured && (
                 <div className={s.actions}>
-                  <a className={s.primary} href={link(lab, target)}>
+                  <a
+                    className={s.primary}
+                    href={link(lab, target)}
+                    aria-label={
+                      target === "debrief"
+                        ? "View debrief: " + lab.title
+                        : (p.visited ? "Resume " : "Start investigating: ") +
+                          title(target) +
+                          ": " +
+                          lab.title
+                    }
+                  >
                     {target === "debrief"
                       ? "View debrief"
                       : p.visited
@@ -136,7 +147,17 @@ function Library() {
             {!featured && (
               <div className={s.edge}>
                 <Count p={p} />
-                <a href={link(lab, target)}>
+                <a
+                  href={link(lab, target)}
+                  aria-label={
+                    target === "debrief"
+                      ? "Debrief: " + lab.title
+                      : (p.visited ? "Resume " : "Open lab: ") +
+                        title(target) +
+                        ": " +
+                        lab.title
+                  }
+                >
                   {target === "debrief"
                     ? "Debrief"
                     : p.visited
