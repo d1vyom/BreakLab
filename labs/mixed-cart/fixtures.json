@@ -1,0 +1,391 @@
+[
+  {
+    "id": "notebook-only",
+    "title": "Notebook only",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ones": "pass"
+    }
+  },
+  {
+    "id": "pencil-only",
+    "title": "Pencil only",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ones": "pass"
+    }
+  },
+  {
+    "id": "notebook-first",
+    "title": "Notebook, then pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": "pass"
+    }
+  },
+  {
+    "id": "pencil-first",
+    "title": "Pencil, then notebook",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": "pass"
+    }
+  },
+  {
+    "id": "repeated",
+    "title": "Repeated mixed quantities",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 3
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 3
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 3
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 3
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 6,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": {
+        "step": 6,
+        "path": "cart.notebook",
+        "value": 1
+      }
+    }
+  },
+  {
+    "id": "clear",
+    "title": "Clear, then reload",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ones": "pass"
+    }
+  }
+]
