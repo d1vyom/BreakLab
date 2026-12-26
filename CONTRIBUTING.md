@@ -44,42 +44,36 @@ For example, adding two notebooks then reloading should leave two in both the vi
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
 
-## Receipt and search authoring shapes
+### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
 
-### View controls versus fixture actions
+#### View controls versus fixture actions
 
-Two different lists of names appear in a lab, and they are not interchangeable:
+View controls and fixture actions use the same action objects, but they live in different files:
 
-- **View controls** live in `view.json`. They are the buttons and inputs the learner can operate, declared under `controls` (for example `apply-coupon`, `search`). A control either maps to a fixture action through its `action` field, or, for inputs, is bound to a state field through `valueField`.
-- **Fixture actions** live in `fixture.json` under `actions`. They are the state transitions the fixture can perform (for example `applyCoupon`, `search`, `clear`). Each action declares the `fields` it reads or writes and the `effects` it applies.
+- **View controls** live in `view.json` under `controls`. Each one is a button object with a `label` and an `action` object, for example `{ "label": "Apply", "action": { "type": "apply" } }`. The `fields` array is separate: each field is a read-only observation with a `path`, a `label` and a `format`, not an input bound through `valueField`. There is no `title` in `view.json`; the title lives in `manifest.json`.
+- **Fixture actions** live in `fixtures.json`, which is an array of test cases with `id`, `title`, `actions`, `expected` and `outcomes`. It does not declare actions or effects. The transitions are implemented by `step(state, action)` in `original.js`, `reference.js` and each candidate file.
 
-A control name does not have to match an action name. In coupon-boundary the control is `apply-coupon` and the action it triggers is `applyCoupon`. When you add a button, declare the control in `view.json` and the action in `fixture.json`, then connect them with the control's `action` field. Declaring only one side leaves the button inert or the action unreachable.
+There is no control name to match to an action name. In coupon-boundary the control label is `Apply` and its action is `{ "type": "apply" }`, and a fixture step uses that same action object. Search is the one place where the fixture adds a key the view omits: view search controls have no `id`, because the catalog generates the next sequential ID at runtime, while fixture search actions carry an explicit sequential `id`, as described below.
 
-### Receipt shape
+#### Receipt shape (`kind: "receipt"`)
 
-A receipt lab shows a list of line items, a coupon entry, and computed totals. From `labs/coupon-boundary/view.json`:
+A receipt lab shows a priced summary. There is no typed coupon input: buttons set the subtotal and code, and Apply computes the discount. This is the shipped [coupon-boundary](labs/coupon-boundary/view.json) view, with each control on one line:
 
 ```json
 {
   "kind": "receipt",
-  "title": "Shop receipt",
-  "initialState": {
-    "items": [{ "id": "notebook", "label": "Notebook", "quantity": 1, "unitPriceCents": 5000 }],
-    "coupon": "",
-    "appliedCoupon": "",
-    "discountPercent": 0,
-    "discountCents": 0,
-    "subtotalCents": 5000,
-    "totalCents": 5000,
-    "message": "Enter SAVE10 for 10% off orders of at least $50.00."
-  },
-  "fields": [
-    { "id": "coupon", "label": "Coupon code", "valueField": "coupon" }
-  ],
-  "controls": [
-    { "id": "apply-coupon", "label": "Apply coupon", "action": "applyCoupon" }
+  "initial": {
+  "subtotal": 49900,
+    "code": "",
+    "discount": 0
+    },
+    "fields": [{ "path": "discount", "label": "Discount", "format": "rupees" }], "controls": [
+    { "label": "₹499", "action": { "type": "subtotal", "value": 49900 } },
+    { "label": "₹500", "action": { "type": "subtotal", "value": 50000 } },
+    { "label": "₹501", "action": { "type": "subtotal", "value": 50100 } },
+    { "label": "SAVE10", "action": { "type": "code", "value": "SAVE10" } }, { "label": "INVALID", "action": { "type": "code", "value": "INVALID" } }, { "label": "Apply", "action": { "type": "apply" } }
   ]
 }
 ```
@@ -88,60 +82,49 @@ State fields for a receipt lab:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `items` | array of `{ id, label, quantity, unitPriceCents }` | Line items on the receipt. Money is always integer cents, never a decimal. |
-| `coupon` | string | What the learner has typed. Bound to the input through the field's `valueField`. |
-| `appliedCoupon` | string | The coupon the fixture accepted. Empty until one applies. |
-| `discountPercent` | number | Percentage taken off, for example `10` for SAVE10. |
-| `discountCents` | number | Discount amount in cents. |
-| `subtotalCents` | number | Total before discount, in cents. |
-| `totalCents` | number | Total after discount, in cents. |
-| `message` | string | Status line shown under the receipt. |
+| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. |
+| `code` | string | Coupon code set by a button, for example `SAVE10` or `INVALID`. There is no typed input. |
+| `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
 
-The matching fixture action reads `coupon` and writes the computed fields. Boundary cases belong in the fixture, not the view: coupon-boundary is about whether an order of exactly $50.00 qualifies, and that comparison lives in the fixture action so the learner can reproduce it from the state alone.
+In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `exact-500` expects a `discount` of `5000`, while `below-500` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
 
-### Search shape
+#### Search shape (`kind: "search"`)
 
-A search lab shows a query input, a results list, and a status line. From `labs/stale-search/view.json`:
+A search lab shows search buttons, a clear button, and the first result. There is no typed query input. This is the shipped [stale-search](labs/stale-search/view.json) view, with each control on one line:
 
 ```json
 {
   "kind": "search",
-  "title": "Product search",
-  "initialState": {
+  "initial": {
     "query": "",
-    "submittedQuery": "",
-    "results": [],
-    "pending": false,
-    "message": "Search for a product."
-  },
-  "fields": [
-    { "id": "query", "label": "Search products", "valueField": "query" }
-  ],
-  "controls": [
-    { "id": "search", "label": "Search", "action": "search" },
-    { "id": "clear", "label": "Clear", "action": "clear" }
+    "latest": null,
+    "pending": [],
+    "results": []
+    },
+  "fields": [{ "path": "results", "label": "First result", "format": "first" }], "controls": [
+    ion": { "type": "search", "query": "cat" } }, { "label": "Clear", "action": { "type": "clear" } }
   ]
-}
+  }
+  
 ```
 
 State fields for a search lab:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `query` | string | What the learner has typed. Bound through the field's `valueField`. |
-| `submittedQuery` | string | The query the current results belong to. Keeping it separate from `query` is what makes stale results reproducible. |
-| `results` | array | Result rows for `submittedQuery`. Empty before the first search. |
-| `pending` | boolean | Whether a search is in flight. |
-| `message` | string | Status line, for example a prompt, a result count, or an error. |
+| `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
+| `latest` | number or `null` | ID of the most recent search request, or `null` before any search and after `clear`. |
+| `pending` | array | IDs of requests still in flight. A `deliver` action removes its ID whether or not it is the latest. |
+| `results` | array | Result strings for the latest delivered request. The `fields` entry observes them with `path: "results"` and `format: "first"`. |
 
-Search labs usually need at least two fixture actions, `search` and `clear`, with one control each. If your lesson is about timing, model it in state (for example `pending` and `submittedQuery`) rather than relying on real delays, so a regression test can drive the exact sequence: search, clear before the response lands, then let the response arrive and check whether stale results reappear.
+In `step`, a `search` action sets `query` and `latest` to the action's `id` and appends that ID to `pending`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs. A `deliver` action, which has no control, removes its ID from `pending` and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest`, `pending` and `results`, so a response delivered after clearing cannot bring results back. The fixture cases `stale-response-ignored` and `clear-then-late-response` cover both sequences.
 
-### Checklist for receipt and search labs
+#### Checklist for receipt and search labs
 
 1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
-2. Declare every input under `fields` with a `valueField` naming its state field.
-3. Declare every button under `controls` with an `action` naming a fixture action, and declare that action in `fixture.json`.
-4. Keep money in integer cents and keep typed input (`coupon`, `query`) separate from applied state (`appliedCoupon`, `submittedQuery`).
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees` or `first`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
+4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
 ### Validate and submit
