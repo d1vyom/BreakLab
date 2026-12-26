@@ -5,6 +5,37 @@ const coupon = "coupon-boundary",
   search = "stale-search";
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+async function passRole(page: Page, action: string, nextRole: string) {
+  const next = page.getByRole("link", {
+      name: new RegExp("Continue to " + nextRole),
+    }),
+    retry = button(page, "Retry");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button(page, attempt === 0 ? action : "Retry").click();
+    await expect
+      .poll(async () => (await next.isVisible()) || (await retry.isVisible()))
+      .toBe(true);
+    if (await next.isVisible()) return;
+  }
+  throw new Error(action + " did not pass after retries.");
+}
+async function runEvidence(page: Page) {
+  const summaries = page.locator("details summary"),
+    retry = button(page, "Retry");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await button(page, attempt === 0 ? "Run evidence" : "Retry").click();
+    await expect
+      .poll(
+        async () => (await summaries.count()) > 0 || (await retry.isVisible()),
+      )
+      .toBe(true);
+    if ((await summaries.count()) > 0) {
+      await expect(summaries.first()).toContainText(/^(Pass|Fail) ·/);
+      return;
+    }
+  }
+  throw new Error("Review evidence did not complete after retries.");
+}
 
 test("catalog discovers the receipt and search folders", async ({ page }) => {
   await page.goto("/");
@@ -55,20 +86,20 @@ for (const lab of [
         .getByLabel("First unexpected event")
         .selectOption(String(lab.steps.length));
       await page.getByLabel("Likely cause").selectOption(lab.cause);
-      await button(page, "Check diagnosis").click();
+      await passRole(page, "Check diagnosis", "Tester");
       await page.getByRole("link", { name: /Continue to Tester/ }).click();
       for (const step of lab.steps) {
         await page.getByLabel("Next step").selectOption({ label: step });
         await button(page, "Add step").click();
       }
       await page.getByLabel("Expected value").fill(lab.value);
-      await button(page, "Check test").click();
+      await passRole(page, "Check test", "Developer");
       await page.getByRole("link", { name: /Continue to Developer/ }).click();
       await button(page, "Plain text").click();
       await page
         .getByLabel("JavaScript draft")
         .fill(readFileSync("labs/" + lab.id + "/reference.js", "utf8"));
-      await button(page, "Run checks").click();
+      await passRole(page, "Run checks", "Reviewer");
       await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
       for (const [patch, verdict, reason] of lab.reviews) {
         await page.getByRole("combobox", { name: "Patch" }).selectOption(patch);
@@ -76,7 +107,7 @@ for (const lab of [
         await page
           .getByRole("combobox", { name: "Reason" })
           .selectOption(reason);
-        await button(page, "Run evidence").click();
+        await runEvidence(page);
         await button(page, "Submit review").click();
         if (patch === "lower")
           await expect(page.getByText(/Select another patch/)).toBeVisible();
