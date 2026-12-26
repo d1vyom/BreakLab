@@ -43,6 +43,107 @@ For example, adding two notebooks then reloading should leave two in both the vi
 
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
+
+## Receipt and search authoring shapes
+
+The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
+
+### View controls versus fixture actions
+
+Two different lists of names appear in a lab, and they are not interchangeable:
+
+- **View controls** live in `view.json`. They are the buttons and inputs the learner can operate, declared under `controls` (for example `apply-coupon`, `search`). A control either maps to a fixture action through its `action` field, or, for inputs, is bound to a state field through `valueField`.
+- **Fixture actions** live in `fixture.json` under `actions`. They are the state transitions the fixture can perform (for example `applyCoupon`, `search`, `clear`). Each action declares the `fields` it reads or writes and the `effects` it applies.
+
+A control name does not have to match an action name. In coupon-boundary the control is `apply-coupon` and the action it triggers is `applyCoupon`. When you add a button, declare the control in `view.json` and the action in `fixture.json`, then connect them with the control's `action` field. Declaring only one side leaves the button inert or the action unreachable.
+
+### Receipt shape
+
+A receipt lab shows a list of line items, a coupon entry, and computed totals. From `labs/coupon-boundary/view.json`:
+
+```json
+{
+  "kind": "receipt",
+  "title": "Shop receipt",
+  "initialState": {
+    "items": [{ "id": "notebook", "label": "Notebook", "quantity": 1, "unitPriceCents": 5000 }],
+    "coupon": "",
+    "appliedCoupon": "",
+    "discountPercent": 0,
+    "discountCents": 0,
+    "subtotalCents": 5000,
+    "totalCents": 5000,
+    "message": "Enter SAVE10 for 10% off orders of at least $50.00."
+  },
+  "fields": [
+    { "id": "coupon", "label": "Coupon code", "valueField": "coupon" }
+  ],
+  "controls": [
+    { "id": "apply-coupon", "label": "Apply coupon", "action": "applyCoupon" }
+  ]
+}
+```
+
+State fields for a receipt lab:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `items` | array of `{ id, label, quantity, unitPriceCents }` | Line items on the receipt. Money is always integer cents, never a decimal. |
+| `coupon` | string | What the learner has typed. Bound to the input through the field's `valueField`. |
+| `appliedCoupon` | string | The coupon the fixture accepted. Empty until one applies. |
+| `discountPercent` | number | Percentage taken off, for example `10` for SAVE10. |
+| `discountCents` | number | Discount amount in cents. |
+| `subtotalCents` | number | Total before discount, in cents. |
+| `totalCents` | number | Total after discount, in cents. |
+| `message` | string | Status line shown under the receipt. |
+
+The matching fixture action reads `coupon` and writes the computed fields. Boundary cases belong in the fixture, not the view: coupon-boundary is about whether an order of exactly $50.00 qualifies, and that comparison lives in the fixture action so the learner can reproduce it from the state alone.
+
+### Search shape
+
+A search lab shows a query input, a results list, and a status line. From `labs/stale-search/view.json`:
+
+```json
+{
+  "kind": "search",
+  "title": "Product search",
+  "initialState": {
+    "query": "",
+    "submittedQuery": "",
+    "results": [],
+    "pending": false,
+    "message": "Search for a product."
+  },
+  "fields": [
+    { "id": "query", "label": "Search products", "valueField": "query" }
+  ],
+  "controls": [
+    { "id": "search", "label": "Search", "action": "search" },
+    { "id": "clear", "label": "Clear", "action": "clear" }
+  ]
+}
+```
+
+State fields for a search lab:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `query` | string | What the learner has typed. Bound through the field's `valueField`. |
+| `submittedQuery` | string | The query the current results belong to. Keeping it separate from `query` is what makes stale results reproducible. |
+| `results` | array | Result rows for `submittedQuery`. Empty before the first search. |
+| `pending` | boolean | Whether a search is in flight. |
+| `message` | string | Status line, for example a prompt, a result count, or an error. |
+
+Search labs usually need at least two fixture actions, `search` and `clear`, with one control each. If your lesson is about timing, model it in state (for example `pending` and `submittedQuery`) rather than relying on real delays, so a regression test can drive the exact sequence: search, clear before the response lands, then let the response arrive and check whether stale results reappear.
+
+### Checklist for receipt and search labs
+
+1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
+2. Declare every input under `fields` with a `valueField` naming its state field.
+3. Declare every button under `controls` with an `action` naming a fixture action, and declare that action in `fixture.json`.
+4. Keep money in integer cents and keep typed input (`coupon`, `query`) separate from applied state (`appliedCoupon`, `submittedQuery`).
+5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
+
 ### Validate and submit
 
 Run the focused audit with your folder ID in place of `vanishing-cart`. Confirm that one matching test ran. The catalog parses every folder during discovery.
