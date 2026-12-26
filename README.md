@@ -100,6 +100,7 @@ Add a regression case, improve keyboard navigation or turn a bug into a new lab.
 - **First contribution** — Find a scoped task and comment with how you would verify it. [Good first issues](https://github.com/d1vyom/BreakLab/labels/good%20first%20issue)
 - **New lab** — Describe the bug, a working control case and what a learner will discover. [Lab proposal form](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml)
 - **Event contributions** — Find tasks with acceptance criteria and verification steps. [ECWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) · [SWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/SWoC%202027)
+- **Claim an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). The limit is two open issues per person across both programs.
 
 Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security concerns.
 
