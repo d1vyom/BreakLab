@@ -15,6 +15,9 @@ export function actionLabel(lab: Lab, actions: Action[], i: number) {
       ?.label ?? "Invalid step"
   );
 }
+export function formatRupees(paise: number) {
+  return "₹" + paise / 100;
+}
 export function Simulation({
   lab,
   actions,
@@ -79,7 +82,7 @@ export function Simulation({
             </strong>
             {lab.view.fields.map((f) => (
               <div key={f.path}>
-                {f.label} <b>{fields[f.path]}</b>
+                {f.label} <b>{fields[f.path] ?? "—"}</b>
               </div>
             ))}
           </div>
@@ -90,17 +93,19 @@ export function Simulation({
             <ReceiptText /> Checkout
           </strong>
           <div>
-            Subtotal <b>₹{Number(state.subtotal) / 100}</b>
+            Subtotal <b>{formatRupees(Number(state.subtotal))}</b>
           </div>
           <div>
             Coupon <b>{String(state.code || "None")}</b>
           </div>
           <div>
-            Discount <b>₹{Number(state.discount) / 100}</b>
+            Discount <b>{formatRupees(Number(state.discount))}</b>
           </div>
           <div>
             Total{" "}
-            <b>₹{(Number(state.subtotal) - Number(state.discount)) / 100}</b>
+            <b>
+              {formatRupees(Number(state.subtotal) - Number(state.discount))}
+            </b>
           </div>
         </div>
       ) : (
@@ -120,7 +125,12 @@ export function Simulation({
             </b>
           </div>
           <div>
-            Results <b>{(state.results as string[]).join(", ") || "None"}</b>
+            Results{" "}
+            <b>
+              {(state.results as string[]).length
+                ? (state.results as string[]).join(", ")
+                : "No results"}
+            </b>
           </div>
         </div>
       )}

@@ -293,9 +293,14 @@ export function Workbench({
       <div className={s.bench}>
         <Tabs lab={lab} p={p} active={role} />
         <div className={s.grid}>
-          <section id="App" tabIndex={-1} className={s.sim}>
+          <section
+            id="App"
+            tabIndex={-1}
+            aria-labelledby="app-heading"
+            className={s.sim}
+          >
             <div className={s.bar}>
-              <h2>
+              <h2 id="app-heading">
                 {lab.view.kind === "shop"
                   ? "Stationery shop"
                   : lab.view.kind === "receipt"
@@ -320,8 +325,13 @@ export function Workbench({
               <button onClick={() => void play(trace)}>Replay steps</button>
             )}
           </section>
-          <section id="Task" tabIndex={-1} className={s.task}>
-            <h2>{headings[role]}</h2>
+          <section
+            id="Task"
+            tabIndex={-1}
+            aria-labelledby="task-heading"
+            className={s.task}
+          >
+            <h2 id="task-heading">{headings[role]}</h2>
             <p>{instructions[role]}</p>
             <form
               onSubmit={(e) => {
@@ -614,9 +624,14 @@ export function Workbench({
             )}
           </section>
         </div>
-        <section className={s.evidence} id="Evidence" tabIndex={-1}>
+        <section
+          className={s.evidence}
+          id="Evidence"
+          tabIndex={-1}
+          aria-labelledby="evidence-heading"
+        >
           <div className={s.bar}>
-            <h2>
+            <h2 id="evidence-heading">
               <ListOrdered /> Evidence · {trace.length}{" "}
               {trace.length === 1 ? "event" : "events"}
             </h2>
