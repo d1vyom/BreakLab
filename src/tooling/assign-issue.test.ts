@@ -11,6 +11,7 @@ const open = {
   labels: [{ name: "self-assign" }],
   assignees: [],
 };
+const starLine = "Also, A star on this repository would be appreciated!";
 
 function setup() {
   return {
@@ -54,19 +55,33 @@ describe("/assign", () => {
   it.each([
     { ...open, state: "closed" },
     { ...open, labels: [{ name: "SWoC 2027" }] },
-    { ...open, assignees: [{ login: "another" }] },
   ])("rejects an unavailable issue", async (issue) => {
     const api = setup();
     api.getIssue.mockResolvedValue(issue);
     await handleAssignment(event, api);
     expect(api.assign).not.toHaveBeenCalled();
-    expect(api.reply).toHaveBeenCalledOnce();
+    expect(api.reply.mock.calls[0][1].split("\n").at(-1)).toBe(starLine);
   });
 
-  it("allows a second issue and assigns only the commenter", async () => {
+  it("keeps the existing assignee when someone else requests the issue", async () => {
+    const api = setup();
+    api.getIssue.mockResolvedValue({
+      ...open,
+      assignees: [{ login: "another" }],
+    });
+    await handleAssignment(event, api);
+    expect(api.assign).not.toHaveBeenCalled();
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "This issue already has an assignee.\n\n" + starLine,
+    );
+  });
+
+  it("allows a third issue and assigns only the commenter", async () => {
     const api = setup();
     api.listAssigned.mockResolvedValue([
       { number: 10 },
+      { number: 11 },
       { number: 20, pull_request: {} },
     ]);
     await handleAssignment(event, api);
@@ -74,7 +89,8 @@ describe("/assign", () => {
     expect(api.assign).toHaveBeenCalledWith(23, "learner");
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      expect.stringContaining("Assigned"),
+      "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        starLine,
     );
   });
 
@@ -83,12 +99,14 @@ describe("/assign", () => {
     api.listAssigned.mockResolvedValue([
       { number: 10, labels: [{ name: "ECWoC 2027" }] },
       { number: 20, labels: [{ name: "SWoC 2027" }] },
+      { number: 30, labels: [] },
     ]);
     await handleAssignment(event, api);
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      expect.stringContaining("#10, #20"),
+      "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or ask a maintainer to unassign you before claiming another.\n\n" +
+        starLine,
     );
   });
 
@@ -101,7 +119,7 @@ describe("/assign", () => {
           pull_request: {},
         })),
       )
-      .mockResolvedValueOnce([{ number: 10 }, { number: 20 }]);
+      .mockResolvedValueOnce([{ number: 10 }, { number: 20 }, { number: 30 }]);
     await handleAssignment(event, api);
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.assign).not.toHaveBeenCalled();
@@ -113,7 +131,8 @@ describe("/assign", () => {
     await handleAssignment(event, api);
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      expect.stringContaining("could not"),
+      "GitHub could not assign you to this issue. Please ask a maintainer for help.\n\n" +
+        starLine,
     );
   });
 });

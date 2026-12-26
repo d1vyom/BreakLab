@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 
 const pageSize = 100;
-const maxOpenIssues = 2;
+const maxOpenIssues = 3;
+const starLine = "Also, A star on this repository would be appreciated!";
 
 export type AssignmentEvent = {
   action: string;
@@ -52,8 +53,9 @@ export async function handleAssignment(
 
   const { number } = issue;
   const { login } = comment.user;
+  const reply = (body: string) => api.reply(number, body + "\n\n" + starLine);
   const reason = unavailable(await api.getIssue(number), login);
-  if (reason) return api.reply(number, reason);
+  if (reason) return reply(reason);
 
   const numbers: number[] = [];
   for (let page = 1; ; page++) {
@@ -66,9 +68,8 @@ export async function handleAssignment(
         .slice(0, maxOpenIssues)
         .map((id) => "#" + id)
         .join(", ");
-      return api.reply(
-        number,
-        "You already have two or more open issues assigned (" +
+      return reply(
+        `You already have ${maxOpenIssues} or more open issues assigned (` +
           examples +
           "). Finish an issue or ask a maintainer to unassign you before claiming another.",
       );
@@ -78,11 +79,10 @@ export async function handleAssignment(
 
   // Recheck in case a maintainer changed the issue while we counted assignments.
   const latest = unavailable(await api.getIssue(number), login);
-  if (latest) return api.reply(number, latest);
+  if (latest) return reply(latest);
 
   const confirmed = await api.assign(number, login);
-  await api.reply(
-    number,
+  await reply(
     confirmed
       ? "Assigned to @" +
           login +
