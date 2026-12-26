@@ -66,7 +66,7 @@ npm run test:e2e -- --workers=2
 
 Vitest checks the catalog, runs the lesson code against expected snapshots and tests grading and progress. To run just the cart audit, use `npm test -- src/content/catalog.test.ts -t "audit lab vanishing-cart$"`. All manifests must parse even when selecting one test.
 
-Playwright starts a development server and a fresh production preview on ports 5317 and 5318. It runs Chromium, Firefox and WebKit. Use `npm run preview` after a build to inspect the static site yourself.
+Playwright starts a development server on port `5317` and a fresh production preview on port `5318`. User-facing specs (cart, labs, Contribute, layout, accessibility, and release checks) run against the built preview on `5318` across Chromium, Firefox, and WebKit. Source-module specs (`tests/worker.spec.ts` and `tests/catalog.dev.spec.ts`) run against the Vite dev server on `5317` because they import `/src/...` directly. Use `npm run preview` after a build to inspect the static site yourself.
 
 ### Troubleshooting
 
