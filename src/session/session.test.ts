@@ -1,1 +1,372 @@
-PLACEHOLDER
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, test, expect, vi } from "vitest";
+import { cart } from "../content";
+import { execute } from "../runner/engine";
+import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
+import { load, save, editSource, useSession, fitsSource } from ".";
+
+const actions = cart.fixtures.find((f) => f.id === "twice")!.actions;
+const valid = { actions, field: "cart.notebook", value: "2" };
+const signal = new AbortController().signal;
+afterEach(() => {
+  localStorage.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+test("diagnosis requires first divergent event and matching cause even after later clear", async () => {
+  const a = [...actions, { type: "clear" }];
+  expect((await diagnose(cart, a, 3, "add", signal, execute)).passed).toBe(
+    false,
+  );
+  expect((await diagnose(cart, a, 4, "restore", signal, execute)).passed).toBe(
+    false,
+  );
+  expect((await diagnose(cart, a, 3, "restore", signal, execute)).passed).toBe(
+    true,
+  );
+});
+test("assertion discriminates final values and rejects blank and impossible quantities", async () => {
+  for (const value of ["", "0", "3", "2px"])
+    expect(
+      (await checkTest(cart, { ...valid, value }, signal, execute)).passed,
+    ).toBe(false);
+  expect((await checkTest(cart, valid, signal, execute)).passed).toBe(true);
+  await expect(
+    checkTest(
+      cart,
+      { ...valid, actions: [{ type: "invalid" }] },
+      signal,
+      execute,
+    ),
+  ).rejects.toThrow("Invalid event 1");
+});
+test("invalid states are errors, never evidence", async () => {
+  await expect(
+    replay(cart, "function step(){return {}}", actions, signal, execute),
+  ).rejects.toMatchObject({ kind: "invalid-state", step: 1 });
+});
+test("suite checks intermediate state and adds the accepted test", async () => {
+  const rows = await suite(
+    cart,
+    cart.original,
+    valid,
+    signal,
+    undefined,
+    execute,
+  );
+  expect(rows).toHaveLength(cart.fixtures.length + 1);
+  expect(rows.at(-1)).toMatchObject({ passed: false, step: 3 });
+  expect(rows.find((r) => r.id === "clear")?.passed).toBe(
+    cart.fixtures.find((f) => f.id === "clear")!.outcomes.original === "pass",
+  );
+});
+test("review requires evidence for this patch, correct reason and full suite to approve", async () => {
+  const lab = {
+    ...cart,
+    candidates: [
+      ...cart.candidates,
+      {
+        ...cart.candidates[0],
+        id: "fixed",
+        approve: true,
+        source: cart.reference,
+        reason: "copies",
+      },
+    ],
+  };
+  const rows = await suite(
+    lab,
+    lab.reference,
+    null,
+    signal,
+    undefined,
+    execute,
+  );
+  expect(review(lab, "fixed", true, "copies", rows.slice(1)).passed).toBe(
+    false,
+  );
+  expect(review(lab, "fixed", true, "copies", rows).passed).toBe(true);
+  const failed = await suite(
+    lab,
+    lab.candidates[0].source,
+    null,
+    signal,
+    "twice",
+    execute,
+  );
+  expect(review(lab, "seed", false, "copies", failed).passed).toBe(false);
+  expect(review(lab, "seed", false, "seed", failed).passed).toBe(true);
+  expect(review(lab, "seed", false, "seed", rows).passed).toBe(false);
+});
+test("developer credit follows the source and accepted case, pending test edits preserve both", () => {
+  const session = renderHook(() => useSession(cart, "developer"));
+  act(() =>
+    session.result.current.update({ source: cart.reference, accepted: valid }),
+  );
+  act(() =>
+    session.result.current.update({
+      earned: { ...session.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() => session.result.current.update({ test: { ...valid, value: "0" } }));
+  const completed = load(cart);
+  expect(completed.earned.developer).toBe(true);
+  expect(editSource(completed, "changed").earned.developer).toBe(false);
+  act(() =>
+    session.result.current.update({
+      accepted: { ...valid, actions: actions.slice(1), value: "1" },
+    }),
+  );
+  expect(load(cart).earned.developer).toBe(false);
+  session.unmount();
+});
+test("saves independent traces, rejects corrupted records and offers older source without credit", () => {
+  const p = load(cart);
+  save({
+    ...p,
+    source: "draft",
+    traces: { ...p.traces, detective: actions },
+    earned: { ...p.earned, developer: true },
+  });
+  expect(load(cart).traces.tester).toEqual([]);
+  expect(load(cart).traces.detective).toEqual(actions);
+  const next = renderHook(() => useSession({ ...cart, revision: 2 }, "tester"));
+  expect(next.result.current.staleDraft).toBe("draft");
+  expect(next.result.current.progress.earned.developer).toBe(false);
+  next.unmount();
+  localStorage.setItem(localStorage.key(0)!, "{");
+  expect(load(cart).source).toBe(cart.original);
+});
+test("debounces draft for 300 ms and flushes on page hide", () => {
+  vi.useFakeTimers();
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "first" }));
+  act(() => vi.advanceTimersByTime(299));
+  expect(load(cart).source).toBe(cart.original);
+  act(() => vi.advanceTimersByTime(1));
+  expect(load(cart).source).toBe("first");
+  act(() => s.result.current.update({ source: "second" }));
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(load(cart).source).toBe("second");
+  s.unmount();
+});
+test("another tab cannot overwrite a draft without resolution", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  expect(s.result.current.status).toBe("conflict");
+  expect(s.result.current.progress.source).toBe("mine");
+  act(() => s.result.current.resolve("reload"));
+  expect(s.result.current.progress.source).toBe("theirs");
+  s.unmount();
+});
+test("editing aborts outstanding work and ignores late success", async () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  let aborted = false;
+  await act(async () => {
+    const late = s.result.current.operate(
+      async (_, signal) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        return true;
+      },
+      (_, p) => ({ earned: { ...p.earned, developer: true } }),
+    );
+    s.result.current.update({ source: "changed" });
+    expect(await late).toBeUndefined();
+  });
+  expect(aborted).toBe(true);
+  expect(s.result.current.progress.earned.developer).toBe(false);
+  s.unmount();
+});
+test("blocked storage warns and retains in-session edits", () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ cause: "restore" }));
+  expect(s.result.current.status).toBe("session-only");
+  expect(load(cart).cause).toBe("restore");
+  s.unmount();
+});
+test("navigation flushes pending source before loading the new role", () => {
+  const s = renderHook(
+    (role: "developer" | "tester") => useSession(cart, role),
+    { initialProps: "developer" as "developer" | "tester" },
+  );
+  act(() => s.result.current.update({ source: "mine" }));
+  s.rerender("tester");
+  expect(s.result.current.progress.source).toBe("mine");
+  expect(s.result.current.status).toBe("saved");
+  s.unmount();
+});
+test("partial review persists but only all candidates earn credit", () => {
+  const lab = {
+    ...cart,
+    candidates: [
+      ...cart.candidates,
+      {
+        ...cart.candidates[0],
+        id: "fixed",
+        approve: true,
+        source: cart.reference,
+        reason: "copies",
+      },
+    ],
+  };
+  const s = renderHook(() => useSession(lab, "reviewer"));
+  const partial = {
+    ...s.result.current.progress.reviews,
+    seed: { approve: false, reason: "seed", passed: true },
+  };
+  act(() => s.result.current.update({ reviews: partial }));
+  expect(load(lab).reviews.seed.passed).toBe(true);
+  expect(load(lab).earned.reviewer).toBe(false);
+  act(() =>
+    s.result.current.update({
+      reviews: {
+        ...partial,
+        fixed: { approve: true, reason: "copies", passed: true },
+      },
+    }),
+  );
+  expect(load(lab).earned.reviewer).toBe(true);
+  s.unmount();
+});
+
+test("oversized edits cannot corrupt existing saved progress", () => {
+  expect(fitsSource("é".repeat(8192))).toBe(true);
+  expect(fitsSource("é".repeat(8193))).toBe(false);
+  const lab = { ...cart, revision: 9 };
+  const s = renderHook(() => useSession(lab, "developer"));
+  act(() => s.result.current.update({ cause: "restore" }));
+  act(() => s.result.current.update({ source: "é".repeat(8193) }));
+  s.unmount();
+  expect(load(lab).source).toBe(cart.original);
+  expect(load(lab).cause).toBe("restore");
+});
+test("an invalid pending action never discards the accepted test or developer draft", () => {
+  save({
+    ...load(cart),
+    source: "my draft",
+    accepted: valid,
+    test: { ...valid, actions: [{ type: "invalid" }] },
+  });
+  expect(load(cart).source).toBe("my draft");
+  expect(load(cart).accepted).toEqual(valid);
+  expect(load(cart).test.actions).toEqual([]);
+});
+test("unresolved edits survive role changes and remount without overwriting another tab", () => {
+  const s = renderHook(
+    (role: "developer" | "tester") => useSession(cart, role),
+    { initialProps: "developer" as "developer" | "tester" },
+  );
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  act(() => s.result.current.update({ source: "latest" }));
+  s.rerender("tester");
+  expect(s.result.current.status).toBe("conflict");
+  expect(s.result.current.progress.source).toBe("latest");
+  expect(load(cart).source).toBe("theirs");
+  s.unmount();
+  const next = renderHook(() => useSession(cart, "developer"));
+  expect(next.result.current.status).toBe("conflict");
+  act(() => next.result.current.resolve("keep"));
+  expect(load(cart).source).toBe("latest");
+  next.unmount();
+  const last = renderHook(() => useSession(cart, "developer"));
+  expect(last.result.current.status).toBe("saved");
+  last.unmount();
+});
+test("rejects oversized test edits without replacing the previous pending assertion", () => {
+  const s = renderHook(() => useSession(cart, "tester"));
+  act(() => s.result.current.update({ test: valid }));
+  act(() =>
+    s.result.current.update({ test: { ...valid, value: "a".repeat(121) } }),
+  );
+  expect(s.result.current.progress.test).toEqual(valid);
+  expect(load(cart).test).toEqual(valid);
+  s.unmount();
+});
+test("recovers from an oversized stored pending assertion independently", () => {
+  save({
+    ...load(cart),
+    accepted: valid,
+    source: "draft",
+    test: { ...valid, value: "a".repeat(121) },
+  });
+  expect(load(cart).accepted).toEqual(valid);
+  expect(load(cart).source).toBe("draft");
+  expect(load(cart).test.value).toBe("");
+});
+
+test("reset clears all revisions and stale draft for one lab", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft1" });
+  const s = renderHook(() => useSession({ ...cart, revision: 2 }, "developer"));
+  expect(s.result.current.staleDraft).toBe("draft1");
+  act(() => s.result.current.reset());
+  expect(s.result.current.staleDraft).toBeNull();
+  expect(s.result.current.progress.source).toBe(cart.original);
+  const keys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(keys).toHaveLength(0);
+  s.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.staleDraft).toBeNull();
+  s2.unmount();
+});
+
+test("reset leaves a lab with a shared ID prefix untouched", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft-cart" });
+  const otherId = cart.id + "-extra";
+  const otherLab = { ...cart, id: otherId, revision: 1 };
+  const p2 = load(otherLab);
+  save({ ...p2, source: "draft-other" });
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.reset());
+  const cartKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(cartKeys).toHaveLength(0);
+  const otherKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + otherId + ":"),
+  );
+  expect(otherKeys).toHaveLength(1);
+  s.unmount();
+});
+
+test("reset resolves an unresolved conflict copy", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  expect(s.result.current.status).toBe("conflict");
+  act(() => s.result.current.reset());
+  expect(s.result.current.status).not.toBe("conflict");
+  expect(s.result.current.staleDraft).toBeNull();
+  s.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.status).not.toBe("conflict");
+  s2.unmount();
+});
