@@ -1,0 +1,123 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const labs = {
+  "coupon-boundary": "Coupon boundary",
+  "remove-cart": "The returning notebook",
+  "stale-search": "Stale search",
+  "vanishing-cart": "Vanishing cart",
+};
+
+// Each card's main action link, found by its destination.
+function action(page: Page, id: string, target: string) {
+  return page
+    .locator("article")
+    .locator(`a[href="#/lab/${id}/${target}"]`)
+    .filter({ hasText: /Resume|Debrief|debrief|Open lab|Start/ });
+}
+
+async function visit(page: Page, id: string, role: string) {
+  await page.goto(`/#/lab/${id}/${role}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goto("/#/");
+}
+
+async function expectUniqueNames(page: Page, names: string[]) {
+  expect(new Set(names).size).toBe(names.length);
+  for (const name of names)
+    await expect(page.getByRole("link", { name, exact: true })).toHaveCount(1);
+}
+
+// Marks every visited lab complete in saved progress.
+async function completeVisited(page: Page) {
+  const saved = {
+    "coupon-boundary": {
+      field: "discount",
+      action: { type: "subtotal", value: 50000 },
+    },
+    "remove-cart": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
+    "stale-search": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+    },
+    "vanishing-cart": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
+  };
+  await page.evaluate((saved) => {
+    for (const key of Object.keys(localStorage)) {
+      const progress = JSON.parse(localStorage.getItem(key)!);
+      const { field, action } = saved[progress.id as keyof typeof saved];
+      progress.accepted = { actions: [action], field, value: "0" };
+      for (const role of Object.keys(progress.earned))
+        progress.earned[role] = true;
+      for (const review of Object.values<{ passed: boolean }>(progress.reviews))
+        review.passed = true;
+      localStorage.setItem(key, JSON.stringify(progress));
+    }
+  }, saved);
+  await page.reload();
+}
+
+test("unvisited lab actions name the role and lab", async ({ page }) => {
+  await page.goto("/#/");
+  await expect(page.locator("article")).toHaveCount(4);
+
+  const names = [];
+  for (const [id, title] of Object.entries(labs)) {
+    const link = action(page, id, "detective");
+    const verb = (await link.innerText()).includes("Start")
+      ? "Start investigating"
+      : "Open lab";
+    const name = `${verb}: Detective: ${title}`;
+    await expect(link).toHaveAccessibleName(name);
+    names.push(name);
+  }
+  await expectUniqueNames(page, names);
+});
+
+test("action names follow visited and complete state", async ({ page }) => {
+  await visit(page, "coupon-boundary", "developer");
+  await visit(page, "vanishing-cart", "tester");
+
+  await expect(action(page, "vanishing-cart", "tester")).toHaveAccessibleName(
+    "Resume Tester: Vanishing cart",
+  );
+  await expect(
+    action(page, "coupon-boundary", "developer"),
+  ).toHaveAccessibleName("Resume Developer: Coupon boundary");
+
+  await completeVisited(page);
+
+  // Unfinished labs are featured first, so both of these are smaller cards.
+  for (const [id, title] of [
+    ["vanishing-cart", "Vanishing cart"],
+    ["coupon-boundary", "Coupon boundary"],
+  ]) {
+    await expect(action(page, id, "debrief")).toHaveAccessibleName(
+      new RegExp(`^(View debrief|Debrief): ${title}$`),
+    );
+  }
+});
+
+test("the featured completed lab names its debrief on a narrow screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const id of Object.keys(labs)) await visit(page, id, "detective");
+  await completeVisited(page);
+
+  const names = [];
+  for (const [id, title] of Object.entries(labs)) {
+    const link = action(page, id, "debrief");
+    const featured = (await link.innerText()).includes("View debrief");
+    const name = `${featured ? "View debrief" : "Debrief"}: ${title}`;
+    await expect(link).toHaveAccessibleName(name);
+    names.push(name);
+  }
+  expect(names.filter((n) => n.startsWith("View debrief"))).toHaveLength(1);
+  await expectUniqueNames(page, names);
+});
