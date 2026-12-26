@@ -226,7 +226,7 @@ export function Steps({
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {lab.view.kind === "search" && <small>Leave blank for the result.</small>}
+      {lab.view.kind === "search" && <small>Leave blank for no result.</small>}
     </>
   );
 }
