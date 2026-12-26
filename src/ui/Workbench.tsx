@@ -277,7 +277,7 @@ export function Workbench({
         </div>
       )}
       <div className={s.bar}>
-        <h1 data-page-title={title(role) + " · " + lab.title}>
+        <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
         <Count p={p} />

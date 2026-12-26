@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -121,7 +121,18 @@ function Library() {
               </div>
               {featured && (
                 <div className={s.actions}>
-                  <a className={s.primary} href={link(lab, target)}>
+                  <a
+                    className={s.primary}
+                    href={link(lab, target)}
+                    aria-label={
+                      target === "debrief"
+                        ? "View debrief: " + lab.title
+                        : (p.visited ? "Resume " : "Start investigating: ") +
+                          title(target) +
+                          ": " +
+                          lab.title
+                    }
+                  >
                     {target === "debrief"
                       ? "View debrief"
                       : p.visited
@@ -136,7 +147,17 @@ function Library() {
             {!featured && (
               <div className={s.edge}>
                 <Count p={p} />
-                <a href={link(lab, target)}>
+                <a
+                  href={link(lab, target)}
+                  aria-label={
+                    target === "debrief"
+                      ? "Debrief: " + lab.title
+                      : (p.visited ? "Resume " : "Open lab: ") +
+                        title(target) +
+                        ": " +
+                        lab.title
+                  }
+                >
                   {target === "debrief"
                     ? "Debrief"
                     : p.visited
@@ -291,38 +312,52 @@ function Contribute() {
     </article>
   );
 }
-function Route({ hash }: { hash: string }) {
-  if (hash === "#/") return <Library />;
-  if (hash === "#/contribute") return <Contribute />;
+// The page and its title both come from the hash, so they cannot disagree.
+function resolve(hash: string) {
+  if (hash === "#/") return { heading: "Debugging labs", page: <Library /> };
+  if (hash === "#/contribute")
+    return { heading: "Contribute a lab", page: <Contribute /> };
   const match = /^#\/lab\/([^/]+)\/([^/]+)$/.exec(hash);
   const lab = labs.find((l) => l.id === match?.[1]),
     role = roles.find((r) => r === match?.[2]);
   if (lab && role)
-    return <Workbench lab={lab} role={role} number={number(lab)} />;
-  if (lab && match?.[2] === "debrief") return <Debrief lab={lab} />;
-  return (
-    <article className={s.paper}>
-      <h1>Lab or role unavailable</h1>
-      <a href="#/">All labs</a>
-    </article>
-  );
+    return {
+      heading: title(role) + " · " + lab.title,
+      page: <Workbench lab={lab} role={role} number={number(lab)} />,
+    };
+  if (lab && match?.[2] === "debrief")
+    return {
+      heading: lab.title + " · Debrief",
+      page: <Debrief lab={lab} />,
+    };
+  return {
+    heading: "Lab or role unavailable",
+    page: (
+      <article className={s.paper}>
+        <h1>Lab or role unavailable</h1>
+        <a href="#/">All labs</a>
+      </article>
+    ),
+  };
+}
+const currentHash = () => location.hash || "#/";
+function onHashChange(change: () => void) {
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
 }
 export function App() {
-  const [hash, setHash] = useState(location.hash || "#/");
-  useEffect(() => {
-    const change = () => setHash(location.hash || "#/");
-    window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
-  }, []);
+  // This rechecks the hash after subscribing, so an early change is not lost.
+  const hash = useSyncExternalStore(onHashChange, currentHash);
+  const { heading, page } = resolve(hash);
   useLayoutEffect(() => {
     const h = document.querySelector("h1");
     if (h) {
       h.tabIndex = -1;
       h.focus({ preventScroll: true });
-      document.title = (h.dataset.pageTitle ?? h.textContent) + " · BreakLab";
     }
+    document.title = heading + " · BreakLab";
     window.scrollTo(0, 0);
-  }, [hash]);
+  }, [hash, heading]);
   return (
     <>
       <header className={s.header}>
@@ -346,9 +381,7 @@ export function App() {
           </a>
         </nav>
       </header>
-      <main key={hash}>
-        <Route hash={hash} />
-      </main>
+      <main key={hash}>{page}</main>
       <footer>
         BreakLab · JavaScript practice{" "}
         <span>Progress stays in this browser</span>
