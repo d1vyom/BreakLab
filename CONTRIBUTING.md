@@ -6,6 +6,8 @@ Start with the [workshop](https://breaklab-three.vercel.app/) and [local setup](
 
 Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull requests](https://github.com/d1vyom/BreakLab/pulls) before starting. Comment with the behavior you want to prove and how you will test it. Ask for assignment and wait for confirmation to avoid duplicate work. For a new lesson, [propose a lab](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml) before building it.
 
+If you're contributing through [ECWoC 2027](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) or [SWoC 2027](https://github.com/d1vyom/BreakLab/labels/SWoC%202027), use your program's issue list and mention the program in your assignment request. The same assignment process applies to both. If an issue already has an assignee or an active PR, pick another issue or ask the maintainer before starting.
+
 These are example scopes. Check availability on GitHub.
 
 | Experience | Example issue | Evidence for review |
@@ -16,7 +18,7 @@ These are example scopes. Check availability on GitHub.
 | JavaScript | Design a cart variant that restores only one product | Include a mixed cart counterexample and a passing control |
 | Platform | Propose another declarative control | Agree on a schema, keyboard behavior and invalid-input tests before implementation |
 
-We aim to keep four assignments active at once, including at most one platform change. Start with one issue. Ask for help on the thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
+Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
 ## Author a lesson
 
