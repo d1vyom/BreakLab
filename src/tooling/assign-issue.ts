@@ -22,16 +22,19 @@ type AssignmentApi = {
   getIssue(number: number): Promise<Issue>;
   listAssigned(login: string, page: number): Promise<AssignedItem[]>;
   assign(number: number, login: string): Promise<boolean>;
+  unassign(number: number, login: string): Promise<boolean>;
   reply(number: number, body: string): Promise<void>;
 };
 
+function hasAssignee(issue: Issue, login: string) {
+  return issue.assignees.some(
+    (user) => user.login.toLowerCase() === login.toLowerCase(),
+  );
+}
+
 function unavailable(issue: Issue, login: string) {
   if (issue.state !== "open") return "This issue is closed.";
-  if (
-    issue.assignees.some(
-      (user) => user.login.toLowerCase() === login.toLowerCase(),
-    )
-  )
+  if (hasAssignee(issue, login))
     return "You’re already assigned to this issue.";
   if (issue.assignees.length) return "This issue already has an assignee.";
   if (!issue.labels.some((label) => label.name === "self-assign"))
@@ -43,18 +46,33 @@ export async function handleAssignment(
   api: AssignmentApi,
 ) {
   const { issue, action, comment } = event;
+  const command = comment.body.trim();
   if (
     action !== "created" ||
     issue.pull_request ||
     comment.user.type !== "User" ||
-    comment.body.trim() !== "/assign"
+    (command !== "/assign" && command !== "/unassign")
   )
     return;
 
   const { number } = issue;
   const { login } = comment.user;
   const reply = (body: string) => api.reply(number, body + "\n\n" + starLine);
-  const reason = unavailable(await api.getIssue(number), login);
+  const current = await api.getIssue(number);
+  if (command === "/unassign") {
+    if (current.state !== "open") return reply("This issue is closed.");
+    if (!hasAssignee(current, login))
+      return reply("You aren’t assigned to this issue.");
+
+    const removed = await api.unassign(number, login);
+    return reply(
+      removed
+        ? "You’re no longer assigned to this issue. Your assignment slot is now free."
+        : "GitHub could not unassign you from this issue. Please ask a maintainer for help.",
+    );
+  }
+
+  const reason = unavailable(current, login);
   if (reason) return reply(reason);
 
   const numbers: number[] = [];
@@ -71,7 +89,7 @@ export async function handleAssignment(
       return reply(
         `You already have ${maxOpenIssues} or more open issues assigned (` +
           examples +
-          "). Finish an issue or ask a maintainer to unassign you before claiming another.",
+          "). Finish an issue or use `/unassign` on one of your issues before claiming another.",
       );
     }
     if (items.length < pageSize) break;
@@ -91,12 +109,16 @@ export async function handleAssignment(
   );
 }
 
-function githubApi(repository: string, token: string): AssignmentApi {
-  async function request<T>(path: string, body?: object): Promise<T> {
+export function githubApi(repository: string, token: string): AssignmentApi {
+  async function request<T>(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+  ): Promise<T> {
     const response = await fetch(
       "https://api.github.com/repos/" + repository + path,
       {
-        method: body ? "POST" : "GET",
+        method,
         headers: {
           Authorization: "Bearer " + token,
           Accept: "application/vnd.github+json",
@@ -128,9 +150,15 @@ function githubApi(repository: string, token: string): AssignmentApi {
       const result = await request<Issue>("/issues/" + number + "/assignees", {
         assignees: [login],
       });
-      return result.assignees.some(
-        (user) => user.login.toLowerCase() === login.toLowerCase(),
+      return hasAssignee(result, login);
+    },
+    unassign: async (number, login) => {
+      const result = await request<Issue>(
+        "/issues/" + number + "/assignees",
+        { assignees: [login] },
+        "DELETE",
       );
+      return !hasAssignee(result, login);
     },
     reply: async (number, body) => {
       await request("/issues/" + number + "/comments", { body });

@@ -12,7 +12,8 @@ jobs:
       github.repository == 'd1vyom/BreakLab' &&
       !github.event.issue.pull_request &&
       github.event.comment.user.type == 'User' &&
-      contains(github.event.comment.body, '/assign')
+      (contains(github.event.comment.body, '/assign') ||
+       contains(github.event.comment.body, '/unassign'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:

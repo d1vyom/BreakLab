@@ -8,6 +8,8 @@ Use GitHub Actions on the default branch with the repository token and issue wri
 
 ## Implementation and tests
 
+A contributor can post `/unassign` on its own to remove themselves from an open issue, including a manual assignment or an issue without the `self-assign` label. Check the current assignees before calling GitHub. Send only the comment author's login to the remove endpoint and confirm that it disappeared from the response. An attempt to name another user is ignored. Preserve any co-assignees, issue labels, and issue state. Process both commands on the same queue. Test these cases before implementation, then verify the GitHub request and open a PR.
+
 1. Add failing Vitest cases for exact command recognition, ineligible and occupied issues, the three-issue limit, pagination, and confirmed or refused assignment. Implement the smallest handler that passes them.
 2. Add an issue-comment workflow and contributor documentation. Verify type checking, lint, unit tests and PR CI.
 3. Create the label and add it to currently open and unassigned issues after checking their state. The command activates when the workflow reaches the default branch. Leave assigned and closed issues alone.

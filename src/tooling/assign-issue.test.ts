@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { handleAssignment, type AssignmentEvent } from "./assign-issue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  githubApi,
+  handleAssignment,
+  type AssignmentEvent,
+} from "./assign-issue";
 
 const event: AssignmentEvent = {
   action: "created",
@@ -18,6 +22,7 @@ function setup() {
     getIssue: vi.fn().mockResolvedValue(open),
     listAssigned: vi.fn().mockResolvedValue([]),
     assign: vi.fn().mockResolvedValue(true),
+    unassign: vi.fn().mockResolvedValue(true),
     reply: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -105,7 +110,7 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or ask a maintainer to unassign you before claiming another.\n\n" +
+      "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or use `/unassign` on one of your issues before claiming another.\n\n" +
         starLine,
     );
   });
@@ -133,6 +138,87 @@ describe("/assign", () => {
       23,
       "GitHub could not assign you to this issue. Please ask a maintainer for help.\n\n" +
         starLine,
+    );
+  });
+});
+
+describe("/unassign", () => {
+  const drop: AssignmentEvent = {
+    ...event,
+    comment: { ...event.comment, body: "/unassign" },
+  };
+  const shared = {
+    ...open,
+    labels: [],
+    assignees: [{ login: "Learner" }, { login: "another" }],
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a DELETE request naming only the commenter, even without the label", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(shared))
+      .mockResolvedValueOnce(
+        Response.json({ ...shared, assignees: [{ login: "another" }] }),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handleAssignment(drop, githubApi("d1vyom/BreakLab", "test-token"));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/assignees",
+      expect.objectContaining({
+        method: "DELETE",
+        body: JSON.stringify({ assignees: ["learner"] }),
+      }),
+    );
+    const reply = JSON.parse(fetchMock.mock.calls[2][1].body).body;
+    expect(reply).toContain("Your assignment slot is now free.");
+    expect(reply.split("\n").at(-1)).toBe(starLine);
+  });
+
+  it.each([
+    [{ ...shared, assignees: [{ login: "another" }] }, "You aren’t assigned"],
+    [{ ...shared, state: "closed" }, "This issue is closed."],
+  ])(
+    "leaves the issue alone when release is ineligible",
+    async (issue, message) => {
+      const api = setup();
+      api.getIssue.mockResolvedValue(issue);
+      await handleAssignment(drop, api);
+      expect(api.unassign).not.toHaveBeenCalled();
+      expect(api.reply).toHaveBeenCalledWith(
+        23,
+        expect.stringContaining(message),
+      );
+    },
+  );
+
+  it("ignores commands targeting another user and ignores PR comments", async () => {
+    const api = setup();
+    await handleAssignment(
+      { ...drop, comment: { ...drop.comment, body: "/unassign @another" } },
+      api,
+    );
+    await handleAssignment(
+      { ...drop, issue: { ...drop.issue, pull_request: {} } },
+      api,
+    );
+    expect(api.getIssue).not.toHaveBeenCalled();
+  });
+
+  it("reports failure if GitHub still lists the commenter as assigned", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(shared))
+      .mockResolvedValueOnce(Response.json(shared))
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handleAssignment(drop, githubApi("d1vyom/BreakLab", "test-token"));
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).body).toContain(
+      "could not unassign",
     );
   });
 });
