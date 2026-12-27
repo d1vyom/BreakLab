@@ -66,6 +66,13 @@ for (const lab of [
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
   },
+  {
+    id: "duplicate-pending",
+    steps: ["Search ca", "Search ca", "Deliver ca #1", "Deliver ca #2"],
+    cause: "cleanup",
+    value: "ca #2",
+    reviews: [["retire", "reject", "older"]],
+  },
 ]) {
   test(
     lab.id + " earns all roles with independent evidence",

@@ -1,0 +1,52 @@
+{
+  "id": "duplicate-pending",
+  "revision": 1,
+  "author": {
+    "name": "shiwng",
+    "url": "https://github.com/shiwng"
+  },
+  "title": "Duplicate pending",
+  "difficulty": "Intermediate",
+  "concept": "Request identity",
+  "report": "I searched ca twice and delivered the first response. The second response never shows ca #2.",
+  "hints": [
+    "Search ca twice, then deliver ca #1 before ca #2.",
+    "After delivering ca #1, compare Pending requests with the two searches you made. Which request is still waiting?",
+    "Remove only the pending entry whose ID matches the delivered request, not every entry with the same query."
+  ],
+  "causes": [
+    {
+      "id": "clear",
+      "label": "Clear cancels all pending requests."
+    },
+    {
+      "id": "cleanup",
+      "label": "Delivery removes every pending request with the same query."
+    },
+    {
+      "id": "latest",
+      "label": "Delivery replaces results without checking the latest request ID."
+    }
+  ],
+  "cause": "cleanup",
+  "reasons": [
+    {
+      "id": "older",
+      "label": "It drops an older pending request for another query when a newer response arrives."
+    },
+    {
+      "id": "query",
+      "label": "It still removes every pending request with the same query."
+    },
+    {
+      "id": "newest",
+      "label": "It removes the newest pending request instead of the delivered one."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results"]
+  },
+  "example": "duplicate",
+  "debrief": "Two requests for the same query can be pending at once. Delivery must retire only the request whose ID matches the delivered response, not every entry with the same query. Search ca twice, deliver #1 and then #2. The first delivery leaves ca #2 pending, and the second shows ca #2. A patch that retires every request up to the delivered ID passes this sequence but drops an older pending request for another query."
+}

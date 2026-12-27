@@ -1,0 +1,9 @@
+[
+  {
+    "id": "retire",
+    "title": "Retire every older request",
+    "approve": false,
+    "reason": "older",
+    "pitfall": "Delivering cat #2 also retires ca #1, even though ca #1 is still waiting for its own response."
+  }
+]
