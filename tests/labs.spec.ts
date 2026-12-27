@@ -1,10 +1,17 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 const coupon = "coupon-boundary",
   search = "stale-search";
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+async function tabTo(page: Page, target: Locator, limit = 60) {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
 async function passRole(page: Page, action: string, nextRole: string) {
   const next = page.getByRole("link", {
       name: new RegExp("Continue to " + nextRole),
@@ -231,4 +238,79 @@ test("tester explains the 20-step limit and recovers when steps are removed or c
   await expect(button(page, "Remove step 1")).toHaveCount(0);
   await expect(button(page, "Clear steps")).toHaveCount(0);
   await expect(add).toBeVisible();
+});
+
+test("remove-cart completes Detective and Tester with keyboard only at 390px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/lab/remove-cart/detective");
+  await expect(page.locator("h1")).toBeFocused();
+  const overflow = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    );
+  const activate = async (target: Locator) => {
+    await tabTo(page, target);
+    await page.keyboard.press("Enter");
+  };
+
+  await activate(button(page, "Add notebook"));
+  await expect(page.locator("#Evidence ol li")).toHaveCount(1);
+  await activate(button(page, "Add pencil"));
+  await expect(page.locator("#Evidence ol li")).toHaveCount(2);
+  const remove = button(page, "Remove notebook");
+  await tabTo(page, remove);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#Evidence ol li")).toHaveCount(3);
+  await expect(page.locator("#Evidence ol li").nth(2)).toContainText(
+    "3. Remove notebook",
+  );
+  await expect(page.locator("#Evidence ol li").nth(2)).toContainText(
+    "Notebook quantity 1 → 0",
+  );
+  await activate(button(page, "Reload shop"));
+  await expect(page.locator("#Evidence ol li")).toHaveCount(4);
+  await expect(page.locator("#Evidence ol li").nth(3)).toContainText(
+    "Notebook quantity 0 → 1",
+  );
+
+  const event = page.getByLabel("First unexpected event");
+  await tabTo(page, event);
+  await page.keyboard.press("4");
+  await expect(event).toHaveValue("4");
+  await expect(event).toBeFocused();
+  const cause = page.getByLabel("Likely cause");
+  await tabTo(page, cause);
+  await page.keyboard.press("r");
+  await expect(cause).toHaveValue("reload");
+  await page.keyboard.press("r");
+  await expect(cause).toHaveValue("storage");
+  await expect(cause).toBeFocused();
+  await activate(button(page, "Check diagnosis"));
+  await expect(
+    page.getByText("You found the first divergence and its cause."),
+  ).toBeVisible();
+  await expect(button(page, "Check diagnosis")).toBeFocused();
+  expect(await overflow()).toBe(true);
+  await activate(page.getByRole("link", { name: /Continue to Tester/ }));
+  await expect(page).toHaveURL(/tester$/);
+  await expect(page.locator("h1")).toBeFocused();
+
+  await activate(button(page, "Use replay"));
+  await expect(button(page, "Remove step 4")).toBeVisible();
+  await expect(page.locator("ol").first()).toContainText("3. Remove notebook");
+  await expect(button(page, "Use replay")).toBeFocused();
+  const expected = page.getByLabel("Expected value");
+  await tabTo(page, expected);
+  await page.keyboard.press("0");
+  await expect(expected).toHaveValue("0");
+  await expect(expected).toBeFocused();
+  await activate(button(page, "Check test"));
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(button(page, "Check test")).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: /Continue to Developer/ }),
+  ).toBeVisible();
+  expect(await overflow()).toBe(true);
 });
