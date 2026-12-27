@@ -242,3 +242,68 @@ test("completed coupon debrief displays the accepted rupee expectation", async (
   await expect(page.getByText("Selected field: Discount")).toBeVisible();
   await expect(page.getByText("Expected value: ₹50")).toBeVisible();
 });
+
+test("debrief role links remain in a two-by-two grid on narrow screens", async ({
+  page,
+}) => {
+  for (const width of [320, 360, 390, 400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/lab/vanishing-cart/debrief");
+
+    const paths = page.locator('nav[aria-label$=" roles"]');
+    const links = paths.getByRole("link");
+
+    await expect(links).toHaveCount(4);
+
+    const layout = await paths.evaluate((nav) => {
+      const style = getComputedStyle(nav);
+      const links = Array.from(nav.querySelectorAll("a"));
+
+      const boxes = links.map((link) => {
+        const rect = link.getBoundingClientRect();
+
+        return {
+          top: Math.round(rect.top),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+        };
+      });
+
+      const rowCounts = [
+        ...new Set(boxes.map((box) => box.top)),
+      ].map((top) => boxes.filter((box) => box.top === top).length);
+
+      return {
+        display: style.display,
+        columns: style.gridTemplateColumns.split(" ").length,
+        rows: new Set(boxes.map((box) => box.top)).size,
+        rowCounts,
+        boxes,
+        pageWidth: document.documentElement.scrollWidth,
+      };
+    });
+
+    if (width === 320) {
+      console.log("Role tab bounding boxes at 320px:", layout.boxes);
+    }
+
+    expect(layout.display, `Display at ${width}px`).toBe("grid");
+    expect(layout.columns, `Columns at ${width}px`).toBe(2);
+    expect(layout.rows, `Rows at ${width}px`).toBe(2);
+    expect(
+      [...layout.rowCounts].sort(),
+      `Links per row at ${width}px`,
+    ).toEqual([2, 2]);
+
+    expect(layout.pageWidth, `Page overflow at ${width}px`).toBeLessThanOrEqual(
+      width,
+    );
+
+    for (const box of layout.boxes) {
+      expect(box.left, `Left overflow at ${width}px`).toBeGreaterThanOrEqual(0);
+      expect(box.right, `Right overflow at ${width}px`).toBeLessThanOrEqual(
+        width,
+      );
+    }
+  }
+});

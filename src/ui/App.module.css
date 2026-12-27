@@ -740,17 +740,22 @@ pre {
     width: 100%;
     justify-content: flex-start;
   }
+
+  .paper .paths {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .header nav {
     column-gap: 24px;
     row-gap: 0;
   }
+
   .art svg {
     max-width: 100%;
   }
+
   .row .art {
     width: 76px;
-  }
-  .paper .paths {
-    display: flex;
   }
 }
