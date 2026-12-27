@@ -240,12 +240,13 @@ export function Workbench({
       if (!cases) return;
       setResults(cases);
       if (isDev) {
-        const passed = cases.every((r) => r.passed);
+        const passed = cases.filter((r) => r.passed).length;
+        const complete = passed === cases.length;
         finish({
-          passed,
-          message: passed
-            ? "Every check passed."
-            : "Some checks failed. Inspect the first mismatch below.",
+          passed: complete,
+          message: complete
+            ? `${passed} of ${cases.length} checks passed.`
+            : `${passed} of ${cases.length} checks passed. Inspect the first mismatch below.`,
         });
       }
     });

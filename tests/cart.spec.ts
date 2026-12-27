@@ -151,13 +151,44 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await run.press("Enter");
   await expect(run).toBeDisabled();
   await expect(run).toBeFocused();
-  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(
+    page.getByText("3 of 6 checks passed. Inspect the first mismatch below."),
+  ).toBeVisible();
   await expect(run).toBeFocused();
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
   );
+});
+
+test("developer summary reports passed and total checks", async ({ page }) => {
+  await page.goto(cart + "developer");
+  await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "3 of 6 checks passed. Inspect the first mismatch below.",
+  );
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText("6 of 6 checks passed.");
+});
+
+test("developer summary counts the accepted learner case", async ({ page }) => {
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await page.goto(cart + "developer");
+  await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "3 of 7 checks passed. Inspect the first mismatch below.",
+  );
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText("7 of 7 checks passed.");
 });
 
 test("a failed developer rerun hides prior passes and allows retry", async ({
@@ -171,7 +202,7 @@ test("a failed developer rerun hides prior passes and allows retry", async ({
   const results = page
     .locator("details summary")
     .filter({ hasText: /^(Pass|Fail) ·/ });
-  const passed = page.getByText("Every check passed.");
+  const passed = page.getByText("6 of 6 checks passed.");
   const credit = page.getByText(/1 of 4 roles/);
   await run.press("Enter");
   await expect(passed).toBeVisible();
@@ -231,7 +262,9 @@ test("coupon lab developer shows the exact differing field and values", async ({
 }) => {
   await page.goto("/#/lab/coupon-boundary/developer");
   await button(page, "Run checks").click();
-  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(
+    page.getByText("5 of 6 checks passed. Inspect the first mismatch below."),
+  ).toBeVisible();
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
@@ -244,7 +277,9 @@ test("search lab developer shows the exact differing field and values", async ({
 }) => {
   await page.goto("/#/lab/stale-search/developer");
   await button(page, "Run checks").click();
-  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(
+    page.getByText("1 of 6 checks passed. Inspect the first mismatch below."),
+  ).toBeVisible();
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
@@ -273,7 +308,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   const run = button(page, "Run checks");
   const hint = button(page, "Hint 1 of 3");
   const status = page.getByRole("status").filter({
-    hasText: /Running JavaScript|Some checks failed/,
+    hasText: /Running JavaScript|checks passed/,
   });
   const running = page.getByText("Running JavaScript in isolation…", {
     exact: true,
@@ -305,10 +340,14 @@ test("a hint does not cancel a running check and works when idle", async ({
   } finally {
     release();
   }
-  await expect(status).toContainText("Some checks failed.");
+  await expect(status).toContainText(
+    "3 of 6 checks passed. Inspect the first mismatch below.",
+  );
   await expect(hint).toBeEnabled();
   await hint.focus();
   await page.keyboard.press("Enter");
   await expect(button(page, "Hint 2 of 3")).toBeVisible();
-  await expect(status).toContainText("Some checks failed.");
+  await expect(status).toContainText(
+    "3 of 6 checks passed. Inspect the first mismatch below.",
+  );
 });

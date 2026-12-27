@@ -50,7 +50,7 @@ test("production headers allow keyboard grading and accessible results at double
     await page.keyboard.press("Tab");
   await expect(run).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toContainText("Some checks failed");
+  await expect(page.getByRole("status")).toContainText("3 of 6 checks passed");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
