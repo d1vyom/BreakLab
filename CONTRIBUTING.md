@@ -195,6 +195,14 @@ The command runs the same bounded QuickJS audit before printing the table. Each 
 
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 
+To list the valid lab IDs in alphabetical order, run:
+
+```sh
+npm run report -- --list
+```
+
+The list reads the catalog without running lesson code. An invalid command prints usage; a broken lesson still reports its catalog error.
+
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
 Fork the repository, branch from current `main` and submit one focused PR to `d1vyom/BreakLab:main`. Link the issue, include test results and disclose checks you skipped. Keep dependency and workflow changes separate. Never include tokens or private data.

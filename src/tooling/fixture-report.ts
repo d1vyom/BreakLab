@@ -62,6 +62,13 @@ function format(lab: Lab) {
   ].join("\n");
 }
 
+export function listLabs(labs = catalog) {
+  return labs
+    .map((entry) => entry.id)
+    .sort()
+    .join("\n");
+}
+
 export async function report(id: string, labs = catalog) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {

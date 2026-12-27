@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
-import { report } from "./fixture-report";
+import { listLabs, report } from "./fixture-report";
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 
@@ -64,6 +64,40 @@ test("the CLI rejects an unknown ID on stderr and lists valid IDs", () => {
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain('Unknown lab "missing"');
   expect(result.stderr).toContain(coupon.id);
+});
+
+test("listLabs returns sorted IDs without auditing fixture code", () => {
+  const broken = { ...coupon, reference: coupon.original };
+  expect(listLabs([{ ...coupon, id: "zeta" }, broken])).toBe(
+    "coupon-boundary\nzeta",
+  );
+});
+
+test("the CLI lists catalog lab IDs one per line in alphabetical order", () => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", "--list"], {
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(result.stdout).toBe(
+    catalog
+      .map((lab) => lab.id)
+      .sort()
+      .join("\n") + "\n",
+  );
+});
+
+test.each<[string, string[]]>([
+  ["no arguments", []],
+  ["an unknown flag", ["--missing"]],
+  ["extra arguments", ["--list", coupon.id]],
+])("the CLI rejects %s as an invalid command", (_, args) => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], {
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toBe("Usage: npm run report -- <lab-id> | --list\n");
 });
 
 test("a reference mismatch stops the report at the first incorrect event", async () => {
