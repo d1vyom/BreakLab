@@ -27,19 +27,66 @@ function setup() {
   };
 }
 
-describe("/assign", () => {
-  it.each(["/assign @other", "Please /assign", "/Assign", "/assign\nthanks"])(
-    "ignores %s",
+describe("standalone assignment commands", () => {
+  it.each([" /assign", "\t/assign", "/assign\n", " \t/assign \r\n"])(
+    "accepts %j as /assign",
     async (body) => {
       const api = setup();
       await handleAssignment(
         { ...event, comment: { ...event.comment, body } },
         api,
       );
-      expect(api.getIssue).not.toHaveBeenCalled();
+      expect(api.listAssigned).toHaveBeenCalledExactlyOnceWith("learner", 1);
+      expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+      expect(api.unassign).not.toHaveBeenCalled();
     },
   );
 
+  it.each([" /unassign", "\t/unassign", "/unassign\n", " \t/unassign \r\n"])(
+    "accepts %j as /unassign",
+    async (body) => {
+      const api = setup();
+      api.getIssue.mockResolvedValue({
+        ...open,
+        assignees: [{ login: "learner" }],
+      });
+      await handleAssignment(
+        { ...event, comment: { ...event.comment, body } },
+        api,
+      );
+      expect(api.unassign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+      expect(api.assign).not.toHaveBeenCalled();
+      expect(api.listAssigned).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "/assign @other",
+    "Please /assign",
+    "/Assign",
+    "/assign\nthanks",
+    "`/assign`",
+    "`/unassign`",
+    "/assign\n/unassign",
+    "/unassign /assign",
+    "/unassign @other",
+    "Please /unassign",
+    "/Unassign",
+    "/unassign\nthanks",
+    " \t\n",
+  ])("ignores %j without making API calls", async (body) => {
+    const api = setup();
+    await handleAssignment(
+      { ...event, comment: { ...event.comment, body } },
+      api,
+    );
+    for (const method of Object.values(api)) {
+      expect(method).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("/assign", () => {
   it("ignores edited comments, pull requests and bots", async () => {
     const api = setup();
     await handleAssignment({ ...event, action: "edited" }, api);
