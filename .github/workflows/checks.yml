@@ -48,7 +48,7 @@ jobs:
       - run: npm install -g npm@12.2.2
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:e2e -- --project=${{ matrix.browser }} --workers=2
+      - run: npm run test:e2e -- --project=${{ matrix.browser }} --project=${{ matrix.browser }}-dev --workers=2
 
   deploy:
     needs: [validate, browser]
