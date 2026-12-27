@@ -1,0 +1,162 @@
+[
+  {
+    "id": "capacity",
+    "title": "Two adds at the notebook limit",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 0
+      },
+      "shared": "pass"
+    }
+  },
+  {
+    "id": "pencil",
+    "title": "Pencil first, then two notebook adds",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 19,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 19,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart.notebook",
+        "value": 0
+      },
+      "shared": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 19
+      }
+    }
+  },
+  {
+    "id": "remove-add",
+    "title": "Remove then add at the limit",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "remove",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 19,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 19,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "shared": "pass"
+    }
+  }
+]

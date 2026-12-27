@@ -1,0 +1,9 @@
+[
+  {
+    "id": "shared",
+    "title": "Cap the combined cart at 20",
+    "approve": false,
+    "reason": "total",
+    "pitfall": "The notebook reaches 20 when it is the only product changing. With a pencil already in the cart, the shared cap blocks the notebook at 19."
+  }
+]
