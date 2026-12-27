@@ -60,6 +60,7 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: write
+      deployments: write
     steps:
       # No checkout or project dependencies in this privileged job.
       - name: Advance production to the tested commit
@@ -80,6 +81,7 @@ jobs:
           fi
           echo "verify=true" >> "$GITHUB_OUTPUT"
       - name: Verify live deployment
+        id: verify
         if: steps.release.outputs.verify == 'true'
         run: |
           for attempt in {1..40}; do
@@ -92,3 +94,31 @@ jobs:
           done
           echo "::error::The public site did not serve $GITHUB_SHA. Check the Vercel deployment logs."
           exit 1
+      - name: Record verified deployment on GitHub
+        if: steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          live=$(gh api "$repo/git/ref/heads/production" --jq .object.sha)
+          if [[ "$live" != "$GITHUB_SHA" ]]; then
+            echo "Skipping deployment record for superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+
+          # Reuse the record if this run previously created it.
+          deployment=$(gh api --method GET "$repo/deployments" \
+            -f sha="$GITHUB_SHA" -f environment=production -f task=deploy:vercel \
+            --jq '.[0].id // empty')
+          if [[ -z "$deployment" ]]; then
+            deployment=$(gh api --method POST "$repo/deployments" \
+              -f ref="$GITHUB_SHA" -f task=deploy:vercel -f environment=production \
+              -f description="Verified Vercel production deployment" \
+              -F auto_merge=false -F 'required_contexts[]' -F production_environment=true \
+              --jq .id)
+          fi
+          gh api --method POST "$repo/deployments/$deployment/statuses" \
+            -f state=success -f environment_url=https://breaklab-three.vercel.app/ \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="Vercel is serving the verified commit" --silent

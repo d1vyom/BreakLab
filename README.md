@@ -93,6 +93,8 @@ The [Checks workflow](.github/workflows/checks.yml) runs on pull requests and pu
 
 The deploy job checks [the live commit](https://breaklab-three.vercel.app/version.txt) before it reports success. If CI fails, fix the failing check and rerun it. If production has already advanced but the version is missing, check the Vercel build logs, redeploy that commit in Vercel if needed, then rerun the failed job. To roll back, revert the change on main through the same checks.
 
+After Vercel serves the verified commit, the workflow records it in [GitHub Deployments](https://github.com/d1vyom/BreakLab/deployments) with links to the live site and CI run.
+
 ## Contribute
 
 Add a regression case, improve keyboard navigation or turn a bug into a new lab. Lesson authors can reuse the existing controls and keep their work in a single folder. The contribution guide walks through a working example.
