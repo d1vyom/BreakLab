@@ -384,3 +384,66 @@ test("recovers from an oversized stored pending assertion independently", () => 
   expect(load(cart).source).toBe("draft");
   expect(load(cart).test.value).toBe("");
 });
+
+test("an invalid trace resets only that role", () => {
+  const p = load(cart);
+  const saved = {
+    ...p,
+    source: "my draft",
+    accepted: valid,
+    test: valid,
+    event: 3,
+    cause: "restore",
+    hints: { detective: 1, tester: 2, developer: 3, reviewer: 1 },
+    traces: {
+      detective: [{ type: "invalid" }],
+      tester: actions,
+      developer: actions,
+      reviewer: actions,
+    },
+    earned: { detective: true, tester: true, developer: true, reviewer: true },
+    reviews: Object.fromEntries(
+      cart.candidates.map((c) => [
+        c.id,
+        { approve: false, reason: c.reason, passed: true },
+      ]),
+    ),
+  };
+  save(saved);
+  const result = load(cart);
+  expect(result).toEqual({
+    ...saved,
+    event: 0,
+    traces: { ...saved.traces, detective: [] },
+    earned: { ...saved.earned, detective: false },
+  });
+  expect(Object.values(result.earned).filter(Boolean)).toHaveLength(3);
+});
+
+test.each([
+  ["a non-array trace", "broken"],
+  ["more than 20 actions", Array(21).fill({ type: "reload" })],
+])("%s resets only that role", (_, bad) => {
+  const p = load(cart);
+  save({
+    ...p,
+    source: "my draft",
+    event: 2,
+    earned: { ...p.earned, detective: true },
+    traces: { ...p.traces, detective: actions, tester: bad as never },
+  });
+  const result = load(cart);
+  expect(result.source).toBe("my draft");
+  expect(result.traces.tester).toEqual([]);
+  expect(result.traces.detective).toEqual(actions);
+  expect(result.event).toBe(2);
+  expect(result.earned.detective).toBe(true);
+});
+
+test("a record for the wrong lab falls back to a fresh record", () => {
+  const p = load(cart);
+  save({ ...p, source: "my draft" });
+  const k = localStorage.key(0)!;
+  localStorage.setItem(k, JSON.stringify({ ...p, id: "other", source: "x" }));
+  expect(load(cart).source).toBe(cart.original);
+});
