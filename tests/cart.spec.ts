@@ -10,6 +10,44 @@ async function waitForEvidence(page: Page) {
     /^(Pass|Fail) ·/,
   );
 }
+// Replace localStorage with a throwing getter before any page script runs,
+// so reads, writes and key enumeration fail from first load.
+async function blockStorage(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Storage is blocked", "SecurityError");
+      },
+    });
+  });
+}
+async function completeCart(page: Page) {
+  await page.goto(cart + "detective");
+  await button(page, "Add notebook").click();
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("3");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+  await page.getByRole("link", { name: /Continue to Tester/ }).click();
+  await button(page, "Use replay").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await page.getByRole("link", { name: /Continue to Developer/ }).click();
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Run checks").click();
+  await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
+  await button(page, "Submit review").click();
+  await expect(page.getByText(/^Find a failing/)).toBeVisible();
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+}
 test("all four passes require evidence, persist and unlock debrief", async ({
   page,
 }) => {
@@ -311,4 +349,49 @@ test("a hint does not cancel a running check and works when idle", async ({
   await page.keyboard.press("Enter");
   await expect(button(page, "Hint 2 of 3")).toBeVisible();
   await expect(status).toContainText("Some checks failed.");
+});
+
+test("completes a lab and reaches the debrief when storage is blocked", async ({
+  page,
+}) => {
+  await blockStorage(page);
+  await completeCart(page);
+  await expect(page).toHaveURL(/debrief$/);
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Accepted regression test steps" }),
+  ).toBeVisible();
+
+  await page.goto(cart + "tester");
+  await expect(
+    page.getByText("Session only · Storage unavailable"),
+  ).toBeVisible();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await expect(page.getByLabel("Expected value")).toHaveValue("2");
+  await page.goto(cart + "debrief");
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Resume Detective" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Accepted regression test steps" }),
+  ).toHaveCount(0);
+});
+
+test("normal storage keeps the completed lab across reload", async ({
+  page,
+}) => {
+  await completeCart(page);
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "tester");
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await page.goto(cart + "debrief");
+  await page.reload();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Accepted regression test steps" }),
+  ).toBeVisible();
 });
