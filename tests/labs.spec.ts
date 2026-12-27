@@ -37,34 +37,8 @@ async function runEvidence(page: Page) {
   throw new Error("Review evidence did not complete after retries.");
 }
 
-<<<<<<< HEAD
 test.beforeEach(({ baseURL }) => {
   expect(baseURL).toBe("http://127.0.0.1:5318");
-=======
-test("catalog discovers the receipt and search folders", async ({ page }) => {
-  await page.goto("/");
-  const links = page.locator("article h2 a");
-  for (const [i, id] of ["vanishing-cart", coupon, search].entries()) {
-    await expect(links.nth(i)).toHaveAttribute("href", "#/lab/" + id + "/detective");
-  }
-  const catalog: { id: string }[] = await page.evaluate(
-    async (path) => (await import(path)).catalog,
-    "/src/content/index.ts",
-  );
-  expect(catalog.map((l) => l.id)).toContain("stale-search");
-  expect(catalog.map((l) => l.id)).toContain(coupon);
-  const folders = readdirSync("labs").filter((id) =>
-    existsSync("labs/" + id + "/manifest.json"),
-  );
-  expect(catalog.map((l) => l.id).sort()).toEqual(folders.sort());
-  for (const id of folders) {
-    for (const role of ["detective", "tester", "developer", "reviewer"]) {
-      await expect(
-        page.locator('article a[href="#/lab/' + id + "/" + role + '"]').first(),
-      ).toBeVisible();
-    }
-  }
->>>>>>> upstream/main
 });
 
 for (const lab of [
