@@ -522,6 +522,7 @@ export function Workbench({
                   <button
                     className={s.hint}
                     type="button"
+                    aria-label={`Reveal hint ${hints + 1} of 3`}
                     disabled={busy}
                     onClick={revealHint}
                   >

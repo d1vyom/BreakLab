@@ -68,15 +68,33 @@ test("recovery, hints, reveal and clearing lab data", async ({ page }) => {
   await page.getByRole("link", { name: "All labs" }).click();
   await page.goto(cart + "tester");
   await button(page, "Load example").click();
-  await button(page, "Hint 1 of 3").click();
+  const visibleHints = page.getByText(/^Hint \d+ · /);
+  await expect(visibleHints).toHaveCount(0);
+  const firstHint = button(page, "Reveal hint 1 of 3");
+  await expect(firstHint).toHaveText("Hint 1 of 3");
+  await firstHint.click();
   await expect(page.getByText(/Try adding two/)).toBeVisible();
+  await expect(visibleHints).toHaveCount(1);
+  await expect(button(page, "Reveal hint 2 of 3")).toHaveText("Hint 2 of 3");
+  await page.reload();
+  await expect(visibleHints).toHaveCount(1);
+  const secondHint = button(page, "Reveal hint 2 of 3");
+  await expect(secondHint).toHaveText("Hint 2 of 3");
+  await secondHint.click();
+  await expect(visibleHints).toHaveCount(2);
+  const thirdHint = button(page, "Reveal hint 3 of 3");
+  await expect(thirdHint).toHaveText("Hint 3 of 3");
+  await thirdHint.click();
+  await expect(visibleHints).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /hint/i })).toHaveCount(0);
   page.on("dialog", (d) => d.accept());
   await button(page, "Reveal solution").click();
   await expect(
     page.getByText("Removed", { exact: true }).first(),
   ).toBeVisible();
   await button(page, "Clear lab data").click();
-  await expect(button(page, "Hint 1 of 3")).toBeVisible();
+  await expect(button(page, "Reveal hint 1 of 3")).toHaveText("Hint 1 of 3");
+  await expect(visibleHints).toHaveCount(0);
   await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
 });
 test("developer works without prior roles and syncs across tabs", async ({
@@ -271,7 +289,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   });
   await page.goto(cart + "developer");
   const run = button(page, "Run checks");
-  const hint = button(page, "Hint 1 of 3");
+  const hint = button(page, "Reveal hint 1 of 3");
   const status = page.getByRole("status").filter({
     hasText: /Running JavaScript|Some checks failed/,
   });
@@ -309,6 +327,6 @@ test("a hint does not cancel a running check and works when idle", async ({
   await expect(hint).toBeEnabled();
   await hint.focus();
   await page.keyboard.press("Enter");
-  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(button(page, "Reveal hint 2 of 3")).toHaveText("Hint 2 of 3");
   await expect(status).toContainText("Some checks failed.");
 });
