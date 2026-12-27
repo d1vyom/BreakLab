@@ -17,6 +17,8 @@ const open = {
 };
 const starLine = "Also, A star on this repository would be appreciated!";
 
+afterEach(() => vi.unstubAllGlobals());
+
 function setup() {
   return {
     getIssue: vi.fn().mockResolvedValue(open),
@@ -187,6 +189,138 @@ describe("/assign", () => {
         starLine,
     );
   });
+
+  it("sends the assignee query, POST assignment and confirmation comment", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(
+        Response.json({ ...open, assignees: [{ login: "learner" }] }),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token"));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues?state=open&assignee=learner&page=1&per_page=100",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/assignees",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: "Bearer test-token",
+        }),
+        body: JSON.stringify({ assignees: ["learner"] }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      5,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/comments",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          body:
+            "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+            starLine,
+        }),
+      }),
+    );
+  });
+
+  it("requests the next page of assigned issues with the same query parameters", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(
+        Response.json(
+          Array.from({ length: 100 }, (_, i) => ({
+            number: i + 100,
+            pull_request: {},
+          })),
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json([{ number: 10 }, { number: 20 }, { number: 30 }]),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token"));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues?state=open&assignee=learner&page=1&per_page=100",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues?state=open&assignee=learner&page=2&per_page=100",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/comments",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          body:
+            "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or use `/unassign` on one of your issues before claiming another.\n\n" +
+            starLine,
+        }),
+      }),
+    );
+  });
+
+  it("reports a refused assignment when the response omits the commenter", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token"));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      5,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/comments",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          body:
+            "GitHub could not assign you to this issue. Please ask a maintainer for help.\n\n" +
+            starLine,
+        }),
+      }),
+    );
+  });
+
+  it("reports the failing path when GitHub returns a non-2xx response", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(
+        Response.json({ message: "Server Error" }, { status: 500 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token")),
+    ).rejects.toThrow("GitHub API returned HTTP 500 for /issues/23/assignees");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("/unassign", () => {
@@ -199,8 +333,6 @@ describe("/unassign", () => {
     labels: [],
     assignees: [{ login: "Learner" }, { login: "another" }],
   };
-
-  afterEach(() => vi.unstubAllGlobals());
 
   it("sends a DELETE request naming only the commenter, even without the label", async () => {
     const fetchMock = vi
