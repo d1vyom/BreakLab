@@ -130,6 +130,33 @@ test("receipt applies once per subtotal and resets when code changes", async ({
   await expect(page.getByText("Total ₹501", { exact: true })).toBeVisible();
 });
 
+test("receipt replay copies the Detective trace into a fresh Tester form", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/detective");
+  for (const step of ["₹500", "SAVE10", "Apply"])
+    await button(page, step).click();
+  await expect(page.locator("#Evidence ol li")).toHaveCount(3);
+  await page.goto("/#/lab/" + coupon + "/tester");
+  await expect(page.locator("ol li > span")).toHaveCount(0);
+  await button(page, "Use replay").click();
+  await expect(page.locator("ol li > span")).toHaveText([
+    "1. ₹500",
+    "2. SAVE10",
+    "3. Apply",
+  ]);
+  await page.getByLabel("Expected value").fill("50");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  await page.goto("/#/lab/" + coupon + "/detective");
+  await expect(page.locator("#Evidence ol li b")).toHaveText([
+    "1. ₹500",
+    "2. SAVE10",
+    "3. Apply",
+  ]);
+});
+
 test("Clear keeps the pending request deliverable and the empty result testable", async ({
   page,
 }) => {
