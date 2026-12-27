@@ -93,7 +93,14 @@ export function load(lab: Lab): Progress {
   try {
     const raw = read(key(lab));
     if (!raw) return fresh(lab);
-    const p = schema.parse(JSON.parse(raw));
+    const data = JSON.parse(raw);
+    const broken = new Set<Role>();
+    for (const r of roles)
+      if (data?.traces && !trace.safeParse(data.traces[r]).success) {
+        data.traces[r] = [];
+        broken.add(r);
+      }
+    const p = schema.parse(data);
     if (
       key(p) !== key(lab) ||
       !lab.candidates.some((c) => c.id === p.candidate) ||
@@ -103,8 +110,14 @@ export function load(lab: Lab): Progress {
       return fresh(lab);
     if (!lab.view.fields.some((f) => f.path === p.test.field))
       p.test = fresh(lab).test;
-    for (const actions of Object.values(p.traces))
-      validateActions(lab, actions);
+    for (const r of roles) {
+      try {
+        validateActions(lab, p.traces[r]);
+      } catch {
+        p.traces[r] = [];
+        broken.add(r);
+      }
+    }
     try {
       validateActions(lab, p.test.actions);
     } catch {
@@ -121,6 +134,10 @@ export function load(lab: Lab): Progress {
     }
     p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
     p.earned.tester = !!p.accepted;
+    if (broken.has("detective")) {
+      p.event = 0;
+      p.earned.detective = false;
+    }
     return p;
   } catch {
     return fresh(lab);
