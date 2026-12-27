@@ -16,12 +16,14 @@ twice    | pass     | pass      | pass    | pass
 invalid  | pass     | pass      | pass    | pass
 change   | pass     | pass      | fail: 5 | pass
 empty    | pass     | pass      | pass    | pass
+recovery | fail: 5  | pass      | pass    | pass
 
 Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
 Informational (identical pass/fail patterns):
+- boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
