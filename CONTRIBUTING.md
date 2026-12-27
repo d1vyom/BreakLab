@@ -4,7 +4,11 @@ Start with the [workshop](https://breaklab-three.vercel.app/) and [local setup](
 
 ## Pick one problem
 
-Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull requests](https://github.com/d1vyom/BreakLab/pulls) before starting. Comment with the behavior you want to prove and how you will test it. Ask for assignment and wait for confirmation to avoid duplicate work. For a new lesson, [propose a lab](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml) before building it.
+To give up an open issue, post `/unassign` on its own and wait for confirmation. This frees your slot and leaves any other assignees in place. It also works if a maintainer assigned you or the issue lacks the `self-assign` label.
+
+Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull requests](https://github.com/d1vyom/BreakLab/pulls) before starting. On an open, unassigned issue with the [`self-assign` label](https://github.com/d1vyom/BreakLab/labels/self-assign), post `/assign` on its own and wait for confirmation. For other issues, ask a maintainer. Once assigned, share the behavior you want to prove and how you will test it. For a new lesson, [propose a lab](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml) before building it.
+
+If you're contributing through [ECWoC 2027](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) or [SWoC 2027](https://github.com/d1vyom/BreakLab/labels/SWoC%202027), use your program's issue list and mention the program when you share your approach. You can claim up to three open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
 These are example scopes. Check availability on GitHub.
 
@@ -16,7 +20,7 @@ These are example scopes. Check availability on GitHub.
 | JavaScript | Design a cart variant that restores only one product | Include a mixed cart counterexample and a passing control |
 | Platform | Propose another declarative control | Agree on a schema, keyboard behavior and invalid-input tests before implementation |
 
-We aim to keep four assignments active at once, including at most one platform change. Start with one issue. Ask for help on the thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
+Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
 ## Author a lesson
 
@@ -42,6 +46,90 @@ For example, adding two notebooks then reloading should leave two in both the vi
 ```
 
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
+
+
+### Receipt and search authoring shapes
+
+The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
+
+#### View controls versus fixture actions
+
+View controls and fixture actions use the same action objects, but they live in different files:
+
+- **View controls** live in `view.json` under `controls`. Each one is a button object with a `label` and an `action` object, for example `{ "label": "Apply", "action": { "type": "apply" } }`. The `fields` array is separate: each field is a read-only observation with a `path`, a `label` and a `format`, not an input bound through `valueField`. There is no `title` in `view.json`; the title lives in `manifest.json`.
+- **Fixture actions** live in `fixtures.json`, which is an array of test cases with `id`, `title`, `actions`, `expected` and `outcomes`. It does not declare actions or effects. The transitions are implemented by `step(state, action)` in `original.js`, `reference.js` and each candidate file.
+
+There is no control name to match to an action name. In coupon-boundary the control label is `Apply` and its action is `{ "type": "apply" }`, and a fixture step uses that same action object. Search is the one place where the fixture adds a key the view omits: view search controls have no `id`, because the catalog generates the next sequential ID at runtime, while fixture search actions carry an explicit sequential `id`, as described below.
+
+#### Receipt shape (`kind: "receipt"`)
+
+A receipt lab shows a priced summary. There is no typed coupon input: buttons set the subtotal and code, and Apply computes the discount. This is the shipped [coupon-boundary](labs/coupon-boundary/view.json) view, with each control on one line:
+
+```json
+{
+  "kind": "receipt",
+  "initial": {
+  "subtotal": 49900,
+    "code": "",
+    "discount": 0
+    },
+    "fields": [{ "path": "discount", "label": "Discount", "format": "rupees" }], "controls": [
+    { "label": "₹499", "action": { "type": "subtotal", "value": 49900 } },
+    { "label": "₹500", "action": { "type": "subtotal", "value": 50000 } },
+    { "label": "₹501", "action": { "type": "subtotal", "value": 50100 } },
+    { "label": "SAVE10", "action": { "type": "code", "value": "SAVE10" } }, { "label": "INVALID", "action": { "type": "code", "value": "INVALID" } }, { "label": "Apply", "action": { "type": "apply" } }
+  ]
+}
+```
+
+State fields for a receipt lab:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
+| `code` | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three state values are permitted, and `""` is not a valid `code` action value. There is no typed input. |
+| `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
+
+In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+
+#### Search shape (`kind: "search"`)
+
+A search lab shows search buttons, a clear button, and the first result. There is no typed query input. This is the shipped [stale-search](labs/stale-search/view.json) view, with each control on one line:
+
+```json
+{
+  "kind": "search",
+  "initial": {
+    "query": "",
+    "latest": null,
+    "pending": [],
+    "results": []
+    },
+  "fields": [{ "path": "results", "label": "First result", "format": "first" }], "controls": [
+    { "label": "Search ca", "action": { "type": "search", "query": "ca" } }, { "label": "Search cat", "action": { "type": "search", "query": "cat" } }, { "label": "Clear", "action": { "type": "clear" } }
+  ]
+  }
+  
+```
+
+State fields for a search lab:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
+| `latest` | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`. |
+| `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. |
+| `results` | array | Result strings for the latest delivered request. The `fields` entry observes them with `path: "results"` and `format: "first"`. |
+
+In `step`, a `search` action sets `query` to the action's `query`, sets `latest` to the action's `id`, appends a `{ "id": ..., "query": ... }` entry to `pending`, and resets `results` to `[]`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs, for example `{ "type": "search", "id": 1, "query": "ca" }`. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `deliver` action removes the matching pending entry and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest` and `results` but leaves `pending` intact, so pending requests remain deliverable after clearing and a late delivery still cannot bring results back. The fixture cases `reverse` and `cleared` cover both sequences.
+
+#### Checklist for receipt and search labs
+
+1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees` or `first`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
+4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
+5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
 ### Validate and submit
 

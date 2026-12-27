@@ -37,6 +37,7 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective) | Items disappear after a simulated reload. | State persistence and reproducible steps |
 | [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
 | [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
+| [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
@@ -98,7 +99,8 @@ Add a regression case, improve keyboard navigation or turn a bug into a new lab.
 
 - **First contribution** — Find a scoped task and comment with how you would verify it. [Good first issues](https://github.com/d1vyom/BreakLab/labels/good%20first%20issue)
 - **New lab** — Describe the bug, a working control case and what a learner will discover. [Lab proposal form](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml)
-- **Event contributions** — Browse proposed ECWoC tasks with acceptance criteria and verification steps. [ECWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027)
+- **Event contributions** — Find tasks with acceptance criteria and verification steps. [ECWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) · [SWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/SWoC%202027)
+- **Claim or release an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). The limit is three open issues per person across both programs. Use `/unassign` on your issue to free a slot.
 
 Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security concerns.
 
