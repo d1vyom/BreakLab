@@ -1,0 +1,9 @@
+[
+  {
+    "id": "strict",
+    "title": "Patch A · Exact code, strict threshold",
+    "approve": false,
+    "reason": "boundary",
+    "pitfall": "SAVE10 at exactly ₹500 gets no discount, even though the order qualifies."
+  }
+]

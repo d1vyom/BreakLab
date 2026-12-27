@@ -1,0 +1,52 @@
+{
+  "id": "invalid-coupon",
+  "revision": 1,
+  "author": {
+    "name": "shiwng",
+    "url": "https://github.com/shiwng"
+  },
+  "title": "Invalid coupon",
+  "difficulty": "Easy",
+  "concept": "Exact matching",
+  "report": "I applied the code INVALID and checkout still took 10% off my order.",
+  "hints": [
+    "At ₹501, apply INVALID and then SAVE10. Compare the discount each code gives.",
+    "The receipt shows rupees, where ₹501 equals 50,100 paise. Compare the code in state with the only code that should earn 10%.",
+    "Look for a check that accepts any nonempty code instead of matching SAVE10 exactly."
+  ],
+  "causes": [
+    {
+      "id": "code",
+      "label": "Checkout never accepts SAVE10."
+    },
+    {
+      "id": "nonempty",
+      "label": "Any nonempty coupon earns the discount."
+    },
+    {
+      "id": "threshold",
+      "label": "The minimum order check excludes the exact threshold."
+    }
+  ],
+  "cause": "nonempty",
+  "reasons": [
+    {
+      "id": "boundary",
+      "label": "It rejects SAVE10 at exactly ₹500."
+    },
+    {
+      "id": "nonempty",
+      "label": "It still grants the discount to any nonempty code."
+    },
+    {
+      "id": "reset",
+      "label": "It keeps the discount after the code changes."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "invalid",
+  "debrief": "Check that the code equals SAVE10 exactly, rather than only checking that it is nonempty. At ₹501, INVALID gets ₹0 off and SAVE10 gets ₹50.10 off (5010 paise). An empty code and a below-threshold order still earn ₹0. Keep the inclusive threshold at 50000 paise so SAVE10 still works at ₹500. A patch that checks the exact code but uses a strict threshold rejects SAVE10 at ₹500."
+}

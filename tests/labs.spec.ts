@@ -60,6 +60,13 @@ for (const lab of [
     ],
   },
   {
+    id: "invalid-coupon",
+    steps: ["₹501", "INVALID", "Apply"],
+    cause: "nonempty",
+    value: "0",
+    reviews: [["strict", "reject", "boundary"]],
+  },
+  {
     id: search,
     steps: ["Search ca", "Search cat", "Deliver cat #2", "Deliver ca #1"],
     cause: "stale",
