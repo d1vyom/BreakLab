@@ -107,3 +107,84 @@ test("an invalid reference state points to the event and schema field", async ()
   expect(output).toContain("coupon-boundary/boundary/reference at event 1");
   expect(output).toContain("subtotal");
 });
+
+test("the JSON report lists variants and per-fixture results", async () => {
+  const fixtures = coupon.fixtures.filter(({ id }) =>
+    ["boundary", "below"].includes(id),
+  );
+  const lab = { ...coupon, fixtures };
+  const { status, output } = await report(lab.id, [lab], true);
+  expect(status).toBe(0);
+  expect(JSON.parse(output)).toEqual({
+    lab: "coupon-boundary",
+    variants: ["original", "reference", "lower", "strict"],
+    fixtures: [
+      {
+        id: "boundary",
+        results: {
+          original: { step: 3 },
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+      {
+        id: "below",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: { step: 2 },
+          strict: "pass",
+        },
+      },
+    ],
+  });
+});
+
+test("a failed audit returns no JSON report", async () => {
+  const lab = { ...coupon, reference: coupon.original };
+  const { status, output } = await report(lab.id, [lab], true);
+  expect(status).toBe(1);
+  expect(output).toContain(
+    "coupon-boundary/boundary/reference diverged at event 3",
+  );
+  expect(() => JSON.parse(output)).toThrow();
+});
+
+test("the CLI prints JSON with --json and keeps errors off stdout", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--json"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  const parsed = JSON.parse(result.stdout);
+  expect(parsed.lab).toBe(coupon.id);
+  expect(parsed.variants).toEqual([
+    "original",
+    "reference",
+    ...coupon.candidates.map(({ id }) => id),
+  ]);
+  expect(parsed.fixtures.map(({ id }: { id: string }) => id)).toEqual(
+    coupon.fixtures.map(({ id }) => id),
+  );
+
+  const missing = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "missing", "--json"],
+    { encoding: "utf8" },
+  );
+  expect(missing.status).toBe(1);
+  expect(missing.stdout).toBe("");
+  expect(missing.stderr).toContain('Unknown lab "missing"');
+
+  const usage = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--json"],
+    { encoding: "utf8" },
+  );
+  expect(usage.status).toBe(1);
+  expect(usage.stdout).toBe("");
+  expect(usage.stderr).toContain("Usage: npm run report -- <lab-id> [--json]");
+});
