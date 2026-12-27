@@ -312,3 +312,59 @@ test("a hint does not cancel a running check and works when idle", async ({
   await expect(button(page, "Hint 2 of 3")).toBeVisible();
   await expect(status).toContainText("Some checks failed.");
 });
+
+test("pending draft saves flush on Library navigation and browser Back", async ({
+  page,
+}) => {
+  // Hold the 300 ms draft debounce so navigation must flush the save.
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.goto(cart + "developer");
+  await page.clock.pauseAt(new Date("2026-01-01T00:10:00Z"));
+  await button(page, "Plain text").click();
+  const editor = page.getByLabel("JavaScript draft");
+  const cartDraft = "function step(state, action) {\n  return state;\n}";
+  await editor.fill(cartDraft);
+  await expect(page.getByText("Saving…", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "All labs" }).click();
+  await expect(page).toHaveURL(/#\/$/);
+  const resumeCart = page.getByRole("link", {
+    name: "Resume Developer: Vanishing cart",
+  });
+  await expect(resumeCart).toBeVisible();
+  await resumeCart.click();
+  await button(page, "Plain text").click();
+  await expect(editor).toHaveValue(cartDraft);
+  await expect(
+    page.getByText("Saved on this device", { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "All labs" }).click();
+  const couponCard = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "Coupon boundary" }),
+  });
+  await couponCard
+    .getByRole("link", { name: "Developer", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/developer$/);
+  await button(page, "Plain text").click();
+  const couponDraft = "function step(state, action) {\n  return { ...state };\n}";
+  await editor.fill(couponDraft);
+  await expect(page.getByText("Saving…", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(
+    page.getByRole("link", { name: "Resume Developer: Coupon boundary" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Resume Developer: Vanishing cart" }),
+  ).toBeVisible();
+  await page.goForward();
+  await button(page, "Plain text").click();
+  await expect(editor).toHaveValue(couponDraft);
+  await page.getByRole("link", { name: "All labs" }).click();
+  await page
+    .getByRole("link", { name: "Resume Developer: Vanishing cart" })
+    .click();
+  await button(page, "Plain text").click();
+  await expect(editor).toHaveValue(cartDraft);
+});
