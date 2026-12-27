@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const labs = {
+  "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
   "mixed-cart": "The half-restored order",
   "remove-cart": "The returning notebook",
@@ -31,6 +32,10 @@ async function expectUniqueNames(page: Page, names: string[]) {
 // Marks every visited lab complete in saved progress.
 async function completeVisited(page: Page) {
   const saved = {
+    "cart-capacity": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
     "coupon-boundary": {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
@@ -69,7 +74,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(5);
+  await expect(page.locator("article")).toHaveCount(6);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {

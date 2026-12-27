@@ -1,0 +1,52 @@
+{
+  "id": "cart-capacity",
+  "revision": 1,
+  "title": "Cart at capacity",
+  "concept": "Quantity limits",
+  "difficulty": "Intermediate",
+  "report": "I had 19 notebooks in my cart. Adding one more reached 20, but the next Add dropped the count to zero. Why did the cart wrap?",
+  "author": {
+    "name": "shiwng",
+    "url": "https://github.com/shiwng"
+  },
+  "hints": [
+    "Add a notebook once and watch the count reach 20. Add it again and compare the cart with the limit.",
+    "Compare cart.notebook with saved.notebook after the second Add. Both drop to zero together.",
+    "The add branch needs to stop at 20 for the chosen product instead of wrapping the count."
+  ],
+  "causes": [
+    {
+      "id": "wrap",
+      "label": "Add wraps a product from 20 back to zero."
+    },
+    {
+      "id": "save",
+      "label": "Add changes the cart but leaves saved behind."
+    },
+    {
+      "id": "shared",
+      "label": "Add counts both products toward one limit."
+    }
+  ],
+  "cause": "wrap",
+  "reasons": [
+    {
+      "id": "total",
+      "label": "It caps the combined cart instead of each product."
+    },
+    {
+      "id": "wraps",
+      "label": "It still wraps a full product to zero."
+    },
+    {
+      "id": "saves",
+      "label": "It stops saving the updated cart."
+    }
+  ],
+  "target": {
+    "action": "add",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "capacity",
+  "debrief": "Adding at 20 wrapped the notebook count to zero. The limit applies to each product, so the add branch should stop at 20 and keep saving the cart. Add a notebook twice to see the wrap. Add a pencil, then add a notebook twice to check that the other product still has room. Removing one notebook and adding it back should return the count to 20."
+}

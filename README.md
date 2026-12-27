@@ -38,6 +38,7 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
 | [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
+| [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
