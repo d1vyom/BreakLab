@@ -212,6 +212,18 @@ function controller(lab: Lab, role: Role) {
     if (patch.test && !assertion.safeParse(patch.test).success) return;
     const before = state.progress;
     let p = { ...before, ...patch, lastRole: role, visited: Date.now() };
+    if (patch.reviews) {
+      for (const { id } of lab.candidates) {
+        const previous = before.reviews[id];
+        const next = patch.reviews[id];
+        if (
+          previous.passed &&
+          (next.approve !== previous.approve || next.reason !== previous.reason)
+        ) {
+          p.reviews = { ...p.reviews, [id]: { ...next, passed: false } };
+        }
+      }
+    }
     if (p.source !== before.source)
       p = editSource({ ...p, source: before.source }, p.source);
     if (!same(p.accepted, before.accepted))

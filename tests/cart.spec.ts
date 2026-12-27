@@ -55,6 +55,25 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
   await page.reload();
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "reviewer");
+  for (const field of ["Verdict", "Reason"]) {
+    const select = page.getByRole("combobox", { name: field });
+    const previous = await select.inputValue();
+    await select.selectOption(field === "Verdict" ? "approve" : "");
+    await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+    await expect(page.getByText(/· Reviewed/)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "View debrief" })).toHaveCount(
+      0,
+    );
+    await select.selectOption(previous);
+    await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+    await button(page, "Run evidence").click();
+    await waitForEvidence(page);
+    await button(page, "Submit review").click();
+    await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+    await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+    await page.goto(cart + "reviewer");
+  }
   await page.goto(cart + "developer");
   await button(page, "Plain text").click();
   await page.getByLabel("JavaScript draft").fill("function");

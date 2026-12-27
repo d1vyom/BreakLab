@@ -311,6 +311,19 @@ test("partial review persists but only all candidates earn credit", () => {
     }),
   );
   expect(load(lab).earned.reviewer).toBe(true);
+  const complete = s.result.current.progress.reviews;
+  for (const change of [{ approve: true }, { reason: "copies" }]) {
+    act(() =>
+      s.result.current.update({
+        reviews: { ...complete, seed: { ...complete.seed, ...change } },
+      }),
+    );
+    expect(load(lab).reviews.seed.passed).toBe(false);
+    expect(load(lab).reviews.fixed.passed).toBe(true);
+    expect(load(lab).earned.reviewer).toBe(false);
+    act(() => s.result.current.update({ reviews: complete }));
+    expect(load(lab).earned.reviewer).toBe(true);
+  }
   s.unmount();
 });
 
