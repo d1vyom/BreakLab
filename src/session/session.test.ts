@@ -169,6 +169,76 @@ test("another tab cannot overwrite a draft without resolution", () => {
   expect(s.result.current.progress.source).toBe("theirs");
   s.unmount();
 });
+test("hints cannot cancel a delayed run and work once it settles", async () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  let finish!: (value: boolean) => void;
+  let run!: Promise<boolean | undefined>;
+  let signal!: AbortSignal;
+  act(() => {
+    run = s.result.current.operate(
+      (_, jobSignal) => {
+        signal = jobSignal;
+        return new Promise<boolean>((resolve) => {
+          finish = resolve;
+        });
+      },
+      (passed, p) => ({ earned: { ...p.earned, developer: passed } }),
+    );
+  });
+  expect(s.result.current.busy).toBe(true);
+  act(() => s.result.current.revealHint());
+  expect(s.result.current.busy).toBe(true);
+  expect(signal.aborted).toBe(false);
+  expect(s.result.current.progress.hints.developer).toBe(0);
+  expect(load(cart).hints.developer).toBe(0);
+
+  await act(async () => {
+    finish(true);
+    expect(await run).toBe(true);
+  });
+  expect(s.result.current.busy).toBe(false);
+  expect(s.result.current.progress.earned.developer).toBe(true);
+  act(() => s.result.current.revealHint());
+  expect(s.result.current.progress.hints.developer).toBe(1);
+  expect(load(cart).hints.developer).toBe(1);
+  expect(s.result.current.progress.earned.developer).toBe(true);
+  act(() => {
+    for (let i = 0; i < 3; i++) s.result.current.revealHint();
+  });
+  expect(load(cart).hints.developer).toBe(3);
+  s.unmount();
+});
+
+test.each(["stop", "reset"] as const)(
+  "%s still cancels a delayed run and ignores late success",
+  async (cancel) => {
+    const s = renderHook(() => useSession(cart, "developer"));
+    let finish!: (value: boolean) => void;
+    let run!: Promise<boolean | undefined>;
+    let signal!: AbortSignal;
+    act(() => {
+      run = s.result.current.operate(
+        (_, jobSignal) => {
+          signal = jobSignal;
+          return new Promise<boolean>((resolve) => {
+            finish = resolve;
+          });
+        },
+        (passed, p) => ({ earned: { ...p.earned, developer: passed } }),
+      );
+    });
+    act(() => s.result.current[cancel]());
+    expect(signal.aborted).toBe(true);
+    expect(s.result.current.busy).toBe(false);
+    await act(async () => {
+      finish(true);
+      expect(await run).toBeUndefined();
+    });
+    expect(load(cart).earned.developer).toBe(false);
+    s.unmount();
+  },
+);
+
 test("editing aborts outstanding work and ignores late success", async () => {
   const s = renderHook(() => useSession(cart, "developer"));
   let aborted = false;
@@ -313,4 +383,99 @@ test("recovers from an oversized stored pending assertion independently", () => 
   expect(load(cart).accepted).toEqual(valid);
   expect(load(cart).source).toBe("draft");
   expect(load(cart).test.value).toBe("");
+});
+
+test("reset clears all revisions and stale draft for one lab", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft1" });
+  const s = renderHook(() => useSession({ ...cart, revision: 2 }, "developer"));
+  expect(s.result.current.staleDraft).toBe("draft1");
+  act(() => s.result.current.reset());
+  expect(s.result.current.staleDraft).toBeNull();
+  expect(s.result.current.progress.source).toBe(cart.original);
+  const keys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(keys).toHaveLength(0);
+  s.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.staleDraft).toBeNull();
+  s2.unmount();
+});
+
+test("reset leaves a lab with a shared ID prefix untouched", () => {
+  const p = load(cart);
+  save({ ...p, source: "draft-cart" });
+  const otherId = cart.id + "-extra";
+  const otherLab = { ...cart, id: otherId, revision: 1 };
+  const p2 = load(otherLab);
+  save({ ...p2, source: "draft-other" });
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.reset());
+  const cartKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(cartKeys).toHaveLength(0);
+  const otherKeys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + otherId + ":"),
+  );
+  expect(otherKeys).toHaveLength(1);
+  s.unmount();
+});
+
+test("reset removes a retained conflict copy", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  expect(s.result.current.status).toBe("conflict");
+  s.unmount();
+  const retained = renderHook(() => useSession(cart, "developer"));
+  expect(retained.result.current.status).toBe("conflict");
+  expect(retained.result.current.progress.source).toBe("mine");
+  act(() => retained.result.current.reset());
+  expect(retained.result.current.status).not.toBe("conflict");
+  expect(retained.result.current.progress.source).toBe(cart.original);
+  expect(retained.result.current.staleDraft).toBeNull();
+  retained.unmount();
+  const s2 = renderHook(() => useSession(cart, "developer"));
+  expect(s2.result.current.status).not.toBe("conflict");
+  expect(s2.result.current.progress.source).toBe(cart.original);
+  s2.unmount();
+});
+
+test("reset cancels active work so late success cannot restore cleared progress", async () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  let finish!: (value: string) => void;
+  let run!: Promise<string | undefined>;
+  let signal!: AbortSignal;
+  act(() => {
+    run = s.result.current.operate(
+      (_, jobSignal) => {
+        signal = jobSignal;
+        return new Promise<string>((resolve) => {
+          finish = resolve;
+        });
+      },
+      (source, p) => ({ source: p.source + source }),
+    );
+  });
+  act(() => s.result.current.reset());
+  expect(signal.aborted).toBe(true);
+  expect(s.result.current.busy).toBe(false);
+  await act(async () => {
+    finish("-late");
+    expect(await run).toBeUndefined();
+  });
+  expect(s.result.current.progress.source).toBe(cart.original);
+  expect(load(cart).source).toBe(cart.original);
+  const keys = Object.keys(localStorage).filter((k) =>
+    k.startsWith("breaklab:v1:" + cart.id + ":"),
+  );
+  expect(keys).toHaveLength(0);
+  s.unmount();
 });

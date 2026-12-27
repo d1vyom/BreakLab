@@ -228,6 +228,12 @@ function controller(lab: Lab, role: Role) {
       timer = setTimeout(flush, 300);
     else flush();
   }
+  function revealHint() {
+    if (state.busy) return;
+    const hints = state.progress.hints;
+    if (hints[role] >= 3) return;
+    update({ hints: { ...hints, [role]: hints[role] + 1 } });
+  }
   function external(event: StorageEvent) {
     if ((event.key === k || event.key === null) && read(k) !== baseline)
       conflict();
@@ -243,7 +249,30 @@ function controller(lab: Lab, role: Role) {
     }
   }
   function reset() {
-    update(fresh(lab));
+    stop();
+    const prefix = "breaklab:v1:" + lab.id + ":";
+    let storageModified = true;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) keysToRemove.push(k);
+      }
+      for (const k of keysToRemove) localStorage.removeItem(k);
+    } catch {
+      storageModified = false;
+    }
+    for (const k of [...fallback.keys()]) {
+      if (k.startsWith(prefix)) fallback.delete(k);
+    }
+    conflicts.delete(key(lab));
+    baseline = null;
+    const freshProgress = fresh(lab);
+    publish({
+      progress: freshProgress,
+      staleDraft: null,
+      status: storageModified ? "saved" : "session-only",
+    });
   }
   async function operate<T>(
     work: (p: Progress, signal: AbortSignal) => Promise<T>,
@@ -288,6 +317,7 @@ function controller(lab: Lab, role: Role) {
     subscribe,
     snapshot: () => state,
     update,
+    revealHint,
     stop,
     reset,
     resolve,

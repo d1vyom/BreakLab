@@ -154,3 +154,64 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(run).toBeFocused();
 });
+
+test("a hint does not cancel a running check and works when idle", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Hold the first real worker request until after the attempted activation.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = true;
+  await page.route("**/src/runner/worker.ts*", async (route) => {
+    if (first) {
+      first = false;
+      await gate;
+    }
+    await route.continue();
+  });
+  await page.goto(cart + "developer");
+  const run = button(page, "Run checks");
+  const hint = button(page, "Hint 1 of 3");
+  const status = page.getByRole("status").filter({
+    hasText: /Running JavaScript|Some checks failed/,
+  });
+  const running = page.getByText("Running JavaScript in isolation…", {
+    exact: true,
+  });
+  try {
+    await run.click();
+    await expect(running).toBeVisible();
+    await hint.scrollIntoViewIfNeeded();
+    const bounds = (await hint.boundingBox())!;
+    // Use the real pointer, not locator.click(), which waits for enabled.
+    await page.mouse.click(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+    );
+    await test.info().attach("after attempted Hint activation", {
+      body: JSON.stringify({
+        running: await running.isVisible(),
+        stop: await button(page, "Stop").isVisible(),
+        hint: await hint.isVisible(),
+      }),
+      contentType: "application/json",
+    });
+    await expect(running).toBeVisible();
+    await expect(hint).toBeDisabled();
+    await run.focus();
+    await page.keyboard.press("Tab");
+    await expect(hint).not.toBeFocused();
+    await expect(button(page, "Stop")).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(status).toContainText("Some checks failed.");
+  await expect(hint).toBeEnabled();
+  await hint.focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(status).toContainText("Some checks failed.");
+});

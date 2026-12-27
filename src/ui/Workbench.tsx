@@ -54,6 +54,7 @@ export function Workbench({
     snapshot,
     status,
     update,
+    revealHint,
     operate,
     busy,
     stop,
@@ -519,9 +520,8 @@ export function Workbench({
                   <button
                     className={s.hint}
                     type="button"
-                    onClick={() =>
-                      update({ hints: { ...p.hints, [role]: hints + 1 } })
-                    }
+                    disabled={busy}
+                    onClick={revealHint}
                   >
                     <Lightbulb />
                     Hint {hints + 1} of 3

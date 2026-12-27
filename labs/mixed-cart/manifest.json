@@ -1,0 +1,52 @@
+{
+  "id": "mixed-cart",
+  "revision": 1,
+  "title": "The half-restored order",
+  "concept": "Mixed-state persistence",
+  "difficulty": "Intermediate",
+  "report": "My cart usually survives a reload. Why did part of my order disappear this time?",
+  "author": {
+    "name": "santanijheel-bot",
+    "url": "https://github.com/santanijheel-bot"
+  },
+  "hints": [
+    "Test each product on its own, then put both in one order and reload.",
+    "Compare cart with saved just after reload. Which quantity no longer matches?",
+    "Saving worked. Look at how reload builds the cart when both saved counts are above zero."
+  ],
+  "causes": [
+    {
+      "id": "save",
+      "label": "Adding the second product erases the first from saved."
+    },
+    {
+      "id": "mixed",
+      "label": "Reload mishandles a saved cart that holds both products."
+    },
+    {
+      "id": "order",
+      "label": "Reload always drops whichever product was added last."
+    }
+  ],
+  "cause": "mixed",
+  "reasons": [
+    {
+      "id": "exact",
+      "label": "It restores the exact saved count of both products."
+    },
+    {
+      "id": "ones",
+      "label": "It restores both products but forces each count to one."
+    },
+    {
+      "id": "clear",
+      "label": "It brings back items after Clear."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "notebook-first",
+  "debrief": "Single-product checks passed because the faulty path only ran when both products were saved. A passing happy path shows that one route works, not every combination. Test mixed orders with repeated quantities, so that a patch which only remembers which products were present cannot pass."
+}
