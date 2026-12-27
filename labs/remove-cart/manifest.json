@@ -1,0 +1,55 @@
+{
+  "id": "remove-cart",
+  "revision": 1,
+  "title": "The returning notebook",
+  "concept": "Saving removals",
+  "difficulty": "Intermediate",
+  "report": "I added a notebook and a pencil, then removed the notebook. Why did it come back when I reloaded the shop?",
+  "author": {
+    "name": "Bhavnoor9407",
+    "url": "https://github.com/Bhavnoor9407"
+  },
+  "hints": [
+    "Add one of each product. Remove the notebook and check the quantities before and after reload.",
+    "Compare the notebook count in cart and saved right after removal.",
+    "Add copies the updated cart into saved. Which operation needs to do the same after changing a quantity?"
+  ],
+  "causes": [
+    {
+      "id": "reload",
+      "label": "Reload adds a notebook to every order."
+    },
+    {
+      "id": "storage",
+      "label": "Remove changes the visible quantity but leaves the saved cart untouched."
+    },
+    {
+      "id": "product",
+      "label": "Remove decrements the other product."
+    }
+  ],
+  "cause": "storage",
+  "reasons": [
+    {
+      "id": "last",
+      "label": "It saves zero even when another unit remains."
+    },
+    {
+      "id": "sync",
+      "label": "It saves the exact remaining count for each product."
+    },
+    {
+      "id": "other",
+      "label": "It removes the other product from storage."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": [
+      "cart.notebook",
+      "cart.pencil"
+    ]
+  },
+  "example": "notebook",
+  "debrief": "The notebook disappeared on screen, but its saved count stayed at one. Reload exposed that stale count. Saving the updated cart after removal keeps both copies in sync. Try removing one of two notebooks to check that the other survives."
+}

@@ -5,6 +5,11 @@ const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
+async function waitForEvidence(page: Page) {
+  await expect(page.locator("details summary").first()).toContainText(
+    /^(Pass|Fail) ·/,
+  );
+}
 test("all four passes require evidence, persist and unlock debrief", async ({
   page,
 }) => {
@@ -45,6 +50,7 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await button(page, "Submit review").click();
   await expect(page.getByText(/^Find a failing/)).toBeVisible();
   await button(page, "Run evidence").click();
+  await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
   await page.reload();
@@ -105,6 +111,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
   await button(page, "Run evidence").click();
+  await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByText(/2 of 4 roles/)).toBeVisible();
   await page.goto(cart + "developer");
@@ -146,4 +153,122 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await expect(run).toBeFocused();
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(run).toBeFocused();
+  await expect(
+    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+  ).toHaveText(
+    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
+  );
+});
+
+test("reviewer shows the first differing field on failed evidence", async ({
+  page,
+}) => {
+  await page.goto(cart + "reviewer");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await expect(
+    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+  ).toHaveText(
+    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
+  );
+});
+
+test("reviewer filtered single-case run shows the exact differing field and values", async ({
+  page,
+}) => {
+  await page.goto(cart + "reviewer");
+  await page.getByLabel("Test case").selectOption("mixed");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await expect(page.locator("details summary")).toHaveCount(1);
+  await expect(page.locator("details summary").first()).toHaveText(
+    "Fail · Both products and repeated reload · Step 4 · cart.pencil (actual: 0, expected: 2)",
+  );
+});
+
+test("coupon lab developer shows the exact differing field and values", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(
+    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+  ).toHaveText(
+    "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
+  );
+});
+
+test("search lab developer shows the exact differing field and values", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/stale-search/developer");
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(
+    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+  ).toHaveText(
+    'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
+  );
+});
+
+test("a hint does not cancel a running check and works when idle", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Hold the first real worker request until after the attempted activation.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = true;
+  await page.route("**/src/runner/worker.ts*", async (route) => {
+    if (first) {
+      first = false;
+      await gate;
+    }
+    await route.continue();
+  });
+  await page.goto(cart + "developer");
+  const run = button(page, "Run checks");
+  const hint = button(page, "Hint 1 of 3");
+  const status = page.getByRole("status").filter({
+    hasText: /Running JavaScript|Some checks failed/,
+  });
+  const running = page.getByText("Running JavaScript in isolation…", {
+    exact: true,
+  });
+  try {
+    await run.click();
+    await expect(running).toBeVisible();
+    await hint.scrollIntoViewIfNeeded();
+    const bounds = (await hint.boundingBox())!;
+    // Use the real pointer, not locator.click(), which waits for enabled.
+    await page.mouse.click(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+    );
+    await test.info().attach("after attempted Hint activation", {
+      body: JSON.stringify({
+        running: await running.isVisible(),
+        stop: await button(page, "Stop").isVisible(),
+        hint: await hint.isVisible(),
+      }),
+      contentType: "application/json",
+    });
+    await expect(running).toBeVisible();
+    await expect(hint).toBeDisabled();
+    await run.focus();
+    await page.keyboard.press("Tab");
+    await expect(hint).not.toBeFocused();
+    await expect(button(page, "Stop")).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(status).toContainText("Some checks failed.");
+  await expect(hint).toBeEnabled();
+  await hint.focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(status).toContainText("Some checks failed.");
 });

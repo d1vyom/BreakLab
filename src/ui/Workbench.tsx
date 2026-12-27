@@ -15,6 +15,7 @@ import {
   checkTest,
   suite,
   review,
+  formatAtPath,
   type CaseResult,
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
@@ -54,6 +55,7 @@ export function Workbench({
     snapshot,
     status,
     update,
+    revealHint,
     operate,
     busy,
     stop,
@@ -277,7 +279,7 @@ export function Workbench({
         </div>
       )}
       <div className={s.bar}>
-        <h1 data-page-title={title(role) + " · " + lab.title}>
+        <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
         <Count p={p} />
@@ -293,9 +295,14 @@ export function Workbench({
       <div className={s.bench}>
         <Tabs lab={lab} p={p} active={role} />
         <div className={s.grid}>
-          <section id="App" tabIndex={-1} className={s.sim}>
+          <section
+            id="App"
+            tabIndex={-1}
+            aria-labelledby="app-heading"
+            className={s.sim}
+          >
             <div className={s.bar}>
-              <h2>
+              <h2 id="app-heading">
                 {lab.view.kind === "shop"
                   ? "Stationery shop"
                   : lab.view.kind === "receipt"
@@ -320,8 +327,13 @@ export function Workbench({
               <button onClick={() => void play(trace)}>Replay steps</button>
             )}
           </section>
-          <section id="Task" tabIndex={-1} className={s.task}>
-            <h2>{headings[role]}</h2>
+          <section
+            id="Task"
+            tabIndex={-1}
+            aria-labelledby="task-heading"
+            className={s.task}
+          >
+            <h2 id="task-heading">{headings[role]}</h2>
             <p>{instructions[role]}</p>
             <form
               onSubmit={(e) => {
@@ -509,9 +521,8 @@ export function Workbench({
                   <button
                     className={s.hint}
                     type="button"
-                    onClick={() =>
-                      update({ hints: { ...p.hints, [role]: hints + 1 } })
-                    }
+                    disabled={busy}
+                    onClick={revealHint}
                   >
                     <Lightbulb />
                     Hint {hints + 1} of 3
@@ -614,9 +625,14 @@ export function Workbench({
             )}
           </section>
         </div>
-        <section className={s.evidence} id="Evidence" tabIndex={-1}>
+        <section
+          className={s.evidence}
+          id="Evidence"
+          tabIndex={-1}
+          aria-labelledby="evidence-heading"
+        >
           <div className={s.bar}>
-            <h2>
+            <h2 id="evidence-heading">
               <ListOrdered /> Evidence · {trace.length}{" "}
               {trace.length === 1 ? "event" : "events"}
             </h2>
@@ -681,6 +697,9 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
         <details key={c.id}>
           <summary>
             {c.passed ? "Pass" : "Fail"} · {c.title} · Step {c.step}
+            {!c.passed && c.diff
+              ? ` · ${c.diff} (actual: ${formatAtPath(c.actual, c.diff)}, expected: ${formatAtPath(c.expected, c.diff)})`
+              : ""}
           </summary>
           <pre>
             Actual{"\n"}

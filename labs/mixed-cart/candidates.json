@@ -1,0 +1,9 @@
+[
+  {
+    "id": "ones",
+    "title": "Bring both products back",
+    "approve": false,
+    "reason": "ones",
+    "pitfall": "One of each survives correctly. Add two of a product to a mixed cart and reload to see the count shrink."
+  }
+]

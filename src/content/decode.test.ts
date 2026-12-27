@@ -157,7 +157,7 @@ test.each<[string, string, Path, unknown, string]>([
     "view.json",
     ["controls", 0, "action", "type"],
     "ad",
-    'controls[0].action.type: Invalid option: expected one of "add"|"reload"|"clear"',
+    'controls[0].action.type: Invalid option: expected one of "add"|"remove"|"reload"|"clear"',
   ],
   [
     "a field that the action does not have",

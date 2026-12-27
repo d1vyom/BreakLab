@@ -118,6 +118,70 @@ export async function checkTest(
   };
 }
 
+export function firstDiff(
+  actual: unknown,
+  expected: unknown,
+  path = "",
+): string | null {
+  if (actual === expected) return null;
+  if (
+    !actual ||
+    !expected ||
+    typeof actual !== "object" ||
+    typeof expected !== "object" ||
+    Array.isArray(actual) !== Array.isArray(expected)
+  ) {
+    return path || null;
+  }
+  if (Array.isArray(actual) && Array.isArray(expected)) {
+    const length = Math.min(actual.length, expected.length);
+    for (let i = 0; i < length; i++) {
+      const next = path ? `${path}.${i}` : String(i);
+      const found = firstDiff(actual[i], expected[i], next);
+      if (found !== null) return found;
+    }
+    if (actual.length !== expected.length) {
+      return path ? `${path}.${length}` : String(length);
+    }
+    return null;
+  }
+  const actualRecord = actual as State;
+  const expectedRecord = expected as State;
+  const keys = Array.from(
+    new Set([...Object.keys(expectedRecord), ...Object.keys(actualRecord)]),
+  ).sort();
+  for (const key of keys) {
+    const next = path ? `${path}.${key}` : key;
+    if (!Object.hasOwn(actualRecord, key) || !Object.hasOwn(expectedRecord, key)) {
+      return next;
+    }
+    const found = firstDiff(actualRecord[key], expectedRecord[key], next);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+export function formatDiffValue(value: unknown, missing = false): string {
+  if (missing) return "missing";
+  if (value === undefined) return "undefined";
+  return JSON.stringify(value) ?? String(value);
+}
+
+export function formatAtPath(state: State, path: string): string {
+  let current: unknown = state;
+  for (const key of path.split(".")) {
+    if (
+      !current ||
+      typeof current !== "object" ||
+      !Object.hasOwn(current, key)
+    ) {
+      return formatDiffValue(undefined, true);
+    }
+    current = (current as Record<string, unknown>)[key];
+  }
+  return formatDiffValue(current);
+}
+
 export type CaseResult = {
   id: string;
   title: string;
@@ -126,6 +190,7 @@ export type CaseResult = {
   actual: State;
   expected: State;
   source: string;
+  diff?: string;
 };
 
 export async function suite(
@@ -160,6 +225,10 @@ export async function suite(
     const actual = await replay(lab, source, actions, signal, runner);
     const mismatch = actual.findIndex((row, i) => !same(row, expected[i]));
     const i = mismatch < 0 ? actual.length - 1 : mismatch;
+    const diff =
+      mismatch >= 0
+        ? (firstDiff(actual[i], expected[i]) ?? undefined)
+        : undefined;
     rows.push({
       id,
       title,
@@ -168,6 +237,7 @@ export async function suite(
       step: i + 1,
       actual: actual[i],
       expected: expected[i],
+      ...(diff !== undefined ? { diff } : {}),
     });
   }
   return rows;
