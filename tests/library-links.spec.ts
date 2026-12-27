@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
+  "discount-precision": "Discount precision",
   "mixed-cart": "The half-restored order",
   "remove-cart": "The returning notebook",
   "stale-search": "Stale search",
@@ -40,6 +41,10 @@ async function completeVisited(page: Page) {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
     },
+    "discount-precision": {
+      field: "discount",
+      action: { type: "subtotal", value: 50100 },
+    },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -74,7 +79,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(7);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {

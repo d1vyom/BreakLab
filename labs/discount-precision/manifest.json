@@ -1,0 +1,52 @@
+{
+  "id": "discount-precision",
+  "revision": 1,
+  "author": {
+    "name": "shiwng",
+    "url": "https://github.com/shiwng"
+  },
+  "title": "Discount precision",
+  "difficulty": "Easy",
+  "concept": "Arithmetic precision",
+  "report": "SAVE10 should take ₹50.10 off a ₹501 order. Why did checkout only take ₹50?",
+  "hints": [
+    "Compare the discount at ₹500 and ₹501 with SAVE10.",
+    "The receipt shows rupees, but the state stores paise. ₹50.10 is 5010 paise, while ₹50 is 5000.",
+    "Look for arithmetic that rounds the discount to whole rupees before returning paise."
+  ],
+  "causes": [
+    {
+      "id": "code",
+      "label": "Checkout never accepts SAVE10."
+    },
+    {
+      "id": "rounding",
+      "label": "The discount is rounded to whole rupees before it is returned in paise."
+    },
+    {
+      "id": "stack",
+      "label": "Apply subtracts the discount twice."
+    }
+  ],
+  "cause": "rounding",
+  "reasons": [
+    {
+      "id": "up",
+      "label": "Rounding up to the next rupee gives ₹51 off at ₹501."
+    },
+    {
+      "id": "paisa",
+      "label": "Rounding to the nearest paisa keeps ₹50.10 at ₹501."
+    },
+    {
+      "id": "invalid",
+      "label": "It gives a discount even with INVALID."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "precision",
+  "debrief": "The original code rounded the discount down to whole rupees before returning paise. At ₹501 (50100 paise), 10% is 5010 paise, or ₹50.10, but rounding down to whole rupees returned 5000 paise (₹50). At ₹500 (50000 paise), 10% is exactly 5000 paise, so the bug stays hidden. Keep the calculation in paise and round to the nearest paisa. Test ₹500 and ₹501 with SAVE10 and check the exact discount."
+}

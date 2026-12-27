@@ -1,0 +1,323 @@
+[
+  {
+    "id": "precision",
+    "title": "₹501 with SAVE10",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "discount",
+        "value": 5000
+      },
+      "ceil": {
+        "step": 3,
+        "path": "discount",
+        "value": 5100
+      },
+      "round": "pass"
+    }
+  },
+  {
+    "id": "boundary",
+    "title": "Exactly ₹500",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 5000
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ceil": "pass",
+      "round": "pass"
+    }
+  },
+  {
+    "id": "below",
+    "title": "Below the minimum",
+    "actions": [
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ceil": "pass",
+      "round": "pass"
+    }
+  },
+  {
+    "id": "twice",
+    "title": "Apply twice at ₹501",
+    "actions": [
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "discount",
+        "value": 5000
+      },
+      "ceil": {
+        "step": 3,
+        "path": "discount",
+        "value": 5100
+      },
+      "round": "pass"
+    }
+  },
+  {
+    "id": "change",
+    "title": "Change subtotal to ₹501 after applying",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 5000
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 5,
+        "path": "discount",
+        "value": 5000
+      },
+      "ceil": {
+        "step": 5,
+        "path": "discount",
+        "value": 5100
+      },
+      "round": "pass"
+    }
+  },
+  {
+    "id": "invalid",
+    "title": "Switch to INVALID",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 5000
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ceil": "pass",
+      "round": "pass"
+    }
+  },
+  {
+    "id": "empty",
+    "title": "Apply without a code",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ceil": "pass",
+      "round": "pass"
+    }
+  }
+]

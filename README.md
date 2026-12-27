@@ -36,6 +36,7 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | --- | --- | --- |
 | [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective) | Items disappear after a simulated reload. | State persistence and reproducible steps |
 | [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
+| [Discount precision](https://breaklab-three.vercel.app/#/lab/discount-precision/tester) | SAVE10 takes ₹50 instead of ₹50.10 off a ₹501 order. | Preserving paise through arithmetic |
 | [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 | [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |

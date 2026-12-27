@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ceil",
+    "title": "Patch A · Round up to the next rupee",
+    "approve": false,
+    "reason": "up",
+    "pitfall": "Rounding up to the next rupee gives ₹51 off at ₹501 instead of ₹50.10."
+  },
+  {
+    "id": "round",
+    "title": "Patch B · Round to the nearest paisa",
+    "approve": true,
+    "reason": "paisa",
+    "pitfall": "Rounding to the nearest paisa keeps ₹50.10 at ₹501."
+  }
+]

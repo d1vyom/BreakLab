@@ -66,6 +66,16 @@ for (const lab of [
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
   },
+  {
+    id: "discount-precision",
+    steps: ["₹501", "SAVE10", "Apply"],
+    cause: "rounding",
+    value: "50.1",
+    reviews: [
+      ["ceil", "reject", "up"],
+      ["round", "approve", "paisa"],
+    ],
+  },
 ]) {
   test(
     lab.id + " earns all roles with independent evidence",
