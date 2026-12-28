@@ -225,6 +225,9 @@ h1 small,
   min-height: 52px;
   color: var(--muted);
 }
+:is(.paths, .tabs) a:focus-visible {
+  outline-offset: -3px;
+}
 .paths a + a,
 .tabs a + a {
   border-left: 1px solid var(--line);
@@ -672,9 +675,6 @@ pre {
 .card .paths a:last-child {
   border-bottom-right-radius: calc(var(--card-corner) - 1px);
 }
-.card .paths a:focus-visible {
-  outline-offset: -3px;
-}
 .gallery .paths a:is(:hover, :focus-visible) {
   background: #31463d;
   color: #f0faf4;
@@ -758,35 +758,35 @@ pre {
 .bench {
   box-shadow: 0 10px 35px #193c3110;
 }
-:is(.tabs, .card .paths) a svg {
+:is(.tabs, .paths) a svg {
   box-sizing: content-box;
   padding: 7px;
   background: #ead8ff;
   color: #14171a;
   border-radius: 50%;
 }
-:is(.tabs, .card .paths) a:nth-child(2) svg {
+:is(.tabs, .paths) a:nth-child(2) svg {
   background: #ffd5b6;
 }
-:is(.tabs, .card .paths) a:nth-child(3) svg {
+:is(.tabs, .paths) a:nth-child(3) svg {
   background: #aee5c5;
 }
-:is(.tabs, .card .paths) a:nth-child(4) svg {
+:is(.tabs, .paths) a:nth-child(4) svg {
   background: #b3dcff;
 }
 .card .paths a svg {
   padding: 4px;
 }
-.card .paths a:is(:hover, :focus-visible) svg {
+:is(.tabs, .paths) a:is(:hover, :focus-visible) svg {
   box-shadow: var(--role-icon-shadow);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .card .paths a svg {
+  :is(.tabs, .paths) a svg {
     transition:
       transform 0.22s var(--ease-out),
       box-shadow 0.22s var(--ease-out);
   }
-  .card .paths a:is(:hover, :focus-visible) svg {
+  :is(.tabs, .paths) a:is(:hover, :focus-visible) svg {
     transform: var(--role-icon-lift);
   }
   main :where(button, .primary, .paths a, .tabs a, .people a) {

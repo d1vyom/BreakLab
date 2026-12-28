@@ -10,4 +10,6 @@ In How it works, hovering or keyboard-focusing a role link lifts and enlarges it
 
 Use the same lift, scale and shadow for the role icons on every card in both library views. Render the icons as compact badges in the existing role colors. Keep the card labels plain and the role strip aligned at desktop and mobile sizes. Refresh the README's desktop and mobile role explorer, lab directory and Detective workbench screenshots with captures of the updated production build.
 
+Use the same icon feedback in each workbench's role tabs and the Debrief role links. Keep the active tab indicator and plain labels, and keep the keyboard focus outline inside the tab strip.
+
 Verify the first view on a laptop and a phone, the role strip on every card in both library views, menu keyboard behavior, in-page history, reduced motion and the existing learning flows. Run the repository checks before publishing and use the PR checks to gate the squash merge.

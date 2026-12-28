@@ -102,6 +102,59 @@ test("card role icons show a static shadow with reduced motion", async ({
   await expect(role).toHaveCSS("text-decoration-line", "none");
 });
 
+test("lab role tabs lift each icon without underlining the labels", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  for (const [id, title] of Object.entries(labs)) {
+    await page.goto(`/#/lab/${id}/detective`);
+    const tabs = page.getByRole("navigation", { name: title + " roles" });
+    const links = tabs.getByRole("link");
+    await expect(links).toHaveCount(4);
+    for (const role of await links.all()) {
+      const icon = role.locator("svg");
+      await icon.hover();
+      await expect(role).toHaveCSS("text-decoration-line", "none");
+      await expect(icon).toHaveCSS(
+        "transform",
+        "matrix(1.12, 0, 0, 1.12, 0, -5)",
+      );
+    }
+    await expect(tabs.getByRole("link", { name: "Detective" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
+});
+
+test("lab role tabs keep static keyboard feedback with reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  for (const route of ["detective", "debrief"]) {
+    await page.goto(`/#/lab/vanishing-cart/${route}`);
+    const tester = page
+      .getByRole("navigation", { name: "Vanishing cart roles" })
+      .getByRole("link", { name: "Tester" });
+    const icon = tester.locator("svg");
+    const shadow = await icon.evaluate(
+      (element) => getComputedStyle(element).boxShadow,
+    );
+
+    await page.keyboard.press("Tab");
+    await tester.focus();
+    await expect(tester).toHaveCSS("outline-style", "solid");
+    await expect(tester).toHaveCSS("outline-offset", "-3px");
+    await expect(tester).toHaveCSS("text-decoration-line", "none");
+    await expect(icon).not.toHaveCSS("box-shadow", shadow);
+    await expect(icon).toHaveCSS("transform", "none");
+  }
+});
+
 // Each card's main action link, found by its destination.
 function action(page: Page, id: string, target: string) {
   return page
