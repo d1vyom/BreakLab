@@ -296,6 +296,11 @@ describe("production promotion workflow guards", () => {
   it("keeps deploy checkout-free and scopes permissions to the deploy job", () => {
     const deploy = workflow.slice(workflow.indexOf("\n  deploy:"));
     expect(deploy).not.toMatch(/actions\/checkout|setup-node|npm (ci|install)/);
+    const needs = deploy.match(/^\x20{4}needs:\s*\[([^\]]+)\]\s*$/m);
+    expect(needs?.[1].split(",").map((dependency) => dependency.trim())).toEqual([
+      "validate",
+      "browser",
+    ]);
     expect(permissions(workflow, 0)).toEqual({ contents: "read" });
     expect(permissions(jobSection("deploy"), 4)).toEqual({
       contents: "write",
