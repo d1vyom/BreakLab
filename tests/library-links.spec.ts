@@ -51,6 +51,57 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const [view, path] of [
+  ["homepage", "/#/"],
+  ["directory", "/#/labs"],
+]) {
+  test(`role icons pop without underlining labels on each ${view} card`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(path);
+    const cards = page.getByRole("article");
+    await expect(cards).toHaveCount(Object.keys(labs).length);
+
+    for (const [index, card] of (await cards.all()).entries()) {
+      const role = card
+        .getByRole("navigation", { name: / roles$/ })
+        .getByRole("link")
+        .nth(index % 4);
+      const icon = role.locator("svg");
+      await icon.hover();
+      await expect(role).toHaveCSS("text-decoration-line", "none");
+      await expect(icon).toHaveCSS(
+        "transform",
+        "matrix(1.12, 0, 0, 1.12, 0, -5)",
+      );
+    }
+  });
+}
+
+test("card role icons show a static shadow with reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#/labs");
+  const role = page
+    .getByRole("navigation", { name: "Vanishing cart roles" })
+    .getByRole("link", { name: "Detective" });
+  const icon = role.locator("svg");
+  const shadow = await icon.evaluate(
+    (element) => getComputedStyle(element).boxShadow,
+  );
+
+  await page.keyboard.press("Tab");
+  await role.focus();
+  await expect(role).toHaveCSS("outline-style", "solid");
+  await expect(icon).not.toHaveCSS("box-shadow", shadow);
+  await expect(icon).toHaveCSS("transform", "none");
+  await expect(role).toHaveCSS("text-decoration-line", "none");
+});
+
 // Each card's main action link, found by its destination.
 function action(page: Page, id: string, target: string) {
   return page

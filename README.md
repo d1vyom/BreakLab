@@ -17,6 +17,13 @@
 
 [![BreakLab role explorer with Detective selected](docs/assets/role-explorer.png)](https://breaklab-three.vercel.app/)
 
+<details>
+<summary>Mobile role explorer</summary>
+
+[![BreakLab on a phone with all four role choices and the Start investigating button visible](docs/assets/role-explorer-mobile.png)](https://breaklab-three.vercel.app/)
+
+</details>
+
 ## One bug, four roles
 
 You add two notebooks to a shopping cart. After reloading the shop, both disappear. Where did the state go wrong, and what test would prove it?
@@ -35,6 +42,8 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 ## Try a lab
 
 [Search the directory](https://breaklab-three.vercel.app/#/labs) by title, topic or author, or filter by difficulty. On the homepage, use the role buttons, arrow keys or a horizontal swipe on the artwork to choose your starting point.
+
+[![BreakLab lab directory with the Tester icon raised on the Coupon boundary card](docs/assets/lab-directory.png)](https://breaklab-three.vercel.app/#/labs)
 
 | Lab | The report | What you'll practice |
 | --- | --- | --- |

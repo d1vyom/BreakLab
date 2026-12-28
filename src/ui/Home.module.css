@@ -633,7 +633,7 @@
 .journey a:is(:hover, :focus-visible) .icon {
   box-shadow:
     0 0 0 7px white,
-    0 8px 20px 3px #173d3040;
+    var(--role-icon-shadow);
 }
 .journey a:nth-child(odd) {
   padding-top: 63px;
@@ -777,7 +777,7 @@
       box-shadow 0.22s var(--ease-out);
   }
   .journey a:is(:hover, :focus-visible) .icon {
-    transform: translateY(-5px) scale(1.12);
+    transform: var(--role-icon-lift);
   }
   .header nav {
     transition:

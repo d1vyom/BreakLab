@@ -16,6 +16,8 @@
   --tint: #e3f4ed;
   --mono: ui-monospace, Consolas, monospace;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --role-icon-lift: translateY(-5px) scale(1.12);
+  --role-icon-shadow: 0 8px 20px 3px #173d3040;
 }
 body {
   margin: 0;
@@ -756,23 +758,37 @@ pre {
 .bench {
   box-shadow: 0 10px 35px #193c3110;
 }
-.tabs a svg {
+:is(.tabs, .card .paths) a svg {
   box-sizing: content-box;
   padding: 7px;
   background: #ead8ff;
   color: #14171a;
   border-radius: 50%;
 }
-.tabs a:nth-child(2) svg {
+:is(.tabs, .card .paths) a:nth-child(2) svg {
   background: #ffd5b6;
 }
-.tabs a:nth-child(3) svg {
+:is(.tabs, .card .paths) a:nth-child(3) svg {
   background: #aee5c5;
 }
-.tabs a:nth-child(4) svg {
+:is(.tabs, .card .paths) a:nth-child(4) svg {
   background: #b3dcff;
 }
+.card .paths a svg {
+  padding: 4px;
+}
+.card .paths a:is(:hover, :focus-visible) svg {
+  box-shadow: var(--role-icon-shadow);
+}
 @media (prefers-reduced-motion: no-preference) {
+  .card .paths a svg {
+    transition:
+      transform 0.22s var(--ease-out),
+      box-shadow 0.22s var(--ease-out);
+  }
+  .card .paths a:is(:hover, :focus-visible) svg {
+    transform: var(--role-icon-lift);
+  }
   main :where(button, .primary, .paths a, .tabs a, .people a) {
     transition:
       background-color 0.16s,

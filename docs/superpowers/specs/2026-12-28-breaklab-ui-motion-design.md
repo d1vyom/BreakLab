@@ -8,4 +8,6 @@ The lab card's role links form a continuous strip that ends at the card border. 
 
 In How it works, hovering or keyboard-focusing a role link lifts and enlarges its circular icon without shifting the title or underlining it. Reduced motion uses a static shadow for the same feedback, and keyboard focus retains its outline.
 
+Use the same lift, scale and shadow for the role icons on every card in both library views. Render the icons as compact badges in the existing role colors. Keep the card labels plain and the role strip aligned at desktop and mobile sizes. Refresh the README's desktop and mobile role explorer, lab directory and Detective workbench screenshots with captures of the updated production build.
+
 Verify the first view on a laptop and a phone, the role strip on every card in both library views, menu keyboard behavior, in-page history, reduced motion and the existing learning flows. Run the repository checks before publishing and use the PR checks to gate the squash merge.
