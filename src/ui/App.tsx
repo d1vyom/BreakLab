@@ -9,11 +9,10 @@ import {
   GitPullRequest,
   FlaskConical,
 } from "lucide-react";
-import { catalog, type Lab } from "../content";
+import { actionLabel, catalog, type Lab } from "../content";
 import { load, roles, type Role, type Progress } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
-import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import s from "./App.module.css";
 

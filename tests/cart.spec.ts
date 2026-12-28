@@ -156,7 +156,7 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)",
   );
 });
 
@@ -209,7 +209,7 @@ test("reviewer shows the first differing field on failed evidence", async ({
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 1, expected: 2)",
   );
 });
 
@@ -222,7 +222,7 @@ test("reviewer filtered single-case run shows the exact differing field and valu
   await waitForEvidence(page);
   await expect(page.locator("details summary")).toHaveCount(1);
   await expect(page.locator("details summary").first()).toHaveText(
-    "Fail · Both products and repeated reload · Step 4 · cart.pencil (actual: 0, expected: 2)",
+    "Fail · Both products and repeated reload · Step 4 · Reload shop · cart.pencil (actual: 0, expected: 2)",
   );
 });
 
@@ -235,7 +235,7 @@ test("coupon lab developer shows the exact differing field and values", async ({
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
-    "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
+    "Fail · Exactly ₹500 · Step 3 · Apply · discount (actual: 0, expected: 5000)",
   );
 });
 
@@ -248,7 +248,33 @@ test("search lab developer shows the exact differing field and values", async ({
   await expect(
     page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
   ).toHaveText(
-    'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
+    'Fail · Newest response first · Step 4 · Deliver ca #1 · results.0 (actual: "ca #1", expected: "cat #2")',
+  );
+});
+
+test("developer shows the action for a failed learner case", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  await button(page, "Add notebook").click();
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("3");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+  await page.getByRole("link", { name: /Continue to Tester/ }).click();
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await page.getByRole("link", { name: /Continue to Developer/ }).click();
+  await button(page, "Run checks").click();
+  await expect(
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail · Your regression test/ }),
+  ).toHaveText(
+    "Fail · Your regression test · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)",
   );
 });
 

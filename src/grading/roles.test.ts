@@ -1,6 +1,6 @@
 
 import { expect, test } from "vitest";
-import { cart } from "../content";
+import { cart, catalog } from "../content";
 import { execute } from "../runner/engine";
 import { firstDiff, formatAtPath, formatDiffValue, suite } from "./roles";
 
@@ -70,12 +70,14 @@ test("suite omits diff for passing cases and reports the first failing step diff
   for (const row of passing) {
     expect(row.passed).toBe(true);
     expect(row.diff).toBeUndefined();
+    expect(row.action).toBeUndefined();
   }
 
   const failing = await suite(cart, cart.original, null, signal, undefined, execute);
   const failed = failing.find((r) => !r.passed);
   expect(failed).toBeDefined();
   expect(failed!.diff).toBeTruthy();
+  expect(failed!.action).toBe("Reload shop");
 
   const fixture = cart.fixtures[0];
   const multiStepRunner = async () =>
@@ -93,6 +95,36 @@ test("suite omits diff for passing cases and reports the first failing step diff
   expect(multi[0].passed).toBe(false);
   expect(multi[0].step).toBe(1);
   expect(multi[0].diff).toBe("cart.notebook");
+  expect(multi[0].action).toBe("Add notebook");
+});
+
+test("suite labels the first failing action for search deliveries and learner cases", async () => {
+  const signal = new AbortController().signal;
+  const searchLab = catalog.find((lab) => lab.id === "stale-search")!;
+  const searchRows = await suite(
+    searchLab,
+    searchLab.original,
+    null,
+    signal,
+    "reverse",
+    execute,
+  );
+  expect(searchRows[0].passed).toBe(false);
+  expect(searchRows[0].step).toBe(4);
+  expect(searchRows[0].action).toBe("Deliver ca #1");
+  expect(searchRows[0].diff).toBe("results.0");
+
+  const learner = {
+    actions: cart.fixtures[0].actions,
+    field: "cart.notebook",
+    value: "2",
+  };
+  const rows = await suite(cart, cart.original, learner, signal, undefined, execute);
+  const row = rows.find((r) => r.id === "@learner")!;
+  expect(row.passed).toBe(false);
+  expect(row.step).toBe(3);
+  expect(row.action).toBe("Reload shop");
+  expect(row.diff).toBe("cart.notebook");
 });
 
 test("formatDiffValue and formatAtPath distinguish zero, empty string, null, missing, and nested values", () => {

@@ -208,6 +208,12 @@ export function controls(lab: Lab, trace: Action[]) {
     })),
   ];
 }
+export function actionLabel(lab: Lab, actions: Action[], i: number) {
+  return (
+    controls(lab, actions.slice(0, i)).find((c) => same(c.action, actions[i]))
+      ?.label ?? "Invalid step"
+  );
+}
 function check(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(message);
 }
