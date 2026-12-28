@@ -113,6 +113,65 @@ test("section navigation and FAQ work with browser history", async ({
   await expect(page.locator("#how")).toBeFocused();
 });
 
+test("How it works raises each role icon on hover and keyboard focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/#/how");
+  const links = page
+    .getByRole("region", { name: /How it works/ })
+    .getByRole("link");
+  await expect(links).toHaveCount(4);
+
+  for (const link of await links.all()) {
+    const icon = link.locator("[data-role]");
+    await icon.hover();
+    await expect(link.locator("strong")).toHaveCSS(
+      "text-decoration-line",
+      "none",
+    );
+    await expect
+      .poll(() =>
+        icon.evaluate(
+          (element) =>
+            element.getBoundingClientRect().width / element.clientWidth,
+        ),
+      )
+      .toBeGreaterThan(1.08);
+  }
+
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  const first = links.first();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS("outline-style", "solid");
+  await expect(first.locator("[data-role]")).not.toHaveCSS("transform", "none");
+});
+
+test("How it works gives static icon feedback with reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#/how");
+  const tester = page
+    .getByRole("region", { name: /How it works/ })
+    .getByRole("link", { name: /^Tester/ });
+  const icon = tester.locator("[data-role]");
+  const shadow = await icon.evaluate(
+    (element) => getComputedStyle(element).boxShadow,
+  );
+
+  await icon.hover();
+  await expect(tester.locator("strong")).toHaveCSS(
+    "text-decoration-line",
+    "none",
+  );
+  await expect(icon).not.toHaveCSS("box-shadow", shadow);
+  await expect(icon).toHaveCSS("transform", "none");
+});
+
 test("contributors can find people and event instructions", async ({
   page,
 }) => {

@@ -623,15 +623,17 @@
   letter-spacing: -0.04em;
   margin: 20px 0 5px;
 }
-.journey a:hover strong {
-  text-decoration: underline;
-}
 .journey .icon {
   width: 64px;
   margin: 0 auto;
   background-clip: padding-box;
   box-shadow: 0 0 0 7px white;
   color: var(--ink);
+}
+.journey a:is(:hover, :focus-visible) .icon {
+  box-shadow:
+    0 0 0 7px white,
+    0 8px 20px 3px #173d3040;
 }
 .journey a:nth-child(odd) {
   padding-top: 63px;
@@ -769,6 +771,14 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .journey .icon {
+    transition:
+      transform 0.22s var(--ease-out),
+      box-shadow 0.22s var(--ease-out);
+  }
+  .journey a:is(:hover, :focus-visible) .icon {
+    transform: translateY(-5px) scale(1.12);
+  }
   .header nav {
     transition:
       width 0.28s var(--ease-out),

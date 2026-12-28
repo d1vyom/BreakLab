@@ -191,7 +191,7 @@ export function Guide() {
           {roles.map((role, i) => {
             const { icon: Icon, name } = profiles[role];
             return (
-              <a key={role} href={"#/lab/vanishing-cart/" + role}>
+              <a key={role} href={"#/lab/vanishing-cart/" + role} tabIndex={0}>
                 <span className={h.icon} data-role={role}>
                   <Icon />
                 </span>

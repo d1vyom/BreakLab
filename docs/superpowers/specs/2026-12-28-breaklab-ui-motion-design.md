@@ -6,4 +6,6 @@ Use the scroll-responsive navigation, layered entrances and responsive hover fee
 
 The lab card's role links form a continuous strip that ends at the card border. The strip wraps into two rows when the card is too narrow for four labels. Hover and keyboard focus stay inside its rounded corners and use a readable palette on both dark and light cards. Preserve each role link, the completed-role labels and the existing Resume behavior for visited labs.
 
+In How it works, hovering or keyboard-focusing a role link lifts and enlarges its circular icon without shifting the title or underlining it. Reduced motion uses a static shadow for the same feedback, and keyboard focus retains its outline.
+
 Verify the first view on a laptop and a phone, the role strip on every card in both library views, menu keyboard behavior, in-page history, reduced motion and the existing learning flows. Run the repository checks before publishing and use the PR checks to gate the squash merge.
