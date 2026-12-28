@@ -30,7 +30,7 @@ const latest = unavailable(await api.getIssue(number), login);
 ```
 This ensures a maintainer's change is not overwritten while the worker counted assigned issues.
 
-If the assignment fails (GitHub returns `false`), the contributor can verify the actual assignee by visiting the issue on GitHub or re‑running `/assign` after the current assignee finishes or is unassigned. The reply message says: "GitHub could not assign you to this issue. Please ask a maintainer for help."
+If the assignment fails (GitHub returns `false`), the reply says: "GitHub could not assign you to this issue. Please ask a maintainer for help." It does not name the current assignee; check the issue's Assignees list on GitHub to see who is assigned. Re-running `/assign` is not a verification step: it is a separate request that assigns the requester when the issue has no assignee and carries the `self-assign` label, after the current assignee finishes or is unassigned.
 
 A maintainer can manually assign a contributor to an issue without the contributor losing their place. The contributor should not `/unassign` themselves just because a maintainer assigned them. Do not promise a specific queue delay — the concurrency group serializes requests but timing varies. Do not run live automation tests on contributors; the `/assign`/`/unassign` workflow is for automated processing of those commands.
 
