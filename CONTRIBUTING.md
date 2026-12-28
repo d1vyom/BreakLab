@@ -72,6 +72,24 @@ For example, adding two notebooks then reloading should leave two in both the vi
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
 
+### Fixture event numbers and failure paths
+
+In [stale-search/fixtures.json](labs/stale-search/fixtures.json), the `reverse` case searches for `ca` and `cat`, delivers request 2, then delivers request 1. Its first three snapshots match the reference. At event 4 (the fourth action), the original incorrectly overwrites the newer result with the older one. The expected snapshot at `expected[3]` is:
+
+```json
+{ "query": "cat", "latest": 2, "pending": [], "results": ["cat #2"] }
+```
+
+The shipped `outcomes.original` is:
+
+```json
+{ "step": 4, "path": "results", "value": ["ca #1"] }
+```
+
+Keep a full expected state after **every** action, not just the changed field. The audit finds the first snapshot that differs from the expected state; `step` is its one-based event number (`expected[step - 1]`). The declaration's `value` is the actual incorrect value at that path, not the expected value. Dot-separated paths can address nested properties and zero-based array indices. For example, `results.0` would identify the same mismatch with the scalar value `"ca #1"` instead of the entire array. Choose a path present in both snapshots; if an element exists only on one side, use the containing array instead.
+
+A passing control such as the shipped `normal` case delivers each request before starting the next search. Its original outcome is `"pass"`, which means every snapshot matches, not just the final one.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
