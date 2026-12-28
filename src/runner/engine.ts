@@ -18,8 +18,9 @@ export class EngineError extends Error {
   constructor(
     public readonly kind: FailureKind,
     public readonly step: number,
+    message?: string,
   ) {
-    super(messages[kind]);
+    super(message ?? messages[kind]);
   }
 }
 

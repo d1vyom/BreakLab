@@ -1,8 +1,14 @@
 
 import { expect, test } from "vitest";
-import { cart } from "../content";
-import { execute } from "../runner/engine";
-import { firstDiff, formatAtPath, formatDiffValue, suite } from "./roles";
+import { cart, catalog } from "../content";
+import { EngineError, execute } from "../runner/engine";
+import {
+  firstDiff,
+  formatAtPath,
+  formatDiffValue,
+  replay,
+  suite,
+} from "./roles";
 
 test("suite stops immediately when execution is aborted", async () => {
   const controller = new AbortController();
@@ -109,4 +115,69 @@ test("formatDiffValue and formatAtPath distinguish zero, empty string, null, mis
   expect(formatAtPath({ nested: { x: 1, y: [2, 3] } }, "nested")).toBe(
     '{"x":1,"y":[2,3]}',
   );
+});
+
+test("replay reports a missing shop field instead of the interpreter message", async () => {
+  const signal = new AbortController().signal;
+  const runner = async () => [{ cart: { notebook: 1, pencil: 0 } }];
+  await expect(
+    replay(cart, "ignored", [{ type: "add", sku: "notebook" }], signal, runner),
+  ).rejects.toMatchObject({
+    kind: "invalid-state",
+    step: 1,
+    message: "saved: missing",
+  });
+});
+
+test("suite reports the wrong receipt field type at the failing step", async () => {
+  const signal = new AbortController().signal;
+  const receipt = catalog.find((l) => l.id === "coupon-boundary")!;
+  const runner = async () => [
+    { subtotal: 49900, code: "SAVE10", discount: 0 },
+    { subtotal: 49900, code: "SAVE10", discount: "0" },
+  ];
+  await expect(
+    suite(receipt, "ignored", null, signal, "below", runner),
+  ).rejects.toMatchObject({
+    kind: "invalid-state",
+    step: 2,
+    message: "discount: expected number, received string",
+  });
+});
+
+test("interpreter invalid-state errors keep the plain JSON message", async () => {
+  const signal = new AbortController().signal;
+  await expect(
+    replay(
+      cart,
+      "function step(){return {x:NaN}}",
+      [{ type: "add", sku: "notebook" }],
+      signal,
+      execute,
+    ),
+  ).rejects.toMatchObject({
+    kind: "invalid-state",
+    step: 1,
+    message: "Return a plain JSON object with finite values.",
+  });
+});
+
+test("state-shape diagnostics stay bounded and omit the returned state", async () => {
+  const signal = new AbortController().signal;
+  const huge = "x".repeat(5000);
+  const runner = async () => [{ ...cart.view.initial, [huge]: 1 }];
+  const error = await replay(
+    cart,
+    "ignored",
+    [{ type: "add", sku: "notebook" }],
+    signal,
+    runner,
+  ).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(EngineError);
+  const message = (error as Error).message;
+  expect(message.length).toBeLessThanOrEqual(160);
+  expect(message).not.toContain(huge);
 });

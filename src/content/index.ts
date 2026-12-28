@@ -119,7 +119,10 @@ const states = {
     pending: z
       .array(z.strictObject({ id: requestId, query }))
       .max(20)
-      .refine((p) => new Set(p.map((r) => r.id)).size === p.length),
+      .refine(
+        (p) => new Set(p.map((r) => r.id)).size === p.length,
+        "Duplicate pending request ID",
+      ),
     results: z.array(label).max(20),
   }),
 };
@@ -411,6 +414,25 @@ function expand(issue: Issue): Issue[] {
     ...inner,
     path: [...issue.path, ...inner.path],
   }));
+}
+const MAX_STATE_PROBLEM = 160;
+export function stateProblem(error: unknown): string {
+  if (!(error instanceof z.ZodError))
+    return error instanceof Error ? error.message : String(error);
+  const issues = error.issues.flatMap(expand);
+  const shown = issues.slice(0, 2).map(({ path, message }) => {
+    const field = formatPath(path);
+    const text = message.endsWith(", received undefined")
+      ? "missing"
+      : message.replace(/^Invalid input: /, "");
+    return field ? `${field}: ${text}` : text;
+  });
+  if (issues.length > shown.length)
+    shown.push(`+${issues.length - shown.length} more`);
+  const text = shown.join("; ");
+  return text.length > MAX_STATE_PROBLEM
+    ? text.slice(0, MAX_STATE_PROBLEM - 1) + "…"
+    : text;
 }
 function describe(error: unknown, folder: string, ids: string[] = []) {
   if (!(error instanceof z.ZodError))

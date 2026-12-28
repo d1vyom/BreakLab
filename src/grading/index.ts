@@ -2,6 +2,7 @@ import { EngineError, execute, type Json, type State } from "../runner/engine";
 import {
   observe,
   same,
+  stateProblem,
   validateLab,
   validateState,
   type Lab,
@@ -40,7 +41,7 @@ export async function audit(input: Lab): Promise<void> {
       } catch (cause) {
         if (!(cause instanceof Error)) throw cause;
         if (cause instanceof EngineError) event = cause.step;
-        throw new Error(`${where} at event ${event}: ${cause.message}`, {
+        throw new Error(`${where} at event ${event}: ${stateProblem(cause)}`, {
           cause,
         });
       }

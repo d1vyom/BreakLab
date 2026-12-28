@@ -1,6 +1,7 @@
 import {
   observe,
   same,
+  stateProblem,
   validateActions,
   validateState,
   type Lab,
@@ -26,8 +27,8 @@ export async function replay(
   rows.forEach((row, i) => {
     try {
       validateState(lab, row);
-    } catch {
-      throw new EngineError("invalid-state", i + 1);
+    } catch (error) {
+      throw new EngineError("invalid-state", i + 1, stateProblem(error));
     }
   });
   return rows;

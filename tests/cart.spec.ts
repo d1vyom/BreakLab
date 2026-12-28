@@ -63,6 +63,35 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await page.goto(cart + "debrief");
   await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
 });
+test("developer reports the field a draft returned incorrectly", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page
+    .getByLabel("JavaScript draft")
+    .fill("function step(state) { return { cart: state.cart }; }");
+  await button(page, "Try draft").click();
+  await expect(page.getByText("Step 1 · saved: missing")).toBeVisible();
+  await button(page, "Run checks").click();
+  await expect(page.getByText("Step 1 · saved: missing")).toBeVisible();
+
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await button(page, "Plain text").click();
+  await page
+    .getByLabel("JavaScript draft")
+    .fill(
+      'function step(state) { return { subtotal: state.subtotal, code: state.code, discount: "0" }; }',
+    );
+  await button(page, "Try draft").click();
+  await expect(
+    page.getByText("Step 1 · discount: expected number, received string"),
+  ).toBeVisible();
+  await button(page, "Run checks").click();
+  await expect(
+    page.getByText("Step 1 · discount: expected number, received string"),
+  ).toBeVisible();
+});
 test("recovery, hints, reveal and clearing lab data", async ({ page }) => {
   await page.goto(cart + "oops");
   await page.getByRole("link", { name: "All labs" }).click();
