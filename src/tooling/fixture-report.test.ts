@@ -1,12 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
+import { audit } from "../grading";
 import { report } from "./fixture-report";
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 
 test("coupon report lists the rejected and accepted patches in declaration order", async () => {
   const expected = `Lab: coupon-boundary
+
+Expected verdicts:
+- lower: Request changes
+- strict: Approve
 
 Fixture  | original | reference | lower   | strict
 ---------|----------|-----------|---------|-------
@@ -25,6 +30,41 @@ Informational (identical pass/fail patterns):
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
+});
+
+test("expected verdicts follow each patch's approve flag, not its ID", async () => {
+  const [lower, strict] = coupon.candidates;
+  const lab = {
+    ...coupon,
+    id: "swapped-verdicts",
+    candidates: [
+      { ...strict, id: "lower" },
+      { ...lower, id: "strict" },
+      { ...strict, id: "also-approved" },
+    ],
+    fixtures: coupon.fixtures.map((fixture) => ({
+      ...fixture,
+      outcomes: {
+        original: fixture.outcomes.original,
+        lower: "pass" as const,
+        strict: fixture.outcomes.lower,
+        "also-approved": "pass" as const,
+      },
+    })),
+  };
+  const { status, output } = await report(lab.id, [lab]);
+  expect(status).toBe(0);
+  expect(output).toContain(`Lab: swapped-verdicts
+
+Expected verdicts:
+- lower: Approve
+- strict: Request changes
+- also-approved: Approve
+
+Fixture  | original | reference | lower | strict  | also-approved
+---------|----------|-----------|-------|---------|--------------
+boundary | fail: 3  | pass      | pass  | pass    | pass
+below    | pass     | pass      | pass  | fail: 2 | pass`);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
@@ -99,6 +139,27 @@ test("the command audits declared failures before printing any rows", async () =
   );
   expect(output).not.toContain("Fixture ");
 });
+
+test.each([
+  ["vanishing-cart", "twice", 3, "cart.missing", 0],
+  ["vanishing-cart", "twice", 3, "cart.notebook.count", 0],
+  ["vanishing-cart", "twice", 3, "__proto__", 0],
+  // Exists only in the actual row: the expected results are still empty.
+  ["stale-search", "waiting", 3, "results.0", "ca #1"],
+])(
+  "an invalid failure path is located in %s/%s at step %i: %s",
+  async (id, fixture, step, path, value) => {
+    const lab = structuredClone(catalog.find((entry) => entry.id === id)!);
+    lab.fixtures.find((entry) => entry.id === fixture)!.outcomes.original = {
+      step,
+      path,
+      value,
+    };
+    const message = `${id}/${fixture}/original has an invalid failure path "${path}"; it must exist in both the actual and expected state`;
+    await expect(audit(lab)).rejects.toThrow(message);
+    expect(await report(id, [lab])).toEqual({ status: 1, output: message });
+  },
+);
 
 test("an invalid reference state points to the event and schema field", async () => {
   const lab = { ...coupon, reference: "function step() { return {} }" };
