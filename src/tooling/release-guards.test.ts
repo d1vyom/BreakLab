@@ -41,9 +41,14 @@ type MockState = {
   deploymentId?: string;
 };
 
-type CommandResult = { status: number | null; output: string };
+type CommandResult = {
+  status: number | null;
+  output: string;
+  githubOutput: string;
+};
 
 let mockRoot: string;
+let outputSequence = 0;
 
 function stepScript(name: string): string {
   const lines = workflow.split(/\r?\n/);
@@ -74,6 +79,35 @@ function deployGuard(): string {
     .replace(/\s+/g, " ");
 }
 
+function jobSection(name: string): string {
+  const start = workflow.indexOf(`\n  ${name}:`);
+  if (start < 0) throw new Error(`Job not found: ${name}`);
+  const lines = workflow.slice(start + 1).split(/\r?\n/);
+  const section = [lines[0]];
+  for (const line of lines.slice(1)) {
+    if (/^\x20{2}\S[^:]*:/.test(line)) break;
+    section.push(line);
+  }
+  return section.join("\n");
+}
+
+function permissions(scope: string, indent: number): Record<string, string> {
+  const prefix = " ".repeat(indent);
+  const childPrefix = " ".repeat(indent + 2);
+  const lines = scope.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `${prefix}permissions:`);
+  if (start < 0) return {};
+
+  const result: Record<string, string> = {};
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith(childPrefix)) break;
+    const match = line.match(/^\s{2,}([a-z-]+):\s*([^\s#]+)/);
+    if (!match) break;
+    result[match[1]] = match[2];
+  }
+  return result;
+}
+
 // This interprets the equality terms read from the workflow; it does not copy
 // the repository, event, or ref values into a second guard implementation.
 function workflowAllows(context: Context): boolean {
@@ -91,8 +125,31 @@ set -euo pipefail
 printf 'gh' >> "$MOCK_GH_LOG"
 printf ' %q' "$@" >> "$MOCK_GH_LOG"
 printf '\\n' >> "$MOCK_GH_LOG"
-args="$*"
-if [[ "$args" == *"--method PATCH"* ]]; then
+api_root="repos/$GITHUB_REPOSITORY/git"
+repo_root="repos/$GITHUB_REPOSITORY"
+fail() {
+  echo "mock gh: $*" >&2
+  exit 2
+}
+[[ "$#" -ge 2 && "$1" == "api" ]] || fail "unexpected command"
+
+if [[ "$2" == "$api_root/ref/heads/main" ]]; then
+  [[ "$#" -eq 4 && "$3" == "--jq" && "$4" == ".object.sha" ]] || \
+    fail "main ref lookup must request .object.sha"
+  printf '%s\\n' "$MOCK_MAIN_SHA"
+  exit 0
+fi
+if [[ "$2" == "$api_root/ref/heads/production" ]]; then
+  [[ "$#" -eq 4 && "$3" == "--jq" && "$4" == ".object.sha" ]] || \
+    fail "production ref lookup must request .object.sha"
+  if [[ -f "$MOCK_LIVE_FILE" ]]; then cat "$MOCK_LIVE_FILE"; else printf '%s\\n' "$MOCK_LIVE_SHA"; fi
+  exit 0
+fi
+if [[ "$2" == "--method" && "$3" == "PATCH" ]]; then
+  [[ "$#" -eq 9 && "$4" == "$api_root/refs/heads/production" && \
+    "$5" == "-f" && "$6" == "sha=$GITHUB_SHA" && \
+    "$7" == "-F" && "$8" == "force=false" && "$9" == "--silent" ]] || \
+    fail "PATCH must target production with sha and force=false"
   if [[ "$MOCK_PATCH_EXIT_CODE" != "0" ]]; then
     echo "mock PATCH rejected" >&2
     exit "$MOCK_PATCH_EXIT_CODE"
@@ -100,12 +157,25 @@ if [[ "$args" == *"--method PATCH"* ]]; then
   printf '%s\\n' "$GITHUB_SHA" > "$MOCK_LIVE_FILE"
   exit 0
 fi
-if [[ "$args" == *"deployments/"*"/statuses"* ]]; then exit 0; fi
-if [[ "$args" == *"/deployments"* && "$args" == *"--method GET"* ]]; then
+if [[ "$2" == "--method" && "$3" == "GET" && "$4" == "$repo_root/deployments" ]]; then
+  [[ "$#" -eq 12 && "$5" == "-f" && "$6" == "sha=$GITHUB_SHA" && \
+    "$7" == "-f" && "$8" == "environment=production" && \
+    "$9" == "-f" && "\${10}" == "task=deploy:vercel" && \
+    "\${11}" == "--jq" && "\${12}" == ".[0].id // empty" ]] || \
+    fail "deployment lookup must filter sha, environment and task"
   if [[ -n "$MOCK_DEPLOYMENT_ID" ]]; then printf '%s\\n' "$MOCK_DEPLOYMENT_ID"; fi
   exit 0
 fi
-if [[ "$args" == *"/deployments"* && "$args" == *"--method POST"* ]]; then
+if [[ "$2" == "--method" && "$3" == "POST" && "$4" == "$repo_root/deployments" ]]; then
+  [[ "$#" -eq 20 && "$5" == "-f" && "$6" == "ref=$GITHUB_SHA" && \
+    "$7" == "-f" && "$8" == "task=deploy:vercel" && \
+    "$9" == "-f" && "\${10}" == "environment=production" && \
+    "\${11}" == "-f" && "\${12}" == "description=Verified Vercel production deployment" && \
+    "\${13}" == "-F" && "\${14}" == "auto_merge=false" && \
+    "\${15}" == "-F" && "\${16}" == "required_contexts[]" && \
+    "\${17}" == "-F" && "\${18}" == "production_environment=true" && \
+    "\${19}" == "--jq" && "\${20}" == ".id" ]] || \
+    fail "deployment creation has unexpected arguments"
   if [[ -n "$MOCK_DEPLOYMENT_ID" ]]; then
     printf '%s\\n' "$MOCK_DEPLOYMENT_ID"
   else
@@ -113,16 +183,16 @@ if [[ "$args" == *"/deployments"* && "$args" == *"--method POST"* ]]; then
   fi
   exit 0
 fi
-if [[ "$args" == *"/ref/heads/main"* ]]; then
-  printf '%s\\n' "$MOCK_MAIN_SHA"
+if [[ "$2" == "--method" && "$3" == "POST" && \
+      "$4" == "$repo_root/deployments/"*"/statuses" ]]; then
+  [[ "$#" -eq 13 && "$5" == "-f" && "$6" == "state=success" && \
+    "$7" == "-f" && "$8" == "environment_url=https://breaklab-three.vercel.app/" && \
+    "$9" == "-f" && "\${10}" == "log_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" && \
+    "\${11}" == "-f" && "\${12}" == "description=Vercel is serving the verified commit" && \
+    "\${13}" == "--silent" ]] || fail "deployment status has unexpected arguments"
   exit 0
 fi
-if [[ "$args" == *"/ref/heads/production"* ]]; then
-  if [[ -f "$MOCK_LIVE_FILE" ]]; then cat "$MOCK_LIVE_FILE"; else printf '%s\\n' "$MOCK_LIVE_SHA"; fi
-  exit 0
-fi
-echo "mock gh: unrecognised request: $args" >&2
-exit 2
+fail "unrecognised request"
 `;
   const curl = `#!/usr/bin/env bash
 set -euo pipefail
@@ -154,11 +224,13 @@ function clearMockLogs(): void {
   for (const name of ["gh.log", "curl.log", "sleep.log", "github-output"]) {
     writeFileSync(join(mockRoot, name), "");
   }
+  outputSequence = 0;
   rmSync(join(mockRoot, "live-sha"), { force: true });
 }
 
 function runShell(script: string, state: MockState): CommandResult {
-  const outputPath = join(mockRoot, "github-output");
+  const outputPath = join(mockRoot, `github-output-${outputSequence++}`);
+  writeFileSync(outputPath, "");
   const delimiter = process.platform === "win32" ? ";" : ":";
   const env = {
     ...process.env,
@@ -187,6 +259,7 @@ function runShell(script: string, state: MockState): CommandResult {
   return {
     status: result.status,
     output: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ?? ""}`,
+    githubOutput: readFileSync(outputPath, "utf8"),
   };
 }
 
@@ -220,16 +293,23 @@ afterAll(() => {
 });
 
 describe("production promotion workflow guards", () => {
-  it("keeps deploy checkout-free and limits write permissions to that job", () => {
+  it("keeps deploy checkout-free and scopes permissions to the deploy job", () => {
     const deploy = workflow.slice(workflow.indexOf("\n  deploy:"));
     expect(deploy).not.toMatch(/actions\/checkout|setup-node|npm (ci|install)/);
-    expect(deploy).toContain("contents: write");
-    expect(deploy).toContain("deployments: write");
+    expect(permissions(workflow, 0)).toEqual({ contents: "read" });
+    expect(permissions(jobSection("deploy"), 4)).toEqual({
+      contents: "write",
+      deployments: "write",
+    });
+    for (const name of ["validate", "browser"]) {
+      const effective = {
+        ...permissions(workflow, 0),
+        ...permissions(jobSection(name), 4),
+      };
+      expect(Object.values(effective).filter((value) => value === "write")).toEqual([]);
+    }
     expect(deploy).toContain("- name: Record verified deployment on GitHub");
     expect(deploy).toContain("if: steps.verify.outcome == 'success'");
-    expect(workflow.slice(0, workflow.indexOf("\n  deploy:"))).toMatch(
-      /permissions:\r?\n {2}contents: read/,
-    );
   });
 
   it.each([
@@ -256,9 +336,7 @@ describe("production promotion workflow guards", () => {
     );
 
     expect(result?.status).toBe(0);
-    expect(readFileSync(join(mockRoot, "github-output"), "utf8")).toBe(
-      "verify=true\n",
-    );
+    expect(result?.githubOutput).toBe("verify=true\n");
     const log = mockLog("gh.log");
     expect(log.match(/--method PATCH/g)).toHaveLength(1);
     expect(log).toContain("-f sha=target-sha");
@@ -277,6 +355,7 @@ describe("production promotion workflow guards", () => {
 
     expect(result?.status).toBe(0);
     expect(result?.output).toContain("Skipping superseded commit target-sha");
+    expect(result?.githubOutput).toBe("");
     expect(mockLog("gh.log")).toContain("ref/heads/main");
     expect(mockLog("gh.log")).not.toContain("ref/heads/production");
     expect(mockLog("gh.log")).not.toContain("--method PATCH");
@@ -306,6 +385,8 @@ describe("production promotion workflow guards", () => {
 
     expect(firstRun?.status).toBe(0);
     expect(rerun?.status).toBe(0);
+    expect(firstRun?.githubOutput).toBe("verify=true\n");
+    expect(rerun?.githubOutput).toBe("verify=true\n");
     expect(verification.status).toBe(0);
     expect(mockLog("gh.log").match(/--method PATCH/g)).toHaveLength(1);
     expect(mockLog("curl.log")).toContain("version.txt");
@@ -324,6 +405,7 @@ describe("production promotion workflow guards", () => {
     );
 
     expect(result?.status).not.toBe(0);
+    expect(result?.githubOutput).toBe("");
     expect(result?.output).toContain("mock PATCH rejected");
   });
 
