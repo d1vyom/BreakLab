@@ -39,8 +39,9 @@ test("other routes keep their heading titles", async ({ page }) => {
 });
 
 for (const [route, heading, title, activeNav] of [
-  ["/#/", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
-  ["/#//", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
+  ["/#/", "Learn to debug by fixing broken apps.", "Debugging labs · BreakLab", "Home"],
+  ["/#//", "Learn to debug by fixing broken apps.", "Debugging labs · BreakLab", "Home"],
+  ["/#/labs", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
   ["/#/contribute", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
   ["/#/contribute/", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
   [

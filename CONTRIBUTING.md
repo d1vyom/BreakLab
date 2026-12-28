@@ -197,6 +197,8 @@ An unknown ID, invalid lesson, reference mismatch or execution error stops the r
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
+The production promotion guard tests read and execute the shell steps from `.github/workflows/checks.yml` with mocked `gh`, `curl` and `sleep` commands. They are offline and fast, but require Bash on `PATH` (`Git Bash` supplies it on Windows). They do not use credentials, real branches, or network requests.
+
 Fork the repository, branch from current `main` and submit one focused PR to `d1vyom/BreakLab:main`. Link the issue, include test results and disclose checks you skipped. Keep dependency and workflow changes separate. Never include tokens or private data.
 
 Review covers reproducibility, teaching value, accessible interactions, safety and automated checks. Address comments in the same PR. After merge, try another role or help reproduce someone else's report.
