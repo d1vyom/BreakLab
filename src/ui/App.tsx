@@ -227,6 +227,9 @@ function Debrief({ lab }: { lab: Lab }) {
     <article className={s.paper}>
       <Count p={p} />
       <h1 tabIndex={-1}>{lab.title} · Debrief</h1>
+      <div>
+        <small>Revision {lab.revision}</small>
+      </div>
       {remaining ? (
         <>
           <a className={s.primary} href={link(lab, remaining)}>

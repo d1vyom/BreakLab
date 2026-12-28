@@ -285,6 +285,9 @@ export function Workbench({
         </h1>
         <Count p={p} />
       </div>
+      <div>
+        <small>Revision {lab.revision}</small>
+      </div>
       <p className={s.report}>{lab.report}</p>
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
