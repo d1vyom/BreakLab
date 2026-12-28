@@ -195,8 +195,8 @@ test("completion is announced once, not on rechecks or revisits", async ({
   await diagnoseCart(page);
   await expect(status).toHaveText(announced);
   await expect(status).toHaveCount(1);
-  await button(page, "Hint 1 of 3").click();
-  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await button(page, "Reveal hint 1 of 3").click();
+  await expect(button(page, "Reveal hint 2 of 3")).toBeVisible();
   await expect(status).toHaveText(announced);
   await button(page, "Check diagnosis").click();
   await expect(status).toHaveText(verdict);
