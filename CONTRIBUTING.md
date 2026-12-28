@@ -116,6 +116,21 @@ State fields for a receipt lab:
 
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
 
+#### Translating fixture discounts into Tester assertions
+
+Receipt fixture discounts are stored as integer paise, while the Tester's **Discount** field accepts values in rupees.
+
+To convert a fixture discount into the Tester input, divide the paise value by 100.
+
+For example:
+- `5010` paise = ₹50.10, so enter `50.10` in the Tester.
+- `5000` paise = ₹50.00, so enter `50.00` in the Tester.
+- `0` paise = ₹0.00, so enter `0`.
+
+The Tester accepts decimal numeric input without the ₹ symbol. Do not enter the paise value directly.
+
+For the coupon boundary test, use the ₹500 case (`50000` paise subtotal) to verify the inclusive threshold and expected ₹50 discount. The ₹501 case (`50100` paise subtotal) is a passing control: it should produce a ₹50.10 discount, but does not distinguish an inclusive comparison from a strict comparison.
+
 #### Search shape (`kind: "search"`)
 
 A search lab shows search buttons, a clear button, and the first result. There is no typed query input. This is the shipped [stale-search](labs/stale-search/view.json) view, with each control on one line:
