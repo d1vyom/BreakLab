@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml"><img alt="GitHub Actions checks on main" src="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/d1vyom/BreakLab/tree/v1.0.0"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-00695c"></a>
+  <a href="https://github.com/d1vyom/BreakLab/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/d1vyom/BreakLab?color=00695c"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-00695c"></a>
 </p>
 
@@ -14,6 +14,8 @@
   · <a href="#contribute">Contribute</a>
   · <a href="https://github.com/d1vyom/BreakLab/issues">Browse issues</a>
 </p>
+
+[![BreakLab role explorer with Detective selected](docs/assets/role-explorer.png)](https://breaklab-three.vercel.app/)
 
 ## One bug, four roles
 
@@ -32,11 +34,14 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 ## Try a lab
 
+[Search the directory](https://breaklab-three.vercel.app/#/labs) by title, topic or author, or filter by difficulty. On the homepage, use the role buttons, arrow keys or a horizontal swipe on the artwork to choose your starting point.
+
 | Lab | The report | What you'll practice |
 | --- | --- | --- |
 | [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective) | Items disappear after a simulated reload. | State persistence and reproducible steps |
 | [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
 | [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
+| [The half-restored order](https://breaklab-three.vercel.app/#/lab/mixed-cart/detective) | A mixed cart loses one product after reload. | Testing combinations of products |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 | [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
 

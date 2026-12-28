@@ -19,8 +19,13 @@ function action(page: Page, id: string, target: string) {
 
 async function visit(page: Page, id: string, role: string) {
   await page.goto(`/#/lab/${id}/${role}`);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // A hash transition can still show the previous page's heading.
+  await expect(page.locator('main a[aria-current="page"]')).toHaveAttribute(
+    "href",
+    `#/lab/${id}/${role}`,
+  );
   await page.goto("/#/");
+  await expect(page.getByRole("tablist", { name: "Explore roles" })).toBeVisible();
 }
 
 async function expectUniqueNames(page: Page, names: string[]) {
