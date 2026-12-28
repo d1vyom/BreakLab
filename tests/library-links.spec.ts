@@ -9,6 +9,48 @@ const labs = {
   "vanishing-cart": "Vanishing cart",
 };
 
+for (const width of [1440, 390]) {
+  test(`every lab's role strip fits its card at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    for (const path of ["/#/", "/#/labs"]) {
+      await page.goto(path);
+      const cards = page.getByRole("article");
+      await expect(cards).toHaveCount(Object.keys(labs).length);
+      for (const card of await cards.all()) {
+        const strip = card.getByRole("navigation", { name: / roles$/ });
+        const cardBox = (await card.boundingBox())!;
+        const stripBox = (await strip.boundingBox())!;
+        expect(stripBox.x - cardBox.x).toBeCloseTo(1, 0);
+        expect(
+          cardBox.x + cardBox.width - stripBox.x - stripBox.width,
+        ).toBeCloseTo(1, 0);
+
+        const links = strip.getByRole("link");
+        await expect(links).toHaveCount(4);
+        const first = (await links.first().boundingBox())!;
+        const lowerLeft = width === 390 ? links.nth(2) : links.first();
+        const last = (await links.last().boundingBox())!;
+        expect(last.y > first.y).toBe(width === 390);
+        await expect(lowerLeft).not.toHaveCSS(
+          "border-bottom-left-radius",
+          "0px",
+        );
+        await expect(links.last()).not.toHaveCSS(
+          "border-bottom-right-radius",
+          "0px",
+        );
+        for (const role of await links.all()) {
+          expect((await role.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      }
+    }
+  });
+}
+
 // Each card's main action link, found by its destination.
 function action(page: Page, id: string, target: string) {
   return page
@@ -25,7 +67,9 @@ async function visit(page: Page, id: string, role: string) {
     `#/lab/${id}/${role}`,
   );
   await page.goto("/#/");
-  await expect(page.getByRole("tablist", { name: "Explore roles" })).toBeVisible();
+  await expect(
+    page.getByRole("tablist", { name: "Explore roles" }),
+  ).toBeVisible();
 }
 
 async function expectUniqueNames(page: Page, names: string[]) {

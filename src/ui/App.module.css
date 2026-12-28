@@ -9,12 +9,13 @@
   --ink: #151719;
   color: var(--ink);
   background: #e5efeb;
-  scroll-padding-top: 100px;
+  scroll-padding-top: 80px;
   --line: #d5e1dd;
   --teal: #00695c;
   --muted: #465b55;
   --tint: #e3f4ed;
   --mono: ui-monospace, Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 body {
   margin: 0;
@@ -541,7 +542,7 @@ pre {
 }
 .gallery,
 .directory {
-  padding: 64px max(5%, (100% - 1160px)/2);
+  padding: clamp(36px, 4vw, 54px) max(5%, (100% - 1160px) / 2);
 }
 .gallery {
   background: #151719;
@@ -551,7 +552,7 @@ pre {
   --teal: #abe6c8;
 }
 .directory {
-  padding: 48px 0;
+  padding: 36px 0;
 }
 .catalogHead,
 .filters,
@@ -563,7 +564,7 @@ pre {
   flex-wrap: wrap;
 }
 .catalogHead :is(h1, h2) {
-  font-size: clamp(32px, 4vw, 54px);
+  font-size: clamp(30px, 3.5vw, 46px);
   letter-spacing: -0.055em;
 }
 .catalogHead em {
@@ -588,7 +589,7 @@ pre {
 }
 .filters {
   justify-content: start;
-  margin: 24px 0;
+  margin: 18px 0;
 }
 .filters input {
   margin-left: auto;
@@ -614,23 +615,26 @@ pre {
 .cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
+  gap: 18px;
 }
 .card {
+  --card-padding: clamp(16px, 1.75vw, 24px);
+  --card-corner: 20px;
+  container: lab-card / inline-size;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: var(--card-corner);
   display: flex;
   flex-direction: column;
-  padding: 26px 26px 0;
+  padding: var(--card-padding) var(--card-padding) 0;
   position: relative;
 }
 .gallery .card {
   background: #1f2325;
 }
 .card h2 {
-  margin: 14px 0 6px;
-  font-size: 26px;
+  margin: 10px 0 5px;
+  font-size: clamp(20px, 2vw, 25px);
   max-width: 72%;
 }
 .card h2 a {
@@ -641,20 +645,37 @@ pre {
   text-decoration: underline;
 }
 .card p {
-  margin-top: 18px;
+  margin-top: 14px;
 }
 .cardAction {
   margin-top: auto;
 }
 .card .paths {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
   background: transparent;
-  margin: 10px -20px 0;
+  border-radius: 0 0 calc(var(--card-corner) - 1px)
+    calc(var(--card-corner) - 1px);
+  margin: 8px calc(-1 * var(--card-padding)) 0;
 }
 .card .paths a {
   gap: 4px;
+  min-height: 46px;
+  text-decoration: none;
 }
-.gallery .paths a:hover {
-  color: #141e1b;
+.card .paths a:first-child {
+  border-bottom-left-radius: calc(var(--card-corner) - 1px);
+}
+.card .paths a:last-child {
+  border-bottom-right-radius: calc(var(--card-corner) - 1px);
+}
+.card .paths a:focus-visible {
+  outline-offset: -3px;
+}
+.gallery .paths a:is(:hover, :focus-visible) {
+  background: #31463d;
+  color: #f0faf4;
 }
 .gallery :focus-visible {
   outline-color: #ffc06a;
@@ -666,13 +687,19 @@ pre {
   width: 25%;
   max-width: 116px;
 }
-@media (max-width: 1050px) {
+@container lab-card (max-width: 410px) {
   .card .paths {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .card .paths a:first-child {
+    border-bottom-left-radius: 0;
+  }
+  .card .paths a:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
   .card .paths a:nth-child(3) {
     border-left: none;
+    border-bottom-left-radius: calc(var(--card-corner) - 1px);
   }
 }
 @media (max-width: 760px) {
@@ -690,15 +717,6 @@ pre {
   }
   .filters input {
     width: 100%;
-  }
-  .card {
-    padding: 18px 16px 0;
-  }
-  .card .paths {
-    margin: 8px -12px 0;
-  }
-  .card h2 {
-    font-size: 22px;
   }
   .art {
     top: 55px;
@@ -731,7 +749,7 @@ pre {
 }
 .paper h1,
 .bar h1 {
-  font-size: clamp(30px, 3.3vw, 52px);
+  font-size: clamp(28px, 3vw, 42px);
   letter-spacing: -0.055em;
 }
 .paper,
@@ -755,8 +773,44 @@ pre {
   background: #b3dcff;
 }
 @media (prefers-reduced-motion: no-preference) {
+  main :where(button, .primary, .paths a, .tabs a, .people a) {
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      color 0.16s;
+  }
+  .card {
+    transition:
+      box-shadow 0.22s,
+      border-color 0.22s;
+  }
+  .card:is(:hover, :focus-within) {
+    border-color: #72a48e;
+    box-shadow: 0 8px 24px #10251e30;
+  }
+  .card .art,
+  .cardAction a svg,
+  .catalogHead a svg {
+    transition: transform 0.2s var(--ease-out);
+  }
+  .card:is(:hover, :focus-within) .art {
+    transform: translateY(-3px) rotate(-3deg);
+  }
+  :is(.cardAction, .catalogHead) a:is(:hover, :focus-visible) svg {
+    transform: translateX(3px);
+  }
+  .page > article,
+  [data-entered]:not(:focus-within) {
+    animation: surface-enter 0.32s var(--ease-out);
+  }
   .events li:last-child {
     animation: arrive 0.18s ease-out;
+  }
+}
+@keyframes surface-enter {
+  from {
+    translate: 0 8px;
+    opacity: 0.7;
   }
 }
 @keyframes arrive {
