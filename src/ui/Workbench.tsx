@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Lightbulb,
+  Link,
   RotateCcw,
   Play,
   ListOrdered,
@@ -70,6 +71,7 @@ export function Workbench({
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
+  const [copy, setCopy] = useState<{ ok: boolean; url: string }>();
   const [retry, setRetry] = useState<() => void>();
   const trace = p.traces[role],
     hints = p.hints[role],
@@ -160,6 +162,15 @@ export function Workbench({
     setShow(false);
     setDraft(false);
     clear();
+  }
+  async function copyLink() {
+    const url = location.origin + location.pathname + link(lab, role);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopy({ ok: true, url });
+    } catch {
+      setCopy({ ok: false, url });
+    }
   }
   function openDebriefIfReady() {
     const current = snapshot();
@@ -260,6 +271,14 @@ export function Workbench({
           <ArrowLeft />
           All labs
         </a>
+        <button
+          type="button"
+          onClick={() => void copyLink()}
+          aria-label={"Copy link to " + title(role) + ": " + lab.title}
+        >
+          <Link />
+          Copy link
+        </button>
         <span>
           {status === "saved"
             ? "Saved on this device"
@@ -269,6 +288,16 @@ export function Workbench({
                 ? "Session only · Storage unavailable"
                 : "Another tab changed this lab"}
         </span>
+      </div>
+      <div aria-live="polite">
+        {copy && (
+          <p className={copy.ok ? s.pass : s.tip}>
+            {copy.ok
+              ? "Link copied: "
+              : "Clipboard unavailable. Copy this link: "}
+            <code>{copy.url}</code>
+          </p>
+        )}
       </div>
       {status === "conflict" && (
         <div className={s.actions} role="alert">

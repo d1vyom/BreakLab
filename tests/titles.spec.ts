@@ -96,6 +96,74 @@ for (const [route, heading, title, activeNav] of [
   });
 }
 
+test("copy link shares the current role and opens it in a fresh context", async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          (window as Window & { copiedText?: string }).copiedText = text;
+        },
+      },
+    });
+  });
+  await page.goto("/#/lab/vanishing-cart/developer");
+  await page.getByRole("button", { name: "Plain text", exact: true }).click();
+  const draft = "function step(state, action) { return state; }";
+  await page.getByLabel("JavaScript draft").fill(draft);
+  const copy = page.getByRole("button", { name: /Copy link/ });
+  await copy.focus();
+  await copy.press("Enter");
+  const expected = new URL("/#/lab/vanishing-cart/developer", page.url()).href;
+  const copied = await page.evaluate(
+    () => (window as Window & { copiedText?: string }).copiedText,
+  );
+  expect(copied).toBe(expected);
+  expect(new URL(copied!).search).toBe("");
+  expect(new URL(copied!).hash).toBe("#/lab/vanishing-cart/developer");
+  const status = page.locator('[aria-live="polite"]');
+  await expect(status).toContainText("Link copied");
+  await expect(status).toContainText(expected);
+  await expect(page.getByLabel("JavaScript draft")).toHaveValue(draft);
+
+  const fresh = await browser.newContext();
+  const freshPage = await fresh.newPage();
+  await freshPage.goto(copied!);
+  await expect(freshPage).toHaveTitle("Developer · Vanishing cart · BreakLab");
+  await expect(
+    freshPage.getByRole("link", { name: "Developer", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(freshPage.getByText("0 of 4 roles complete")).toBeVisible();
+  await freshPage
+    .getByRole("button", { name: "Plain text", exact: true })
+    .click();
+  await expect(freshPage.getByLabel("JavaScript draft")).not.toHaveValue(draft);
+  await fresh.close();
+});
+
+test("copy link falls back when clipboard access is rejected", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () => Promise.reject(new Error("Clipboard denied")),
+      },
+    });
+  });
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await page.getByRole("button", { name: /Copy link/ }).click();
+  const expected = new URL("/#/lab/vanishing-cart/detective", page.url()).href;
+  const status = page.locator('[aria-live="polite"]');
+  await expect(status).toContainText("Clipboard unavailable");
+  await expect(status).toContainText(expected);
+});
+
 test("invalid routes and extra segments remain unavailable", async ({ page }) => {
   for (const route of [
     "/#///",
