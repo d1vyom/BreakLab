@@ -72,6 +72,24 @@ For example, adding two notebooks then reloading should leave two in both the vi
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
 
+### Fixture event numbers and failure paths
+
+In [stale-search/fixtures.json](labs/stale-search/fixtures.json), the `reverse` case searches for `ca` and `cat`, delivers request 2, then delivers request 1. Its first three snapshots match the reference. At event 4 (the fourth action), the original incorrectly overwrites the newer result with the older one. The expected snapshot at `expected[3]` is:
+
+```json
+{ "query": "cat", "latest": 2, "pending": [], "results": ["cat #2"] }
+```
+
+The shipped `outcomes.original` is:
+
+```json
+{ "step": 4, "path": "results", "value": ["ca #1"] }
+```
+
+Keep a full expected state after **every** action, not just the changed field. The audit finds the first snapshot that differs from the expected state; `step` is its one-based event number (`expected[step - 1]`). The declaration's `value` is the actual incorrect value at that path, not the expected value. Dot-separated paths can address nested properties and zero-based array indices. For example, `results.0` would identify the same mismatch with the scalar value `"ca #1"` instead of the entire array. Choose a path present in both snapshots; if an element exists only on one side, use the containing array instead.
+
+A passing control such as the shipped `normal` case delivers each request before starting the next search. Its original outcome is `"pass"`, which means every snapshot matches, not just the final one.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
@@ -115,6 +133,21 @@ State fields for a receipt lab:
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
 
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+
+#### Translating fixture discounts into Tester assertions
+
+Receipt fixture discounts are stored as integer paise, while the Tester's **Discount** field accepts values in rupees.
+
+To convert a fixture discount into the Tester input, divide the paise value by 100.
+
+For example:
+- `5010` paise = ₹50.10, so enter `50.10` in the Tester.
+- `5000` paise = ₹50.00, so enter `50.00` in the Tester.
+- `0` paise = ₹0.00, so enter `0`.
+
+The Tester accepts decimal numeric input without the ₹ symbol. Do not enter the paise value directly.
+
+For the coupon boundary test, use the ₹500 case (`50000` paise subtotal) to verify the inclusive threshold and expected ₹50 discount. The ₹501 case (`50100` paise subtotal) is a passing control: it should produce a ₹50.10 discount, but does not distinguish an inclusive comparison from a strict comparison.
 
 #### Search shape (`kind: "search"`)
 
@@ -191,11 +224,13 @@ To see which fixtures distinguish each patch from the reference, run the local r
 npm run report -- coupon-boundary
 ```
 
-The command runs the same bounded QuickJS audit before printing the table. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
+The command runs the same bounded QuickJS audit before printing the table. The list above the table shows the expected Reviewer verdict for each patch, taken from `approve` in `candidates.json`. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
 
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
+
+The production promotion guard tests read and execute the shell steps from `.github/workflows/checks.yml` with mocked `gh`, `curl` and `sleep` commands. They are offline and fast, but require Bash on `PATH` (`Git Bash` supplies it on Windows). They do not use credentials, real branches, or network requests.
 
 Fork the repository, branch from current `main` and submit one focused PR to `d1vyom/BreakLab:main`. Link the issue, include test results and disclose checks you skipped. Keep dependency and workflow changes separate. Never include tokens or private data.
 

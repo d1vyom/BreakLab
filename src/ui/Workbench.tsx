@@ -8,7 +8,13 @@ import {
   ListOrdered,
 } from "lucide-react";
 import type { Lab } from "../content";
-import { useSession, fitsSource, type Role, type Progress } from "../session";
+import {
+  useSession,
+  fitsSource,
+  roles,
+  type Role,
+  type Progress,
+} from "../session";
 import {
   diagnose,
   replay,
@@ -167,8 +173,18 @@ export function Workbench({
       location.hash = link(lab, "debrief");
   }
   function finish(v: Verdict, completed = v.passed) {
-    setOutcome(v);
-    if (completed && !p.earned[role]) openDebriefIfReady();
+    if (!completed || p.earned[role]) return setOutcome(v);
+    // This check changed progress, so p is already out of date here.
+    const { progress, status } = snapshot(),
+      upcoming = next(progress);
+    let { message } = v;
+    if (upcoming || status === "conflict")
+      message += ` Roles complete: ${roles.filter((r) => progress.earned[r]).length} of 4.`;
+    // A conflict hides the Continue link until the learner resolves it.
+    if (upcoming && status !== "conflict")
+      message += ` Continue to ${title(upcoming)}.`;
+    setOutcome({ ...v, message });
+    openDebriefIfReady();
   }
   function resolveConflict(choice: "reload" | "keep") {
     if (choice === "reload") resetView();

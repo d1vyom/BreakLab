@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const labs = {
+  "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
   "mixed-cart": "The half-restored order",
   "remove-cart": "The returning notebook",
@@ -18,8 +19,13 @@ function action(page: Page, id: string, target: string) {
 
 async function visit(page: Page, id: string, role: string) {
   await page.goto(`/#/lab/${id}/${role}`);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // A hash transition can still show the previous page's heading.
+  await expect(page.locator('main a[aria-current="page"]')).toHaveAttribute(
+    "href",
+    `#/lab/${id}/${role}`,
+  );
   await page.goto("/#/");
+  await expect(page.getByRole("tablist", { name: "Explore roles" })).toBeVisible();
 }
 
 async function expectUniqueNames(page: Page, names: string[]) {
@@ -31,6 +37,10 @@ async function expectUniqueNames(page: Page, names: string[]) {
 // Marks every visited lab complete in saved progress.
 async function completeVisited(page: Page) {
   const saved = {
+    "cart-capacity": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
     "coupon-boundary": {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
@@ -69,7 +79,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(5);
+  await expect(page.locator("article")).toHaveCount(6);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {

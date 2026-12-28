@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
 import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
@@ -21,6 +21,8 @@ export function Steps({
 }) {
   const [selection, setSelection] = useState(0),
     [warning, setWarning] = useState("");
+  const hintId = useId();
+  const isSearch = lab.view.kind === "search";
   const items = controls(lab, test.actions);
   const index = items[selection] ? selection : 0;
   function replace(actions: Action[]) {
@@ -141,12 +143,13 @@ export function Steps({
         Expected value
         <input
           maxLength={120}
-          required={lab.view.kind !== "search"}
+          required={!isSearch}
+          aria-describedby={isSearch ? hintId : undefined}
           value={test.value}
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {lab.view.kind === "search" && <small>Leave blank for no result.</small>}
+      {isSearch && <small id={hintId}>Leave blank for no result.</small>}
     </>
   );
 }
