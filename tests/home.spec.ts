@@ -51,6 +51,10 @@ test("Tab enters the open mobile menu from its toggle", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Home", exact: true }),
   ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Labs", exact: true }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await expect(menu).toHaveAttribute("aria-expanded", "false");

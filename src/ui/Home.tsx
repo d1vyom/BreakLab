@@ -126,7 +126,7 @@ export function Header({
           }
         }}
       >
-        <a className={h.brand} href="#/">
+        <a className={h.brand} href="#/" tabIndex={0}>
           <FlaskConical />
           BreakLab
         </a>
@@ -148,18 +148,20 @@ export function Header({
             <a
               key={url}
               href={url}
+              tabIndex={0}
               aria-current={url === hash ? "page" : undefined}
             >
               {name}
             </a>
           ))}
-          <a href="https://github.com/d1vyom/BreakLab">
+          <a href="https://github.com/d1vyom/BreakLab" tabIndex={0}>
             GitHub <ArrowUpRight />
           </a>
         </div>
         <a
           className={h.start}
           href={resume ?? "#/lab/vanishing-cart/detective"}
+          tabIndex={0}
         >
           {resume ? "Resume" : "Start a lab"}
         </a>

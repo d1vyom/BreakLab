@@ -9,6 +9,7 @@
   pointer-events: none;
 }
 .header nav {
+  flex-wrap: wrap;
   justify-content: space-between;
   pointer-events: auto;
   position: relative;
@@ -56,6 +57,7 @@
 .links {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   justify-content: center;
   gap: clamp(3px, 0.55cqw, 9px);
 }
