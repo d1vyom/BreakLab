@@ -1,0 +1,9 @@
+# BreakLab layout and motion
+
+The landing page should show the heading, role choices, illustration and selected role's call to action together on common laptop and phone viewports. Use BreakLab's existing illustrations, typography and colors in a more compact layout. At smaller heights or larger text sizes, the content can grow and scroll.
+
+Use the scroll-responsive navigation, layered entrances and responsive hover feedback observed on Windmill as references. Style the existing header and role explorer with CSS transitions and short animations. Keep the site's own navigation, lessons and artwork. Use a small scroll listener for the header and intersection observation for one-time section entrances. Keep reduced-motion navigation and controls fully usable with immediate state changes.
+
+The lab card's role links form a continuous strip that ends at the card border. The strip wraps into two rows when the card is too narrow for four labels. Hover and keyboard focus stay inside its rounded corners and use a readable palette on both dark and light cards. Preserve each role link, the completed-role labels and the existing Resume behavior for visited labs.
+
+Verify the first view on a laptop and a phone, the role strip on every card in both library views, menu keyboard behavior, in-page history, reduced motion and the existing learning flows. Run the repository checks before publishing and use the PR checks to gate the squash merge.

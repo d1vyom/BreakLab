@@ -1,5 +1,73 @@
 import { expect, test } from "@playwright/test";
 
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+]) {
+  test(`the full role explorer fits on first load at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+
+    for (const element of [
+      page.getByRole("heading", { level: 1 }),
+      page.getByRole("tablist", { name: "Explore roles" }),
+      page.getByRole("img", { name: /Illustration/ }),
+      page.getByRole("link", { name: "Start investigating" }),
+    ]) {
+      await expect(element).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+}
+
+test("navigation contracts on scroll and stays within reach", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const original = (await nav.boundingBox())!;
+  await page.evaluate(() => window.scrollTo(0, 450));
+  await expect
+    .poll(async () => (await nav.boundingBox())!.width)
+    .toBeLessThan(original.width - 24);
+  await expect(nav).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect
+    .poll(async () => Math.round((await nav.boundingBox())!.width))
+    .toBe(Math.round(original.width));
+});
+
+test("Tab enters the open mobile menu from its toggle", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Menu" });
+  await menu.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("selecting Home again returns keyboard focus and scroll to the hero", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#/");
+  await page.evaluate(() => window.scrollTo(0, 600));
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Home", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test("a horizontal swipe changes roles while vertical scrolling preserves selection", async ({
   page,
 }) => {

@@ -59,10 +59,25 @@ const links = [
   ["FAQ", "#/faq"],
 ];
 
-export function Header({ hash, resume }: { hash: string; resume?: string }) {
+export function Header({
+  hash,
+  resume,
+  onCurrentLink,
+}: {
+  hash: string;
+  resume?: string;
+  onCurrentLink: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const syncScroll = () => setScrolled(window.scrollY > 32);
+    syncScroll();
+    window.addEventListener("scroll", syncScroll, { passive: true });
+    return () => window.removeEventListener("scroll", syncScroll);
+  }, []);
   useEffect(() => {
     if (!open) return;
     function dismissOutside(event: Event) {
@@ -83,6 +98,7 @@ export function Header({ hash, resume }: { hash: string; resume?: string }) {
     <header
       ref={header}
       className={h.header}
+      data-scrolled={scrolled}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           setOpen(false);
@@ -93,18 +109,26 @@ export function Header({ hash, resume }: { hash: string; resume?: string }) {
       <nav
         aria-label="Main"
         onClick={(e) => {
-          if ((e.target as Element).closest("a")) setOpen(false);
+          const link = (e.target as Element).closest("a");
+          if (
+            !link ||
+            e.button !== 0 ||
+            e.metaKey ||
+            e.ctrlKey ||
+            e.shiftKey ||
+            e.altKey
+          )
+            return;
+          setOpen(false);
+          if (link.getAttribute("href") === hash) {
+            e.preventDefault();
+            onCurrentLink();
+          }
         }}
       >
         <a className={h.brand} href="#/">
           <FlaskConical />
           BreakLab
-        </a>
-        <a
-          className={h.start}
-          href={resume ?? "#/lab/vanishing-cart/detective"}
-        >
-          {resume ? "Resume" : "Start a lab"}
         </a>
         <button
           ref={menu}
@@ -112,9 +136,9 @@ export function Header({ hash, resume }: { hash: string; resume?: string }) {
           aria-label="Menu"
           aria-expanded={open}
           aria-controls="site-links"
-          onClick={() => {
-            menu.current?.focus();
-            setOpen(!open);
+          onClick={(event) => {
+            event.currentTarget.focus();
+            setOpen((isOpen) => !isOpen);
           }}
         >
           {open ? <X /> : <Menu />}
@@ -133,6 +157,12 @@ export function Header({ hash, resume }: { hash: string; resume?: string }) {
             GitHub <ArrowUpRight />
           </a>
         </div>
+        <a
+          className={h.start}
+          href={resume ?? "#/lab/vanishing-cart/detective"}
+        >
+          {resume ? "Resume" : "Start a lab"}
+        </a>
       </nav>
     </header>
   );
@@ -142,10 +172,10 @@ export function Guide() {
   return (
     <>
       <section className={h.guide} aria-labelledby="how">
-        <h2 id="how" tabIndex={-1}>
+        <h2 id="how" tabIndex={-1} data-reveal>
           How it <em>works.</em>
         </h2>
-        <div className={h.journey}>
+        <div className={h.journey} data-reveal>
           <svg
             aria-hidden="true"
             viewBox="0 0 1000 120"
@@ -177,7 +207,7 @@ export function Guide() {
           })}
         </div>
       </section>
-      <section className={h.community}>
+      <section className={h.community} data-reveal>
         <div>
           <h2>
             Bring a bug to <em>BreakLab.</em>
@@ -196,17 +226,17 @@ export function Guide() {
         />
       </section>
       <section className={h.questions} aria-labelledby="faq">
-        <h2 id="faq" tabIndex={-1}>
+        <h2 id="faq" tabIndex={-1} data-reveal>
           Frequently <em>asked.</em>
         </h2>
-        <details>
+        <details data-reveal>
           <summary>Do I need to know JavaScript?</summary>
           <p>
             Start with Detective to reproduce a bug, or build a test from a list
             of actions in Tester. Only Developer asks you to write JavaScript.
           </p>
         </details>
-        <details>
+        <details data-reveal>
           <summary>Where is my progress saved?</summary>
           <p>
             Your drafts and progress live in your current browser profile on
@@ -214,14 +244,14 @@ export function Guide() {
             the tab.
           </p>
         </details>
-        <details>
+        <details data-reveal>
           <summary>How do I unlock the debrief?</summary>
           <p>
             Complete all four roles in any order. If you change your code or
             accept a new test, run Developer checks again.
           </p>
         </details>
-        <details>
+        <details data-reveal>
           <summary>Can I create my own lab?</summary>
           <p>
             Yes. Start with an example of a failure and a nearby case that
