@@ -397,3 +397,76 @@ test("a hint does not cancel a running check and works when idle", async ({
   await expect(button(page, "Hint 2 of 3")).toBeVisible();
   await expect(status).toContainText("Some checks failed.");
 });
+
+test("abandoned reveal dialog leaves the answer hidden and hiding preserves evidence", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(cart + "detective");
+  const events = page.locator("ol li");
+  await button(page, "Add notebook").press("Enter");
+  await expect(events).toHaveCount(1);
+  await button(page, "Reload shop").press("Enter");
+  await expect(events).toHaveCount(2);
+  const traceBefore = await events.allTextContents();
+
+  const reveal = button(page, "Reveal solution");
+  const hide = button(page, "Hide solution");
+  const removed = page.getByText("Removed", { exact: true });
+  const credit = page.getByText(/0 of 4 roles/);
+
+  let dismissedMessage = "";
+  page.once("dialog", async (dialog) => {
+    dismissedMessage = dialog.message();
+    await dialog.dismiss();
+  });
+  await reveal.focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => dismissedMessage)
+    .toBe("Reveal the solution? This will not award credit.");
+  await expect(reveal).toBeVisible();
+  await expect(hide).toHaveCount(0);
+  await expect(removed).toHaveCount(0);
+  await expect(events).toHaveText(traceBefore);
+  await expect(credit).toBeVisible();
+
+  const freshContext = await browser.newContext();
+  try {
+    const fresh = await freshContext.newPage();
+    await fresh.goto(cart + "detective");
+    const freshEvents = fresh.locator("ol li");
+    await button(fresh, "Add notebook").press("Enter");
+    await expect(freshEvents).toHaveCount(1);
+    await button(fresh, "Reload shop").press("Enter");
+    await expect(freshEvents).toHaveCount(2);
+    const freshTrace = await freshEvents.allTextContents();
+
+    let acceptedMessage = "";
+    fresh.once("dialog", async (dialog) => {
+      acceptedMessage = dialog.message();
+      await dialog.accept();
+    });
+    const freshReveal = button(fresh, "Reveal solution");
+    const freshHide = button(fresh, "Hide solution");
+    await freshReveal.focus();
+    await fresh.keyboard.press("Enter");
+    await expect
+      .poll(() => acceptedMessage)
+      .toBe("Reveal the solution? This will not award credit.");
+    await expect(freshHide).toBeVisible();
+    await expect(
+      fresh.getByText("Removed", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(fresh.getByText(/0 of 4 roles/)).toBeVisible();
+
+    await freshHide.focus();
+    await fresh.keyboard.press("Enter");
+    await expect(freshReveal).toBeVisible();
+    await expect(fresh.getByText("Removed", { exact: true })).toHaveCount(0);
+    await expect(freshEvents).toHaveText(freshTrace);
+    await expect(fresh.getByText(/0 of 4 roles/)).toBeVisible();
+  } finally {
+    await freshContext.close();
+  }
+});
