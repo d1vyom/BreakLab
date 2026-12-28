@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main" });
@@ -123,3 +124,36 @@ test("invalid routes and extra segments remain unavailable", async ({ page }) =>
     await expect(mainNav(page).locator('[aria-current="page"]'), route).toHaveCount(0);
   }
 });
+
+for (const id of ["vanishing-cart", "stale-search"]) {
+  test(`shows the manifest revision on direct links for ${id}`, async ({
+    page,
+  }) => {
+    const { revision } = JSON.parse(
+      readFileSync(`labs/${id}/manifest.json`, "utf8"),
+    );
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const role of [
+      "detective",
+      "tester",
+      "developer",
+      "reviewer",
+      "debrief",
+    ]) {
+      await page.goto("about:blank");
+      await page.goto(`/#/lab/${id}/${role}`);
+      const label = page.getByText(`Revision ${revision}`, { exact: true });
+      await expect(label).toBeVisible();
+      expect(
+        await label.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return (
+            rect.left >= 0 &&
+            rect.right <= window.innerWidth &&
+            el.scrollWidth <= el.clientWidth
+          );
+        }),
+      ).toBe(true);
+    }
+  });
+}
