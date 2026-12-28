@@ -24,6 +24,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByText(/Compare adjacent/)).toBeVisible();
   await page.getByLabel("First unexpected event").selectOption("3");
   await button(page, "Check diagnosis").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "You found the first divergence and its cause. Roles complete: 1 of 4. Continue to Tester.",
+  );
   await page.getByRole("link", { name: /Continue to Tester/ }).click();
   await button(page, "Use replay").click();
   await page.getByLabel("Expected value").fill("1");
@@ -31,6 +34,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByText(/Expected value must/)).toBeVisible();
   await page.getByLabel("Expected value").fill("2");
   await button(page, "Check test").click();
+  await expect(page.getByRole("status")).toContainText(
+    "Regression caught. Roles complete: 2 of 4. Continue to Developer.",
+  );
   await page.getByRole("link", { name: /Continue to Developer/ }).click();
   await button(page, "Run checks").click();
   await expect(page.getByText(/Your regression test/)).toBeVisible();
@@ -44,6 +50,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await button(page, "Try draft").click();
   await expect(page.getByText("Draft", { exact: true })).toBeVisible();
   await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toContainText(
+    "Roles complete: 3 of 4. Continue to Reviewer.",
+  );
   await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
@@ -53,6 +62,8 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /debrief/i })).toBeFocused();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await page.reload();
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await page.goto(cart + "developer");
@@ -124,6 +135,9 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByLabel("Expected value").fill("2");
   await button(page, "Check test").click();
   await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(page.getByRole("status")).toContainText(
+    "Roles complete: 3 of 4. Continue to Developer.",
+  );
   await expect(
     page.getByRole("link", { name: /Continue to Developer/ }),
   ).toBeVisible();
@@ -134,12 +148,83 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await other.goto(cart + "detective");
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText(
+    /Roles complete: 4 of 4\.$/,
+  );
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await expect(page).toHaveURL(/developer$/);
   await expect(page.getByRole("link", { name: "View debrief" })).toHaveCount(0);
   await button(page, "Keep this tab").click();
   await expect(page).toHaveURL(/debrief$/);
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+});
+
+async function diagnoseCart(page: Page) {
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("2");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+}
+
+test("completion is announced once, not on rechecks or revisits", async ({
+  page,
+}) => {
+  const status = page.getByRole("status");
+  const verdict = "You found the first divergence and its cause.";
+  const announced = verdict + " Roles complete: 1 of 4. Continue to Tester.";
+  await page.goto(cart + "detective");
+  await diagnoseCart(page);
+  await expect(status).toHaveText(announced);
+  await expect(status).toHaveCount(1);
+  await button(page, "Hint 1 of 3").click();
+  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(status).toHaveText(announced);
+  await button(page, "Check diagnosis").click();
+  await expect(status).toHaveText(verdict);
+  await page.getByRole("link", { name: "Continue to Tester" }).click();
+  // The URL changes before the page does; wait for Tester to render.
+  await expect(button(page, "Check test")).toBeVisible();
+  await page.goto(cart + "detective");
+  await expect(status).toHaveText("");
+  await button(page, "Check diagnosis").click();
+  await expect(status).toHaveText(verdict);
+});
+
+test("a partly reviewed lab does not announce completion", async ({ page }) => {
+  const status = page.getByRole("status");
+  const verdict = "Your review matches the evidence.";
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("early");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(status).toHaveText(verdict);
+  await page.getByRole("combobox", { name: "Patch" }).selectOption("strict");
+  await expect(page.locator("details summary")).toHaveCount(0);
+  await page.getByLabel("Verdict").selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(status).toHaveText(
+    verdict + " Roles complete: 1 of 4. Continue to Detective.",
+  );
+});
+
+test("completion during a tab conflict announces no hidden destination", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  const other = await page.context().newPage();
+  await other.goto(cart + "detective");
+  await expect(button(page, "Keep this tab")).toBeVisible();
+  await diagnoseCart(page);
+  await expect(page.getByRole("status")).toHaveText(
+    "You found the first divergence and its cause. Roles complete: 1 of 4.",
+  );
+  await expect(page.getByRole("link", { name: /Continue to/ })).toHaveCount(0);
 });
 
 test("keyboard focus stays on Run during and after failed checks", async ({
