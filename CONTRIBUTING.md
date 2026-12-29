@@ -240,6 +240,8 @@ npm run report -- coupon-boundary
 
 The command runs the same bounded QuickJS audit before printing the table. The list above the table shows the expected Reviewer verdict for each patch, taken from `approve` in `candidates.json`. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
 
+To get the exact IDs, `npm run --silent report -- --list` prints every catalog lab ID, one per line, sorted alphabetically. It does not run any lab code.
+
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.

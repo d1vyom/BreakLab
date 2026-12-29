@@ -68,6 +68,12 @@ function format(lab: Lab) {
   ].join("\n");
 }
 
+// Reads the validated catalog only; no lab code runs.
+export function list(labs = catalog) {
+  const ids = labs.map((lab) => lab.id).sort();
+  return { status: 0, output: ids.join("\n") };
+}
+
 export async function report(id: string, labs = catalog) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
