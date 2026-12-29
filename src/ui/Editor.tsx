@@ -46,14 +46,14 @@ export function restoreEditorSelection(
 
 function shouldRestoreFocus(
   view: EditorView,
-  toggleButton?: HTMLButtonElement | null,
+  focusOrigin?: Element | null,
 ) {
   const active = document.activeElement;
   return (
     !active ||
     active === document.body ||
     active === document.documentElement ||
-    active === toggleButton ||
+    active === focusOrigin ||
     view.dom.contains(active)
   );
 }
@@ -64,19 +64,21 @@ export default function Editor({
   onLimit,
   selectionRef,
   captureSelectionRef,
-  toggleRef,
+  focusOriginRef,
 }: {
   value: string;
   onChange: (s: string) => void;
   onLimit: () => void;
   selectionRef?: RefObject<DraftSelection | null>;
   captureSelectionRef?: RefObject<(() => DraftSelection | null) | null>;
-  toggleRef?: RefObject<HTMLButtonElement | null>;
+  focusOriginRef?: RefObject<Element | null>;
 }) {
   const pendingSelectionRef = useRef(selectionRef?.current ?? null);
+  const pendingFocusOriginRef = useRef(focusOriginRef?.current ?? null);
   useEffect(() => {
     if (selectionRef) selectionRef.current = null;
-  }, [selectionRef]);
+    if (focusOriginRef) focusOriginRef.current = null;
+  }, [selectionRef, focusOriginRef]);
   return (
     <CodeMirror
       indentWithTab={false}
@@ -90,7 +92,7 @@ export default function Editor({
           restoreEditorSelection(
             view,
             pendingSelectionRef.current,
-            shouldRestoreFocus(view, toggleRef?.current),
+            shouldRestoreFocus(view, pendingFocusOriginRef.current),
           );
         }
       }}
