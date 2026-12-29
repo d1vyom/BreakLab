@@ -113,6 +113,7 @@ function recentLab() {
 function Library({ directory = false }: { directory?: boolean }) {
   const [difficulty, setDifficulty] = useState("All");
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
@@ -152,6 +153,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         ))}
         {directory && (
           <input
+            ref={searchRef}
             type="search"
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
@@ -167,6 +169,7 @@ function Library({ directory = false }: { directory?: boolean }) {
             onClick={() => {
               setSearch("");
               setDifficulty("All");
+              searchRef.current?.focus();
             }}
           >
             Reset filters
