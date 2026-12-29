@@ -125,6 +125,44 @@ Keep a full expected state after **every** action, not just the changed field. T
 
 A passing control such as the shipped `normal` case delivers each request before starting the next search. Its original outcome is `"pass"`, which means every snapshot matches, not just the final one.
 
+### Hidden snapshot mismatches versus visible symptoms
+
+The lab audit in [src/grading/index.ts](src/grading/index.ts) compares fixture `outcomes` against full state snapshots, including fields learners do not see directly in the app. For the manifest `target` check on the `example` case and for Detective grading, [src/grading/index.ts](src/grading/index.ts) and [src/grading/roles.ts](src/grading/roles.ts) call `observe(lab, state)` and compare only the fields declared under `fields` in `view.json`.
+
+When a bug writes a wrong hidden value before an observable field changes, record those two moments separately:
+
+- In `fixtures.json`, `outcomes` records the first full-snapshot mismatch, even when it happens in a hidden field such as `saved`.
+- In `manifest.json`, `target.action` and `target.fields` record the action type and the observable field paths where at least one listed field must differ when the `observe(lab, state)` outputs first diverge on the `example` case. Detective expects that visible event (along with the matching `cause`).
+
+In [remove-cart/view.json](labs/remove-cart/view.json), only `cart.notebook` and `cart.pencil` are declared observable fields; `saved` stays hidden from `observe`. The lab's `example` case, `notebook` in [remove-cart/fixtures.json](labs/remove-cart/fixtures.json), runs four actions: add notebook (event 1), add pencil (event 2), remove notebook (event 3), and reload shop (event 4).
+
+| Event | Action | Observable fields (`cart.notebook`, `cart.pencil`) | Full snapshot (`original.js` vs `expected`) |
+| --- | --- | --- | --- |
+| 3 | `remove` (`notebook`) | `0`, `1` (matches expected) | First mismatch: `saved.notebook` is `1`, expected `0` |
+| 4 | `reload` | `1`, `1` (`cart.notebook` differs, expected `0`) | First visible mismatch: `cart.notebook` is `1`, expected `0` |
+
+After event 3 (`remove`), `original.js` returns:
+
+```json
+{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+```
+
+The expected snapshot at `expected[2]` is:
+
+```json
+{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 0, "pencil": 1 } }
+```
+
+Because `saved.notebook` diverges first at event 3, `outcomes.original` records `{ "step": 3, "path": "saved.notebook", "value": 1 }`. Recording event 4 there fails the audit because the full snapshots already differed at event 3.
+
+After event 4 (`reload`), `original.js` copies the stale `saved` state back into `cart`:
+
+```json
+{ "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+```
+
+Because `cart.notebook` first differs from `expected[3]` at event 4, [remove-cart/manifest.json](labs/remove-cart/manifest.json) sets `"target": { "action": "reload", "fields": ["cart.notebook", "cart.pencil"] }`. Detective checks for that first observable difference and accepts event 4 (`reload`). Setting `target.action` to `"remove"` fails the audit on the `example` case because no declared field differs at event 3.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.

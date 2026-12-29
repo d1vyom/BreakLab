@@ -21,6 +21,7 @@ import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
+import { resultCountText } from "./resultCount";
 import s from "./App.module.css";
 
 const repo = "https://github.com/d1vyom/BreakLab";
@@ -122,6 +123,12 @@ function Library({ directory = false }: { directory?: boolean }) {
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ),
   );
+  const resetFilters = () => {
+    setSearch("");
+    setDifficulty("All");
+    searchRef.current?.focus();
+  };
+  const resultSummary = resultCountText(filtered.length);
   return (
     <section
       className={directory ? s.directory : s.gallery}
@@ -162,19 +169,23 @@ function Library({ directory = false }: { directory?: boolean }) {
           />
         )}
       </div>
-      {!filtered.length && (
-        <div role="status">
-          No labs match these filters.{" "}
-          <button
-            onClick={() => {
-              setSearch("");
-              setDifficulty("All");
-              searchRef.current?.focus();
-            }}
-          >
-            Reset filters
-          </button>
+      {directory ? (
+        <div role="status" aria-live="polite" className={s.resultStatus}>
+          {resultSummary}
+          {filtered.length === 0 && (
+            <>
+              {" "}
+              <button onClick={resetFilters}>Reset filters</button>
+            </>
+          )}
         </div>
+      ) : (
+        !filtered.length && (
+          <div role="status">
+            No labs match these filters.{" "}
+            <button onClick={resetFilters}>Reset filters</button>
+          </div>
+        )
       )}
       <div className={s.cards}>
         {filtered.map((lab) => {
