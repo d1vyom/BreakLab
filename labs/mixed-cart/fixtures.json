@@ -387,5 +387,93 @@
       "original": "pass",
       "ones": "pass"
     }
+  },
+  {
+    "id": "reload-twice",
+    "title": "Reload an uneven order twice",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": {
+        "step": 4,
+        "path": "cart.notebook",
+        "value": 1
+      }
+    }
   }
 ]
