@@ -39,33 +39,34 @@ test("other routes keep their heading titles", async ({ page }) => {
 });
 
 for (const [route, heading, title, activeNav] of [
-  ["/#/", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
-  ["/#//", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
+  ["/#/", "Learn to debug by fixing broken apps.", "Debugging labs · BreakLab", "Home"],
+  ["/#//", "Learn to debug by fixing broken apps.", "Debugging labs · BreakLab", "Home"],
+  ["/#/labs", "Debugging labs", "Debugging labs · BreakLab", "Labs"],
   ["/#/contribute", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
   ["/#/contribute/", "Contribute a lab", "Contribute a lab · BreakLab", "Contribute"],
   [
     "/#/lab/vanishing-cart/detective",
     "Lab 01 Vanishing cart",
     "Detective · Vanishing cart · BreakLab",
-    null,
+    "Labs",
   ],
   [
     "/#/lab/vanishing-cart/detective/",
     "Lab 01 Vanishing cart",
     "Detective · Vanishing cart · BreakLab",
-    null,
+    "Labs",
   ],
   [
     "/#/lab/vanishing-cart/debrief",
     "Vanishing cart · Debrief",
     "Vanishing cart · Debrief · BreakLab",
-    null,
+    "Labs",
   ],
   [
     "/#/lab/vanishing-cart/debrief/",
     "Vanishing cart · Debrief",
     "Vanishing cart · Debrief · BreakLab",
-    null,
+    "Labs",
   ],
 ] as const) {
   test(`route ${route} renders heading, title, focus, and active nav`, async ({ page }) => {
@@ -122,4 +123,28 @@ test("invalid routes and extra segments remain unavailable", async ({ page }) =>
     await expect(h1, route).toBeFocused();
     await expect(mainNav(page).locator('[aria-current="page"]'), route).toHaveCount(0);
   }
+});
+
+test("header navigation moves the single aria-current marker (#51)", async ({ page }) => {
+  await page.goto("/#/labs");
+  const nav = mainNav(page);
+  await expect(nav.getByRole("link", { name: "Labs", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await nav.getByRole("link", { name: "Contribute", exact: true }).click();
+  await expect(page).toHaveTitle("Contribute a lab · BreakLab");
+  await expect(nav.getByRole("link", { name: "Contribute", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.getByRole("link", { name: "Labs", exact: true })).not.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(nav.getByRole("link", { name: /GitHub/ })).not.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { audit } from "../grading";
-import type { State } from "../runner/engine";
+import { execute, type State } from "../runner/engine";
 import {
   catalog,
   cart,
@@ -10,6 +10,7 @@ import {
   validateActions,
   validateLab,
   validateState,
+  type Lab,
 } from "./index";
 
 test("discovered cart restores two copies and exposes the seeded patch", () => {
@@ -30,6 +31,114 @@ for (const lab of catalog) {
     await audit(lab);
   });
 }
+for (const lab of catalog) {
+  test(`replays ${lab.id} deterministically across all fixtures and variants`, async () => {
+    const variants = [
+      { id: "reference", source: lab.reference },
+      { id: "original", source: lab.original },
+      ...lab.candidates,
+    ];
+    for (const fixture of lab.fixtures) {
+      for (const variant of variants) {
+        const where = [lab.id, fixture.id, variant.id].join("/");
+        const first = await execute(
+          variant.source,
+          lab.view.initial,
+          fixture.actions,
+        );
+        const replay = await execute(
+          variant.source,
+          structuredClone(lab.view.initial),
+          structuredClone(fixture.actions),
+        );
+        expect(first, `${where} snapshot count`).toHaveLength(
+          fixture.actions.length,
+        );
+        expect(replay, `${where} deterministic replay`).toEqual(first);
+      }
+    }
+  });
+}
+const credit = {
+  name: "Riya Sen",
+  url: "https://github.com/riya-sen",
+  role: "Reviewer",
+};
+test("accepts optional additional credits and keeps single-author labs valid", () => {
+  expect(cart.credits).toBeUndefined();
+  const credits = [
+    credit,
+    {
+      name: "Arun Rao",
+      url: "https://github.com/arunrao",
+      role: "Co-author",
+    },
+    {
+      name: "Mina Patel",
+      url: "https://github.com/mina-patel",
+      role: "Editor",
+    },
+  ];
+  expect(validateLab({ ...structuredClone(cart), credits }).credits).toEqual(
+    credits,
+  );
+});
+test.each<[string, unknown, (string | number)[]]>([
+  [
+    "an invalid profile host",
+    [{ ...credit, url: "https://example.com/riya" }],
+    ["credits", 0, "url"],
+  ],
+  [
+    "an insecure profile URL",
+    [{ ...credit, url: "http://github.com/riya-sen" }],
+    ["credits", 0, "url"],
+  ],
+  [
+    "an extra profile path",
+    [{ ...credit, url: "https://github.com/riya-sen/repo" }],
+    ["credits", 0, "url"],
+  ],
+  ["an unknown role", [{ ...credit, role: "Maintainer" }], ["credits", 0, "role"]],
+  ["an empty display name", [{ ...credit, name: "   " }], ["credits", 0, "name"]],
+  [
+    "an oversized display name",
+    [{ ...credit, name: "x".repeat(121) }],
+    ["credits", 0, "name"],
+  ],
+  [
+    "an extra credit field",
+    [{ ...credit, email: "riya@example.com" }],
+    ["credits", 0],
+  ],
+  [
+    "a duplicate profile URL",
+    [
+      credit,
+      { ...credit, name: "Another Name", url: "https://github.com/RIYA-SEN" },
+    ],
+    ["credits", 1, "url"],
+  ],
+  [
+    "a credit matching the primary author",
+    [{ ...credit, url: cart.author.url }],
+    ["credits", 0, "url"],
+  ],
+  [
+    "an excessive number of credits",
+    Array.from({ length: 6 }, (_, i) => ({
+      ...credit,
+      url: "https://github.com/person" + i,
+    })),
+    ["credits"],
+  ],
+])("rejects credits with %s", (_, credits, path) => {
+  expect(() => validateLab({ ...structuredClone(cart), credits })).toThrow(
+    expect.objectContaining({
+      issues: expect.arrayContaining([expect.objectContaining({ path })]),
+    }),
+  );
+});
 test("only defined actions and complete bounded states are valid", () => {
   expect(controls(cart, [])).toContainEqual({
     label: "Add notebook",
@@ -214,6 +323,69 @@ test("invalid author data fails closed", () => {
     },
   ])
     expect(() => validateLab(lab)).toThrow();
+});
+test.each<[string, (lab: Lab) => void, string]>([
+  [
+    "duplicate visible field paths",
+    (lab) => {
+      lab.view.fields.push(structuredClone(lab.view.fields[0]));
+    },
+    "Duplicate ID or field",
+  ],
+  [
+    "duplicate target fields",
+    (lab) => {
+      lab.target.fields = [lab.target.fields[0], lab.target.fields[0]];
+    },
+    "Duplicate ID or field",
+  ],
+  [
+    "unknown target action",
+    (lab) => {
+      lab.target.action = "launch";
+    },
+    "Unknown target",
+  ],
+  [
+    "missing failing example",
+    (lab) => {
+      lab.example = "missing";
+    },
+    "Missing example",
+  ],
+  [
+    "missing passing control",
+    (lab) => {
+      for (const fixture of lab.fixtures) {
+        if (fixture.outcomes.original === "pass") {
+          fixture.outcomes.original = {
+            step: 1,
+            path: "cart.notebook",
+            value: 0,
+          };
+        }
+      }
+    },
+    "Missing control",
+  ],
+  [
+    "duplicate reason IDs",
+    (lab) => {
+      lab.reasons[1].id = lab.reasons[0].id;
+    },
+    "Duplicate ID or field",
+  ],
+  [
+    "duplicate candidate IDs",
+    (lab) => {
+      lab.candidates.push(structuredClone(lab.candidates[0]));
+    },
+    "Duplicate ID or field",
+  ],
+])("rejects lab validation invariant: %s", (_, mutate, expected) => {
+  const lab = structuredClone(cart);
+  mutate(lab);
+  expect(() => validateLab(lab)).toThrow(new RegExp(`^${expected}$`));
 });
 test("a mismatch elsewhere or at another step cannot prove a counterexample", async () => {
   for (const override of [{ step: 2 }, { value: 0 }, { path: "cart.pencil" }]) {

@@ -27,19 +27,66 @@ function setup() {
   };
 }
 
-describe("/assign", () => {
-  it.each(["/assign @other", "Please /assign", "/Assign", "/assign\nthanks"])(
-    "ignores %s",
+describe("standalone assignment commands", () => {
+  it.each([" /assign", "\t/assign", "/assign\n", " \t/assign \r\n"])(
+    "accepts %j as /assign",
     async (body) => {
       const api = setup();
       await handleAssignment(
         { ...event, comment: { ...event.comment, body } },
         api,
       );
-      expect(api.getIssue).not.toHaveBeenCalled();
+      expect(api.listAssigned).toHaveBeenCalledExactlyOnceWith("learner", 1);
+      expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+      expect(api.unassign).not.toHaveBeenCalled();
     },
   );
 
+  it.each([" /unassign", "\t/unassign", "/unassign\n", " \t/unassign \r\n"])(
+    "accepts %j as /unassign",
+    async (body) => {
+      const api = setup();
+      api.getIssue.mockResolvedValue({
+        ...open,
+        assignees: [{ login: "learner" }],
+      });
+      await handleAssignment(
+        { ...event, comment: { ...event.comment, body } },
+        api,
+      );
+      expect(api.unassign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+      expect(api.assign).not.toHaveBeenCalled();
+      expect(api.listAssigned).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "/assign @other",
+    "Please /assign",
+    "/Assign",
+    "/assign\nthanks",
+    "`/assign`",
+    "`/unassign`",
+    "/assign\n/unassign",
+    "/unassign /assign",
+    "/unassign @other",
+    "Please /unassign",
+    "/Unassign",
+    "/unassign\nthanks",
+    " \t\n",
+  ])("ignores %j without making API calls", async (body) => {
+    const api = setup();
+    await handleAssignment(
+      { ...event, comment: { ...event.comment, body } },
+      api,
+    );
+    for (const method of Object.values(api)) {
+      expect(method).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("/assign", () => {
   it("ignores edited comments, pull requests and bots", async () => {
     const api = setup();
     await handleAssignment({ ...event, action: "edited" }, api);
@@ -220,5 +267,76 @@ describe("/unassign", () => {
     expect(JSON.parse(fetchMock.mock.calls[2][1].body).body).toContain(
       "could not unassign",
     );
+  });
+});
+
+describe("GitHub adapter for /assign", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const repo = "https://api.github.com/repos/d1vyom/BreakLab";
+  const assigned = (page: number) =>
+    repo + "/issues?state=open&assignee=learner&page=" + page + "&per_page=100";
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([url, init]) => [
+      init.method,
+      url,
+      init.body && JSON.parse(init.body),
+    ]);
+
+  it("pages through assigned items, assigns, then confirms in a comment", async () => {
+    const pulls = Array.from({ length: 100 }, (_, i) => ({
+      number: i + 100,
+      pull_request: {},
+    }));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json(pulls))
+      .mockResolvedValueOnce(Response.json([{ number: 10 }]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(
+        Response.json(
+          { ...open, assignees: [{ login: "learner" }] },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token"));
+
+    expect(sent(fetchMock)).toEqual([
+      ["GET", repo + "/issues/23", undefined],
+      ["GET", assigned(1), undefined],
+      ["GET", assigned(2), undefined],
+      ["GET", repo + "/issues/23", undefined],
+      ["POST", repo + "/issues/23/assignees", { assignees: ["learner"] }],
+      [
+        "POST",
+        repo + "/issues/23/comments",
+        {
+          body:
+            "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+            starLine,
+        },
+      ],
+    ]);
+    for (const [, init] of fetchMock.mock.calls)
+      expect(init.headers.Authorization).toBe("Bearer test-token");
+  });
+
+  it("reports the status and path of a failed request without claiming success", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token")),
+    ).rejects.toThrow("GitHub API returned HTTP 403 for /issues/23/assignees");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

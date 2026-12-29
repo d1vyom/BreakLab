@@ -52,6 +52,12 @@ function format(lab: Lab) {
   return [
     `Lab: ${lab.id}`,
     "",
+    "Expected verdicts:",
+    ...lab.candidates.map(
+      ({ id, approve }) =>
+        `- ${id}: ${approve ? "Approve" : "Request changes"}`,
+    ),
+    "",
     ...table(["Fixture", ...variants], rows),
     "",
     "Distinguishing fixtures (vs. reference):",

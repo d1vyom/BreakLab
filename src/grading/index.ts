@@ -7,7 +7,7 @@ import {
   type Lab,
 } from "../content";
 
-function read(state: State, path: string) {
+function read(state: State, path: string, where: string) {
   return path.split(".").reduce<Json>((value, key) => {
     if (
       !value ||
@@ -15,7 +15,9 @@ function read(state: State, path: string) {
       !Object.hasOwn(value, key) ||
       key === "length"
     )
-      throw new Error("Invalid failure path");
+      throw new Error(
+        `${where} has an invalid failure path "${path}"; it must exist in both the actual and expected state`,
+      );
     return (value as State)[key];
   }, state);
 }
@@ -52,8 +54,8 @@ export async function audit(input: Lab): Promise<void> {
           throw new Error(where + " diverged at event " + (first + 1));
       } else if (
         first !== outcome.step - 1 ||
-        !same(read(rows[first], outcome.path), outcome.value) ||
-        same(read(f.expected[first], outcome.path), outcome.value)
+        !same(read(rows[first], outcome.path, where), outcome.value) ||
+        same(read(f.expected[first], outcome.path, where), outcome.value)
       ) {
         throw new Error(where + " did not reproduce the declared failure");
       }

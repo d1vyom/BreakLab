@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 const DEV_SERVER_URL = "http://127.0.0.1:5317";
 const PREVIEW_SERVER_URL = "http://127.0.0.1:5318";
-const DEV_SPECS = ["**/worker.spec.ts", "**/catalog.dev.spec.ts"];
+const DEV_SPECS = ["**/worker.spec.ts", "**/catalog.dev.spec.ts", "**/credits.dev.spec.ts"];
 
 export default defineConfig({
   testDir: "./tests",

@@ -36,6 +36,16 @@ const schema = z.strictObject({
     name: label,
     url: z.string().regex(/^https:\/\/github\.com\/[a-zA-Z0-9-]{1,39}$/),
   }),
+  credits: z
+    .array(
+      z.strictObject({
+        name: label,
+        url: z.string().regex(/^https:\/\/github\.com\/[a-zA-Z0-9-]{1,39}$/),
+        role: z.enum(["Co-author", "Reviewer", "Editor"]),
+      }),
+    )
+    .max(5)
+    .optional(),
   hints: z.array(prose).length(3),
   causes: z.array(choice).length(3),
   cause: id,
@@ -76,6 +86,19 @@ const schema = z.strictObject({
     )
     .min(2)
     .max(15),
+}).superRefine((lab, ctx) => {
+  const seen = new Set([lab.author.url.toLowerCase()]);
+  lab.credits?.forEach((credit, index) => {
+    const url = credit.url.toLowerCase();
+    if (seen.has(url)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["credits", index, "url"],
+        message: `Duplicate GitHub profile "${credit.url}"`,
+      });
+    }
+    seen.add(url);
+  });
 });
 export type Lab = z.infer<typeof schema>;
 

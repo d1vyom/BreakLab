@@ -82,8 +82,19 @@ for (const lab of [
         await page.getByLabel("Next step").selectOption({ label: step });
         await button(page, "Add step").click();
       }
+      if (lab.id === coupon) {
+        await page.getByLabel("Expected value").fill("0");
+        await button(page, "Check test").click();
+        await expect(
+          page.getByText(/Original ₹0, reference ₹50. Expected value must match/),
+        ).toBeVisible();
+      }
       await page.getByLabel("Expected value").fill(lab.value);
       await passRole(page, "Check test", "Developer");
+      if (lab.id === coupon)
+        await expect(page.getByText(/Original ₹0, reference ₹50. Regression caught/)).toBeVisible();
+      if (lab.id === "remove-cart")
+        await expect(page.getByText(/Original 1, reference 0. Regression caught/)).toBeVisible();
       await page.getByRole("link", { name: /Continue to Developer/ }).click();
       await button(page, "Plain text").click();
       await page
@@ -134,13 +145,36 @@ test("Clear keeps the pending request deliverable and the empty result testable"
   page,
 }) => {
   await page.goto("/#/lab/" + search + "/tester");
+  const expected = page.getByLabel("Expected value");
+  await expect(expected).toHaveAccessibleDescription(
+    "Leave blank for no result.",
+  );
+  await expect(
+    page.getByText("Leave blank for no result.", { exact: true }),
+  ).toBeVisible();
+  const hintId = await expected.getAttribute("aria-describedby");
+  expect(hintId).toBeTruthy();
+  await expect(page.locator(`[id="${hintId}"]`)).toHaveCount(1);
+  await expect(expected).not.toHaveAttribute("required");
   for (const name of ["Search ca", "Clear", "Deliver ca #1"])
     await button(page, name).click();
   await expect(page.getByText("Results ca #1", { exact: true })).toBeVisible();
   await expect(button(page, "Deliver ca #1")).toHaveCount(0);
   await button(page, "Use replay").click();
   await button(page, "Check test").click();
-  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(page.getByText(/reference No results. Regression caught/)).toBeVisible();
+
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const quantity = page.getByLabel("Expected value");
+  await expect(quantity).toHaveAttribute("required", "");
+  await expect(quantity).not.toHaveAttribute("aria-describedby");
+  await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
+
+  await page.goto("/#/lab/" + coupon + "/tester");
+  const discount = page.getByLabel("Expected value");
+  await expect(discount).toHaveAttribute("required", "");
+  await expect(discount).not.toHaveAttribute("aria-describedby");
+  await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 });
 
 for (const reset of ["Clear lab data", "Reload changes"]) {

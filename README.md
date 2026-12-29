@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml"><img alt="GitHub Actions checks on main" src="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/d1vyom/BreakLab/tree/v1.0.0"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-00695c"></a>
+  <a href="https://github.com/d1vyom/BreakLab/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/d1vyom/BreakLab?color=00695c"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-00695c"></a>
 </p>
 
@@ -14,6 +14,15 @@
   · <a href="#contribute">Contribute</a>
   · <a href="https://github.com/d1vyom/BreakLab/issues">Browse issues</a>
 </p>
+
+[![BreakLab role explorer with Detective selected](docs/assets/role-explorer.png)](https://breaklab-three.vercel.app/)
+
+<details>
+<summary>Mobile role explorer</summary>
+
+[![BreakLab on a phone with all four role choices and the Start investigating button visible](docs/assets/role-explorer-mobile.png)](https://breaklab-three.vercel.app/)
+
+</details>
 
 ## One bug, four roles
 
@@ -32,12 +41,18 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 ## Try a lab
 
+[Search the directory](https://breaklab-three.vercel.app/#/labs) by title, topic or author, or filter by difficulty. On the homepage, use the role buttons, arrow keys or a horizontal swipe on the artwork to choose your starting point.
+
+[![BreakLab lab directory with the Tester icon raised on the Coupon boundary card](docs/assets/lab-directory.png)](https://breaklab-three.vercel.app/#/labs)
+
 | Lab | The report | What you'll practice |
 | --- | --- | --- |
 | [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective) | Items disappear after a simulated reload. | State persistence and reproducible steps |
 | [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
 | [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
+| [The half-restored order](https://breaklab-three.vercel.app/#/lab/mixed-cart/detective) | A mixed cart loses one product after reload. | Testing combinations of products |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
+| [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
@@ -92,6 +107,8 @@ Reference answers ship with the site. BreakLab is designed for practice.
 The [Checks workflow](.github/workflows/checks.yml) runs on pull requests and pushes to main. Only a push to main that passes validation and all three browser jobs can advance the production branch. Vercel tracks that branch. Keep it reserved for the workflow. No Vercel access token is stored in GitHub.
 
 The deploy job checks [the live commit](https://breaklab-three.vercel.app/version.txt) before it reports success. If CI fails, fix the failing check and rerun it. If production has already advanced but the version is missing, check the Vercel build logs, redeploy that commit in Vercel if needed, then rerun the failed job. To roll back, revert the change on main through the same checks.
+
+After Vercel serves the verified commit, the workflow records it in [GitHub Deployments](https://github.com/d1vyom/BreakLab/deployments) with links to the live site and CI run.
 
 ## Contribute
 

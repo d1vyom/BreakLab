@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useState, useLayoutEffect } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,11 +16,18 @@ import {
   ListOrdered,
 } from "lucide-react";
 import type { Lab } from "../content";
-import { useSession, fitsSource, type Role, type Progress } from "../session";
+import {
+  useSession,
+  fitsSource,
+  roles,
+  type Role,
+  type Progress,
+} from "../session";
 import {
   diagnose,
   replay,
   checkTest,
+  hasInvalidExpected,
   suite,
   review,
   formatAtPath,
@@ -71,6 +86,23 @@ export function Workbench({
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
   const [retry, setRetry] = useState<() => void>();
+  const [expectedInvalid, setExpectedInvalid] = useState(false),
+    [expectedFocusTick, setExpectedFocusTick] = useState(0);
+  const expectedInputRef = useRef<HTMLInputElement>(null);
+  const expectedErrorId = useId();
+  const [storageNotice, setStorageNotice] = useState<string>();
+  const announcedSessionOnly = useRef(false);
+  useEffect(() => {
+    if (status === "session-only") {
+      if (!announcedSessionOnly.current) {
+        announcedSessionOnly.current = true;
+        setStorageNotice("Session only · Storage unavailable");
+      }
+    } else if (status === "saved") {
+      announcedSessionOnly.current = false;
+      setStorageNotice(undefined);
+    }
+  }, [status]);
   const trace = p.traces[role],
     hints = p.hints[role],
     remaining = next(p);
@@ -85,6 +117,7 @@ export function Workbench({
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
+    setExpectedInvalid(false);
   }
   function edit(change: Partial<Progress>) {
     clear();
@@ -144,6 +177,9 @@ export function Workbench({
     // Reconstructing a saved preview must not send a second cross-tab edit.
     if (trace.length) void play(trace, false, patch, true);
   }, []);
+  useEffect(() => {
+    if (expectedInvalid) expectedInputRef.current?.focus();
+  }, [expectedInvalid, expectedFocusTick]);
   function changeSource(value: string) {
     if (!fitsSource(value))
       return report("Draft exceeds the 16 KiB limit. Shorten your change.");
@@ -167,8 +203,18 @@ export function Workbench({
       location.hash = link(lab, "debrief");
   }
   function finish(v: Verdict, completed = v.passed) {
-    setOutcome(v);
-    if (completed && !p.earned[role]) openDebriefIfReady();
+    if (!completed || p.earned[role]) return setOutcome(v);
+    // This check changed progress, so p is already out of date here.
+    const { progress, status } = snapshot(),
+      upcoming = next(progress);
+    let { message } = v;
+    if (upcoming || status === "conflict")
+      message += ` Roles complete: ${roles.filter((r) => progress.earned[r]).length} of 4.`;
+    // A conflict hides the Continue link until the learner resolves it.
+    if (upcoming && status !== "conflict")
+      message += ` Continue to ${title(upcoming)}.`;
+    setOutcome({ ...v, message });
+    openDebriefIfReady();
   }
   function resolveConflict(choice: "reload" | "keep") {
     if (choice === "reload") resetView();
@@ -212,7 +258,15 @@ export function Workbench({
               : { earned: { ...p.earned, detective: true } }
             : {},
       );
-      if (verdict) finish(verdict);
+      if (verdict) {
+        if (isTest && !verdict.passed && hasInvalidExpected(lab, p.test)) {
+          setExpectedInvalid(true);
+          setExpectedFocusTick((n) => n + 1);
+        } else {
+          setExpectedInvalid(false);
+        }
+        finish(verdict);
+      }
     });
   }
   function runSuite() {
@@ -222,6 +276,7 @@ export function Workbench({
     if (isDev && snapshot().status === "saving") update({});
     const code = isDev ? p.source : source;
     void execute(async () => {
+      if (isDev) setResults([]);
       const cases = await operate(
         (_, signal) =>
           suite(
@@ -388,6 +443,9 @@ export function Workbench({
                   edit={(test) => edit({ test })}
                   copy={trace.length ? trace : p.traces.detective}
                   example={example}
+                  expectedInputRef={expectedInputRef}
+                  expectedInvalid={expectedInvalid}
+                  expectedErrorId={expectedErrorId}
                 />
               )}
               {isReview && (
@@ -531,14 +589,18 @@ export function Workbench({
               </div>
             </form>
 
-            <div role="status">
+            <div role="status" aria-atomic="false">
               {busy
                 ? "Running JavaScript in isolation…"
                 : outcome && (
-                    <p className={outcome.passed ? s.pass : s.error}>
+                    <p
+                      id={expectedInvalid ? expectedErrorId : undefined}
+                      className={outcome.passed ? s.pass : s.error}
+                    >
                       {outcome.message}
                     </p>
                   )}
+              {storageNotice && <p>{storageNotice}</p>}
             </div>
             {busy && (
               <button

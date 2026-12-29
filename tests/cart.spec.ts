@@ -24,6 +24,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByText(/Compare adjacent/)).toBeVisible();
   await page.getByLabel("First unexpected event").selectOption("3");
   await button(page, "Check diagnosis").click();
+  await expect(page.getByRole("status")).toHaveText(
+    "You found the first divergence and its cause. Roles complete: 1 of 4. Continue to Tester.",
+  );
   await page.getByRole("link", { name: /Continue to Tester/ }).click();
   await button(page, "Use replay").click();
   await page.getByLabel("Expected value").fill("1");
@@ -31,6 +34,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByText(/Expected value must/)).toBeVisible();
   await page.getByLabel("Expected value").fill("2");
   await button(page, "Check test").click();
+  await expect(page.getByRole("status")).toContainText(
+    "Regression caught. Roles complete: 2 of 4. Continue to Developer.",
+  );
   await page.getByRole("link", { name: /Continue to Developer/ }).click();
   await button(page, "Run checks").click();
   await expect(page.getByText(/Your regression test/)).toBeVisible();
@@ -44,6 +50,9 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await button(page, "Try draft").click();
   await expect(page.getByText("Draft", { exact: true })).toBeVisible();
   await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toContainText(
+    "Roles complete: 3 of 4. Continue to Reviewer.",
+  );
   await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
   await page.getByLabel("Verdict").selectOption("reject");
   await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
@@ -53,6 +62,8 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await waitForEvidence(page);
   await button(page, "Submit review").click();
   await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /debrief/i })).toBeFocused();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await page.reload();
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await page.goto(cart + "developer");
@@ -124,6 +135,9 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByLabel("Expected value").fill("2");
   await button(page, "Check test").click();
   await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(page.getByRole("status")).toContainText(
+    "Roles complete: 3 of 4. Continue to Developer.",
+  );
   await expect(
     page.getByRole("link", { name: /Continue to Developer/ }),
   ).toBeVisible();
@@ -134,12 +148,83 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await other.goto(cart + "detective");
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
+  await expect(page.getByRole("status")).toHaveText(
+    /Roles complete: 4 of 4\.$/,
+  );
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await expect(page).toHaveURL(/developer$/);
   await expect(page.getByRole("link", { name: "View debrief" })).toHaveCount(0);
   await button(page, "Keep this tab").click();
   await expect(page).toHaveURL(/debrief$/);
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+});
+
+async function diagnoseCart(page: Page) {
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("2");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+}
+
+test("completion is announced once, not on rechecks or revisits", async ({
+  page,
+}) => {
+  const status = page.getByRole("status");
+  const verdict = "You found the first divergence and its cause.";
+  const announced = verdict + " Roles complete: 1 of 4. Continue to Tester.";
+  await page.goto(cart + "detective");
+  await diagnoseCart(page);
+  await expect(status).toHaveText(announced);
+  await expect(status).toHaveCount(1);
+  await button(page, "Hint 1 of 3").click();
+  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(status).toHaveText(announced);
+  await button(page, "Check diagnosis").click();
+  await expect(status).toHaveText(verdict);
+  await page.getByRole("link", { name: "Continue to Tester" }).click();
+  // The URL changes before the page does; wait for Tester to render.
+  await expect(button(page, "Check test")).toBeVisible();
+  await page.goto(cart + "detective");
+  await expect(status).toHaveText("");
+  await button(page, "Check diagnosis").click();
+  await expect(status).toHaveText(verdict);
+});
+
+test("a partly reviewed lab does not announce completion", async ({ page }) => {
+  const status = page.getByRole("status");
+  const verdict = "Your review matches the evidence.";
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("early");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(status).toHaveText(verdict);
+  await page.getByRole("combobox", { name: "Patch" }).selectOption("strict");
+  await expect(page.locator("details summary")).toHaveCount(0);
+  await page.getByLabel("Verdict").selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(status).toHaveText(
+    verdict + " Roles complete: 1 of 4. Continue to Detective.",
+  );
+});
+
+test("completion during a tab conflict announces no hidden destination", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  const other = await page.context().newPage();
+  await other.goto(cart + "detective");
+  await expect(button(page, "Keep this tab")).toBeVisible();
+  await diagnoseCart(page);
+  await expect(page.getByRole("status")).toHaveText(
+    "You found the first divergence and its cause. Roles complete: 1 of 4.",
+  );
+  await expect(page.getByRole("link", { name: /Continue to/ })).toHaveCount(0);
 });
 
 test("keyboard focus stays on Run during and after failed checks", async ({
@@ -158,6 +243,46 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
   );
+});
+
+test("a failed developer rerun hides prior passes and allows retry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  const run = button(page, "Run checks");
+  const results = page
+    .locator("details summary")
+    .filter({ hasText: /^(Pass|Fail) ·/ });
+  const passed = page.getByText("Every check passed.");
+  const credit = page.getByText(/1 of 4 roles/);
+  await run.press("Enter");
+  await expect(passed).toBeVisible();
+  await expect(credit).toBeVisible();
+  const firstRun = await results.allTextContents();
+  expect(firstRun.length).toBeGreaterThan(0);
+  expect(firstRun.every((result) => result.startsWith("Pass ·"))).toBe(true);
+
+  // Fail only the second attempt's workers, including other cases in the suite.
+  const worker = "**/assets/worker-*.js";
+  await page.route(worker, (route) => route.abort());
+  await run.press("Enter");
+  const error = page.getByText(/The JavaScript interpreter could not start/);
+  await expect(error).toBeVisible();
+  const retry = button(page, "Retry");
+  await expect(retry).toBeVisible();
+  await expect(credit).toBeVisible();
+  await expect(results).toHaveCount(0);
+
+  await page.unroute(worker);
+  await retry.press("Enter");
+  await expect(passed).toBeVisible();
+  await expect(error).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  await expect(results).toHaveText(firstRun);
+  await expect(credit).toBeVisible();
 });
 
 test("reviewer shows the first differing field on failed evidence", async ({
@@ -271,4 +396,203 @@ test("a hint does not cancel a running check and works when idle", async ({
   await page.keyboard.press("Enter");
   await expect(button(page, "Hint 2 of 3")).toBeVisible();
   await expect(status).toContainText("Some checks failed.");
+});
+
+test("invalid quantity expected value marks, describes, and focuses input", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  const describedBy = await input.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+
+  // Repeated invalid submission restores focus again.
+  await button(page, "Check test").focus();
+  await button(page, "Check test").click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+
+  // Changing expected value clears stale invalid state.
+  await input.fill("2");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+});
+
+test("invalid rupee expected value marks, describes, and focuses input", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  await input.fill("₹50");
+  await button(page, "Check test").click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  const describedBy = await input.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+});
+
+test("changing field or succeeding clears invalid expected state", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const field = page.getByLabel("Field");
+  const status = page.getByRole("status");
+
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(input).toBeFocused();
+
+  await field.selectOption("cart.pencil");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+
+  await field.selectOption("cart.notebook");
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+
+  await input.fill("2");
+  await button(page, "Check test").click();
+  await expect(status).toContainText("Regression caught.");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+});
+
+test("missing steps keep guidance in status without marking or focusing input", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  const check = button(page, "Check test");
+  await input.fill("2px");
+  await check.focus();
+  await check.click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toBeFocused();
+});
+
+test("search lab preserves hint and keeps empty and text expectations valid", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/stale-search/tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const hintId = await input.getAttribute("aria-describedby");
+  expect(hintId).toBeTruthy();
+  await expect(page.locator(`[id="${hintId}"]`)).toHaveText(
+    "Leave blank for no result.",
+  );
+
+  await input.fill("");
+  await button(page, "Check test").click();
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute("aria-describedby", hintId!);
+
+  await input.fill("cat #2");
+  await button(page, "Check test").click();
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute("aria-describedby", hintId!);
+});
+
+test("announces session-only storage fallback once without blocking edits", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("Storage unavailable", "QuotaExceededError");
+    };
+    const log: string[] = [];
+    (window as unknown as { __statusAdditions: string[] }).__statusAdditions =
+      log;
+    const observeStatus = (el: Element) => {
+      const mo = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === "childList") {
+            for (const node of r.addedNodes) {
+              const text = node.textContent?.trim();
+              if (text) log.push(text);
+            }
+          } else if (r.type === "characterData") {
+            const text = r.target.textContent?.trim();
+            if (text) log.push(text);
+          }
+        }
+      });
+      mo.observe(el, { childList: true, characterData: true, subtree: true });
+    };
+    const docObserver = new MutationObserver(() => {
+      const el = document.querySelector('[role="status"]');
+      if (el) {
+        observeStatus(el);
+        docObserver.disconnect();
+      }
+    });
+    docObserver.observe(document, { childList: true, subtree: true });
+  });
+
+  await page.goto(cart + "detective");
+  const status = page.getByRole("status");
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveAttribute("aria-atomic", "false");
+  await expect(status).toHaveText("Session only · Storage unavailable");
+  await expect(
+    page.getByText("Session only · Storage unavailable").first(),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Edits remain functional in session memory and do not re-announce the warning.
+  await button(page, "Add notebook").click();
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 1 event" }),
+  ).toBeVisible();
+
+  // Trigger a subsequent verdict/status update while storage remains unavailable.
+  await page.getByLabel("First unexpected event").selectOption("1");
+  await page.getByLabel("Likely cause").selectOption("add");
+  await button(page, "Check diagnosis").click();
+  await expect(status).toContainText("Reproduce the reported symptom first.");
+  await expect(status).toContainText("Session only · Storage unavailable");
+  await expect(status).toHaveCount(1);
+  await expect(
+    page.getByText("Session only · Storage unavailable").first(),
+  ).toBeVisible();
+
+  const additions = await page.evaluate(
+    () =>
+      (window as unknown as { __statusAdditions: string[] }).__statusAdditions,
+  );
+  const warningAdditions = additions.filter((t) =>
+    t.includes("Session only · Storage unavailable"),
+  );
+  expect(warningAdditions).toHaveLength(1);
+  expect(
+    additions.some((t) => t.includes("Reproduce the reported symptom first.")),
+  ).toBe(true);
 });

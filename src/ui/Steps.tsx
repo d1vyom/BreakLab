@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState, type RefObject } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
 import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
@@ -12,15 +12,30 @@ export function Steps({
   edit,
   copy,
   example,
+  expectedInputRef,
+  expectedInvalid = false,
+  expectedErrorId,
 }: {
   lab: Lab;
   test: Assertion;
   edit: (t: Assertion) => void;
   copy: Action[];
   example: Action[];
+  expectedInputRef?: RefObject<HTMLInputElement | null>;
+  expectedInvalid?: boolean;
+  expectedErrorId?: string;
 }) {
   const [selection, setSelection] = useState(0),
     [warning, setWarning] = useState("");
+  const hintId = useId();
+  const isSearch = lab.view.kind === "search";
+  const describedBy =
+    [
+      isSearch ? hintId : undefined,
+      expectedInvalid ? expectedErrorId : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const items = controls(lab, test.actions);
   const index = items[selection] ? selection : 0;
   function replace(actions: Action[]) {
@@ -140,13 +155,16 @@ export function Steps({
       <label>
         Expected value
         <input
+          ref={expectedInputRef}
           maxLength={120}
-          required={lab.view.kind !== "search"}
+          required={!isSearch}
+          aria-invalid={expectedInvalid ? "true" : undefined}
+          aria-describedby={describedBy}
           value={test.value}
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {lab.view.kind === "search" && <small>Leave blank for no result.</small>}
+      {isSearch && <small id={hintId}>Leave blank for no result.</small>}
     </>
   );
 }
