@@ -427,3 +427,67 @@ test.each<Record<string, string | number>>([
   lab.view.controls.push({ label: "Remove", action });
   expect(() => validateLab(lab)).toThrow();
 });
+
+test("rejects contradictory expected snapshots for identical fixture sequences regardless of key order", async () => {
+  const lab = structuredClone(cart);
+  const base = lab.fixtures.find((f) => f.id === lab.example)!;
+  const clone = structuredClone(base);
+  clone.id = "duplicate-conflict";
+  clone.actions = clone.actions.map((action) =>
+    Object.fromEntries(Object.entries(action).reverse()),
+  );
+  const cartState = clone.expected[1].cart as {
+    notebook: number;
+    pencil: number;
+  };
+  clone.expected[1] = {
+    ...clone.expected[1],
+    cart: {
+      pencil: cartState.pencil,
+      notebook: cartState.notebook + 1,
+    },
+  };
+  lab.fixtures.push(clone);
+  const index = lab.fixtures.length - 1;
+
+  expect(() => validateLab(lab)).toThrow(
+    expect.objectContaining({
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          path: ["fixtures", index, "expected", 1],
+          message: expect.stringMatching(
+            new RegExp(`${base.id}.*event 2.*${clone.id}`),
+          ),
+        }),
+      ]),
+    }),
+  );
+  await expect(audit(lab)).rejects.toThrow(
+    new RegExp(`${base.id}.*event 2.*${clone.id}`),
+  );
+});
+
+test("allows compatible duplicate fixture sequences with reordered JSON keys", () => {
+  const lab = structuredClone(cart);
+  const base = lab.fixtures.find((f) => f.id === lab.example)!;
+  const clone = structuredClone(base);
+  clone.id = "duplicate-compatible";
+  clone.actions = clone.actions.map((action) =>
+    Object.fromEntries(Object.entries(action).reverse()),
+  );
+  clone.expected = clone.expected.map((state) =>
+    Object.fromEntries(
+      Object.entries(state)
+        .reverse()
+        .map(([k, v]) => [
+          k,
+          v && typeof v === "object" && !Array.isArray(v)
+            ? Object.fromEntries(Object.entries(v).reverse())
+            : v,
+        ]),
+    ),
+  ) as State[];
+  lab.fixtures.push(clone);
+
+  expect(() => validateLab(lab)).not.toThrow();
+});
