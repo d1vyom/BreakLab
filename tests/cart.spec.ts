@@ -398,6 +398,129 @@ test("a hint does not cancel a running check and works when idle", async ({
   await expect(status).toContainText("Some checks failed.");
 });
 
+test("invalid quantity expected value marks, describes, and focuses input", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  const describedBy = await input.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+
+  // Repeated invalid submission restores focus again.
+  await button(page, "Check test").focus();
+  await button(page, "Check test").click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+
+  // Changing expected value clears stale invalid state.
+  await input.fill("2");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+});
+
+test("invalid rupee expected value marks, describes, and focuses input", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  await input.fill("₹50");
+  await button(page, "Check test").click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  const describedBy = await input.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+});
+
+test("changing field or succeeding clears invalid expected state", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const field = page.getByLabel("Field");
+  const status = page.getByRole("status");
+
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(input).toBeFocused();
+
+  await field.selectOption("cart.pencil");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+
+  await field.selectOption("cart.notebook");
+  await input.fill("2px");
+  await button(page, "Check test").click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+
+  await input.fill("2");
+  await button(page, "Check test").click();
+  await expect(status).toContainText("Regression caught.");
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+});
+
+test("missing steps keep guidance in status without marking or focusing input", async ({
+  page,
+}) => {
+  await page.goto(cart + "tester");
+  const input = page.getByLabel("Expected value");
+  const status = page.getByRole("status");
+  const check = button(page, "Check test");
+  await input.fill("2px");
+  await check.focus();
+  await check.click();
+  await expect(status).toHaveText(
+    "Add steps and enter a valid expected value for this field.",
+  );
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).not.toBeFocused();
+});
+
+test("search lab preserves hint and keeps empty and text expectations valid", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/stale-search/tester");
+  await button(page, "Load example").click();
+  const input = page.getByLabel("Expected value");
+  const hintId = await input.getAttribute("aria-describedby");
+  expect(hintId).toBeTruthy();
+  await expect(page.locator(`[id="${hintId}"]`)).toHaveText(
+    "Leave blank for no result.",
+  );
+
+  await input.fill("");
+  await button(page, "Check test").click();
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute("aria-describedby", hintId!);
+
+  await input.fill("cat #2");
+  await button(page, "Check test").click();
+  await expect(input).not.toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute("aria-describedby", hintId!);
+});
+
 test("announces session-only storage fallback once without blocking edits", async ({
   page,
 }) => {
