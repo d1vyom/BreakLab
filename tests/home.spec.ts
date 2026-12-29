@@ -199,9 +199,14 @@ test("selecting a role synchronizes artwork, task and destination", async ({
       "href",
       "#/lab/vanishing-cart/" + role,
     );
-    await expect(
-      page.getByRole("img", { name: /Illustration/ }),
-    ).toHaveAttribute("src", "/roles/" + role + ".webp");
+    const art = page.getByRole("img", { name: /Illustration/ });
+    await expect(art).toHaveAttribute("src", "/roles/" + role + ".webp");
+    await expect(art).toHaveJSProperty("complete", true);
+    await expect
+      .poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+        message: role + " illustration should decode",
+      })
+      .toBeGreaterThan(0);
     await page.getByRole("button", { name: "Next role" }).click();
   }
   await page.getByRole("button", { name: "Previous role" }).click();
