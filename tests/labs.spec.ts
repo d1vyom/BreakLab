@@ -66,6 +66,13 @@ for (const lab of [
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
   },
+  {
+    id: "premature-search-result",
+    steps: ["Search ca"],
+    cause: "early",
+    value: "",
+    reviews: [["hide", "reject", "empty"]],
+  },
 ]) {
   test(
     lab.id + " earns all roles with independent evidence",
