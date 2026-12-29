@@ -139,6 +139,52 @@ test("saves independent traces, rejects corrupted records and offers older sourc
   localStorage.setItem(localStorage.key(0)!, "{");
   expect(load(cart).source).toBe(cart.original);
 });
+test("records without a draft preview marker load as Original and keep progress", () => {
+  const p = load(cart);
+  const older = {
+    ...p,
+    source: "draft",
+    traces: { ...p.traces, developer: actions },
+    earned: { ...p.earned, developer: true },
+  };
+  save(older);
+  const k = localStorage.key(0)!;
+  expect(JSON.parse(localStorage.getItem(k)!)).not.toHaveProperty(
+    "draftPreview",
+  );
+  expect(load(cart)).toEqual(older);
+  expect(load(cart).draftPreview).toBeUndefined();
+  // An unreadable marker falls back to Original without losing the draft.
+  localStorage.setItem(k, JSON.stringify({ ...older, draftPreview: "yes" }));
+  expect(load(cart)).toEqual(older);
+});
+test("a draft preview lasts until its source changes, whatever the developer credit", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "first" }));
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: true,
+    }),
+  );
+  expect(load(cart)).toMatchObject({ source: "first", draftPreview: true });
+  expect(load(cart).earned.developer).toBe(false);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  expect(load(cart).draftPreview).toBe(true);
+  act(() => s.result.current.update({ accepted: valid }));
+  expect(load(cart).earned.developer).toBe(false);
+  expect(load(cart).draftPreview).toBe(true);
+  act(() => s.result.current.update({ source: "second" }));
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  s.unmount();
+  expect(load(cart).source).toBe("second");
+  expect(load(cart).draftPreview).toBeUndefined();
+  expect(load(cart).traces.developer).toEqual(actions);
+});
 test("debounces draft for 300 ms and flushes on page hide", () => {
   vi.useFakeTimers();
   const s = renderHook(() => useSession(cart, "developer"));

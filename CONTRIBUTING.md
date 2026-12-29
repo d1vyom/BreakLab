@@ -36,6 +36,27 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+## Trace a failed browser check
+
+Open the failing job in **Checks** and expand the Playwright step. For example, in
+[the WebKit failure on #188](https://github.com/d1vyom/BreakLab/actions/runs/52475140934/job/162336268146),
+the job was `browser (webkit)`. The failure line started with
+`[webkit] › tests/cart.spec.ts:340:1`. The brackets identify the exact project
+within the job. The line number points to the test declaration, while the stack
+trace points to the failing assertion at line 384.
+
+After [setting up the local checks](README.md#check-your-changes), reproduce
+that case on the failing commit (`bbfb3d4`):
+
+```sh
+npm run test:e2e -- --project=webkit tests/cart.spec.ts:340
+```
+
+In your PR, link the job and include the commit, project, test name, failed
+expectation and local rerun result. Here the running status disappeared after
+the attempted Hint click. If the test passes locally, report that too and
+include the CI error instead of claiming a reproduction.
+
 ## Author a lesson
 
 Copy [vanishing-cart](labs/vanishing-cart) to a new folder under `labs/`. Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The catalog discovers folders automatically. Keep examples original, fictional and suitable for distribution under the [MIT license](LICENSE). Get permission before including anyone's public name and GitHub profile.
