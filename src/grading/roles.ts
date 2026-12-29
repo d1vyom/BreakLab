@@ -80,6 +80,18 @@ export function expectation(lab: Lab, test: Assertion) {
   )
     return Number(test.value);
 }
+
+export function hasInvalidExpected(lab: Lab, test: Assertion) {
+  const field = lab.view.fields.find((f) => f.path === test.field);
+  if (
+    !field ||
+    !test.actions.length ||
+    field.format === "first" ||
+    !test.value.trim().length
+  )
+    return false;
+  return expectation(lab, test) === undefined;
+}
 export async function checkTest(
   lab: Lab,
   test: Assertion,
@@ -100,15 +112,20 @@ export async function checkTest(
   const original = await read(lab.original);
   const reference = await read(lab.reference);
   const passed = original !== value && reference === value;
+  const format = lab.view.fields.find((f) => f.path === test.field)?.format;
+  function display(result: string | number) {
+    if (format === "rupees") return "₹" + result;
+    return result === "" ? "No results" : JSON.stringify(result);
+  }
   return {
     passed,
     original,
     reference,
     message:
       "Original " +
-      JSON.stringify(original) +
+      display(original) +
       ", reference " +
-      JSON.stringify(reference) +
+      display(reference) +
       ". " +
       (passed
         ? "Regression caught."

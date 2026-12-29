@@ -324,8 +324,12 @@ function Debrief({ lab }: { lab: Lab }) {
               <a href="#/contribute">Contribute</a>
             )}
             <a href="#/">Library</a>
-            <a href={link(lab, "detective")}>Replay</a>
+            <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
+          <p>
+            Detective keeps your saved evidence. Choose Restart simulation there
+            to start a new trace.
+          </p>
         </>
       )}
       <Tabs lab={lab} p={p} />
@@ -434,6 +438,17 @@ function resolve(hash: string) {
     ),
   };
 }
+// Which header section a route belongs to. Only valid lab routes count as
+// Labs, so an unavailable lab or role marks nothing current.
+function currentSection(hash: string) {
+  if (["#/", "#/labs", "#/how", "#/contribute", "#/faq"].includes(hash))
+    return hash;
+  const match = /^#\/lab\/([^/]+)\/([^/]+)$/.exec(hash);
+  const lab = catalog.find((l) => l.id === match?.[1]);
+  if (lab && (roles.some((r) => r === match?.[2]) || match?.[2] === "debrief"))
+    return "#/labs";
+  return undefined;
+}
 const currentHash = () => {
   const hash = location.hash || "#/";
   return hash.length > 2 && hash.endsWith("/") ? hash.slice(0, -1) : hash;
@@ -494,6 +509,7 @@ export function App() {
     <>
       <Header
         hash={hash}
+        current={currentSection(hash)}
         onCurrentLink={() => focusDestination(hash, true)}
         resume={
           recent.p.visited
