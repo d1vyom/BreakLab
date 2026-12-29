@@ -21,6 +21,7 @@ import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
+import { resultCountText } from "./resultCount";
 import s from "./App.module.css";
 
 const repo = "https://github.com/d1vyom/BreakLab";
@@ -113,6 +114,7 @@ function recentLab() {
 function Library({ directory = false }: { directory?: boolean }) {
   const [difficulty, setDifficulty] = useState("All");
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
@@ -121,6 +123,12 @@ function Library({ directory = false }: { directory?: boolean }) {
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ),
   );
+  const resetFilters = () => {
+    setSearch("");
+    setDifficulty("All");
+    searchRef.current?.focus();
+  };
+  const resultSummary = resultCountText(filtered.length);
   return (
     <section
       className={directory ? s.directory : s.gallery}
@@ -152,6 +160,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         ))}
         {directory && (
           <input
+            ref={searchRef}
             type="search"
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
@@ -160,18 +169,23 @@ function Library({ directory = false }: { directory?: boolean }) {
           />
         )}
       </div>
-      {!filtered.length && (
-        <div role="status">
-          No labs match these filters.{" "}
-          <button
-            onClick={() => {
-              setSearch("");
-              setDifficulty("All");
-            }}
-          >
-            Reset filters
-          </button>
+      {directory ? (
+        <div role="status" aria-live="polite" className={s.resultStatus}>
+          {resultSummary}
+          {filtered.length === 0 && (
+            <>
+              {" "}
+              <button onClick={resetFilters}>Reset filters</button>
+            </>
+          )}
         </div>
+      ) : (
+        !filtered.length && (
+          <div role="status">
+            No labs match these filters.{" "}
+            <button onClick={resetFilters}>Reset filters</button>
+          </div>
+        )
       )}
       <div className={s.cards}>
         {filtered.map((lab) => {
@@ -337,13 +351,13 @@ function Debrief({ lab }: { lab: Lab }) {
   );
 }
 function Contribute() {
-  const people = new Map(
-    labs.flatMap((lab) =>
-      [lab.author, ...(lab.credits ?? [])].map(
-        (person) => [person.url, person.name] as const,
-      ),
-    ),
-  );
+  const people = new Map<string, { url: string; name: string }>();
+  for (const lab of labs) {
+    for (const person of [lab.author, ...(lab.credits ?? [])]) {
+      const key = person.url.toLowerCase();
+      if (!people.has(key)) people.set(key, person);
+    }
+  }
   return (
     <article className={s.paper}>
       <span className={s.meta}>Open source</span>
@@ -388,7 +402,7 @@ function Contribute() {
       </a>
       <h2>Lab authors and contributors</h2>
       <div className={s.people}>
-        {Array.from(people, ([url, name]) => (
+        {Array.from(people.values(), ({ url, name }) => (
           <a key={url} href={url}>
             {name}
             <ArrowUpRight />

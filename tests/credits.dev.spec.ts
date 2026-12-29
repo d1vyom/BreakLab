@@ -142,3 +142,90 @@ for (const width of [320, 1280]) {
     await checkDebrief();
   });
 }
+
+test("Contribute deduplicates contributor profiles case-insensitively while preserving lab credits", async ({
+  page,
+}) => {
+  await page.route("**/src/content/index.ts*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body:
+        (await response.text()) +
+        '\nconst __vc = catalog.find((l) => l.id === "vanishing-cart");' +
+        '\nconst __cb = catalog.find((l) => l.id === "coupon-boundary");' +
+        '\nif (__vc) {' +
+        '\n  __vc.author = { name: "Asha Rao", url: "https://github.com/asha-rao" };' +
+        '\n  __vc.credits = [' +
+        '\n    { name: "Riya Sen", url: "https://github.com/riya-sen", role: "Reviewer" },' +
+        '\n    { name: "Mina Patel", url: "https://github.com/mina-patel", role: "Editor" },' +
+        '\n  ];' +
+        '\n}' +
+        '\nif (__cb) {' +
+        '\n  __cb.author = { name: "ASHA RAO", url: "https://github.com/ASHA-RAO" };' +
+        '\n  __cb.credits = [' +
+        '\n    { name: "Riya (Co)", url: "https://github.com/RIYA-SEN", role: "Co-author" },' +
+        '\n    { name: "Arun Dev", url: "https://github.com/arun-dev", role: "Reviewer" },' +
+        '\n  ];' +
+        '\n}',
+    });
+  });
+
+  await page.goto("/#/contribute");
+  const people = page
+    .getByRole("heading", { name: "Lab authors and contributors" })
+    .locator("+ div");
+  const links = people.getByRole("link");
+  await expect(links.first()).toBeVisible();
+  const hrefs = await links.evaluateAll((els) =>
+    els.map((el) => el.getAttribute("href") ?? ""),
+  );
+
+  expect(hrefs.filter((h) => /^https:\/\/github\.com\/asha-rao$/i.test(h))).toEqual([
+    "https://github.com/asha-rao",
+  ]);
+  expect(hrefs.filter((h) => /^https:\/\/github\.com\/riya-sen$/i.test(h))).toEqual([
+    "https://github.com/riya-sen",
+  ]);
+  expect(hrefs).toContain("https://github.com/mina-patel");
+  expect(hrefs).toContain("https://github.com/arun-dev");
+  expect(hrefs).toContain("https://github.com/Bhavnoor9407");
+  expect(new Set(hrefs.map((h) => h.toLowerCase())).size).toBe(hrefs.length);
+
+  await expect(people.getByRole("link", { name: "Asha Rao", exact: true })).toHaveAttribute(
+    "href",
+    "https://github.com/asha-rao",
+  );
+  await expect(people.getByRole("link", { name: "Riya Sen", exact: true })).toHaveAttribute(
+    "href",
+    "https://github.com/riya-sen",
+  );
+
+  await page.goto("/#/lab/vanishing-cart/debrief");
+  const vcCredits = page.getByRole("region", { name: "Credits" });
+  await expect(vcCredits.getByRole("link", { name: "Asha Rao" })).toHaveAttribute(
+    "href",
+    "https://github.com/asha-rao",
+  );
+  await expect(
+    vcCredits.getByRole("list", { name: "Additional credits" }).getByRole("listitem"),
+  ).toHaveText(["Reviewer: Riya Sen", "Editor: Mina Patel"]);
+  await expect(vcCredits.getByRole("link", { name: "Riya Sen" })).toHaveAttribute(
+    "href",
+    "https://github.com/riya-sen",
+  );
+
+  await page.goto("/#/lab/coupon-boundary/debrief");
+  const cbCredits = page.getByRole("region", { name: "Credits" });
+  await expect(cbCredits.getByRole("link", { name: "ASHA RAO" })).toHaveAttribute(
+    "href",
+    "https://github.com/ASHA-RAO",
+  );
+  await expect(
+    cbCredits.getByRole("list", { name: "Additional credits" }).getByRole("listitem"),
+  ).toHaveText(["Co-author: Riya (Co)", "Reviewer: Arun Dev"]);
+  await expect(cbCredits.getByRole("link", { name: "Riya (Co)" })).toHaveAttribute(
+    "href",
+    "https://github.com/RIYA-SEN",
+  );
+});

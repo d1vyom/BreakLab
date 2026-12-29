@@ -315,6 +315,22 @@ export function validateLab(input: unknown): Lab {
         );
     }),
   );
+  fixtures.forEach((f, i) => {
+    for (let j = 0; j < i; j++) {
+      const other = fixtures[j];
+      if (!same(other.actions, f.actions)) continue;
+      const conflict = f.expected.findIndex(
+        (state, k) => !same(state, other.expected[k]),
+      );
+      if (conflict !== -1) {
+        within(["fixtures", i, "expected", conflict], () => {
+          throw new Error(
+            `Contradicts fixture "${other.id}" on identical actions at event ${conflict + 1} (fixture "${f.id}")`,
+          );
+        });
+      }
+    }
+  });
   check(
     fixtures.some(
       (f) => f.id === lab.example && f.outcomes.original !== "pass",

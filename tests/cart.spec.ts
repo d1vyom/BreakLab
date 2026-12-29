@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 const cart = "/#/lab/vanishing-cart/";
 const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
+const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
@@ -106,6 +107,122 @@ test("developer works without prior roles and syncs across tabs", async ({
   await expect(page.getByLabel("JavaScript draft")).toHaveValue(
     reference.replaceAll("\r", ""),
   );
+});
+
+test("developer previews return after a refresh with their own source", async ({
+  page,
+}) => {
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const badge = app.getByText(/^(Draft|Original)$/);
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+
+  await button(page, "Load example").click();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+
+  await button(page, "Try draft").click();
+  await expect(badge).toHaveText("Draft");
+  await expect(quantity).toHaveText("2");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Draft");
+  await expect(quantity).toHaveText("2");
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+
+test("editing a previewed draft never relabels its old results", async ({
+  page,
+}) => {
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const badge = app.getByText(/^(Draft|Original)$/);
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+  await button(page, "Try draft").click();
+  await expect(quantity).toHaveText("2");
+
+  await draft.fill(reference + "\n// edited");
+  await expect(badge).toHaveText("Original");
+  await expect(evidence).not.toContainText("Reload shop");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+  await button(page, "Plain text").click();
+  await expect(draft).toHaveValue(/\/\/ edited$/);
+});
+
+test("a conflicted tab restores its own draft preview, not the other tab's", async ({
+  page,
+  context,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Try draft").click();
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  await expect(quantity).toHaveText("2");
+
+  const other = await context.newPage();
+  await other.goto(cart + "developer");
+  await button(other, "Plain text").click();
+  const draft = other.getByLabel("JavaScript draft");
+  await draft.fill(original + "\n// other tab");
+  await button(other, "Try draft").click();
+  await expect(other.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(button(page, "Keep this tab")).toBeVisible();
+
+  const roles = page.getByRole("navigation", { name: "Vanishing cart roles" });
+  await roles.getByRole("link", { name: /Tester/ }).click();
+  await roles.getByRole("link", { name: /Developer/ }).click();
+  await expect(page.getByRole("region", { name: /^Evidence/ })).toContainText(
+    "Reload shop",
+  );
+  await expect(app.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(quantity).toHaveText("2");
+});
+
+test("a conflicted reviewer tab replays its trace on its own patch", async ({
+  page,
+  context,
+}) => {
+  const reviewer = "/#/lab/coupon-boundary/reviewer";
+  const app = page.getByRole("region", { name: "Coupon desk" });
+  const discount = app.getByText(/^Discount/).locator("b");
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  await page.goto(reviewer);
+  await button(page, "SAVE10").click();
+  await expect(evidence).toContainText("1. SAVE10");
+  await button(page, "Apply").click();
+  await expect(discount).toHaveText("₹49.9");
+
+  const other = await context.newPage();
+  await other.goto(reviewer);
+  await other
+    .getByRole("combobox", { name: "Patch" })
+    .selectOption({ label: "Patch B · Shift by one paisa" });
+  await expect(button(page, "Keep this tab")).toBeVisible();
+
+  const roles = page.getByRole("navigation", { name: "Coupon boundary roles" });
+  await roles.getByRole("link", { name: /Tester/ }).click();
+  await roles.getByRole("link", { name: /Reviewer/ }).click();
+  await expect(evidence).toContainText("2. Apply");
+  await expect(app.getByText("Patch A · Shift the threshold")).toBeVisible();
+  await expect(discount).toHaveText("₹49.9");
 });
 
 test("tester as last role invalidates earlier developer credit and keeps the learner in the workbench", async ({
@@ -239,7 +356,10 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(run).toBeFocused();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
   );
@@ -256,7 +376,9 @@ test("a failed developer rerun hides prior passes and allows retry", async ({
   const results = page
     .locator("details summary")
     .filter({ hasText: /^(Pass|Fail) ·/ });
-  const passed = page.getByText("Every check passed.");
+  const passed = page.getByText(
+    /Every check passed\. \d+ of \d+ checks passed\./,
+  );
   const credit = page.getByText(/1 of 4 roles/);
   await run.press("Enter");
   await expect(passed).toBeVisible();
@@ -292,7 +414,10 @@ test("reviewer shows the first differing field on failed evidence", async ({
   await button(page, "Run evidence").click();
   await waitForEvidence(page);
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
   );
@@ -318,7 +443,10 @@ test("coupon lab developer shows the exact differing field and values", async ({
   await button(page, "Run checks").click();
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
   );
@@ -331,7 +459,10 @@ test("search lab developer shows the exact differing field and values", async ({
   await button(page, "Run checks").click();
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
   );
@@ -339,17 +470,18 @@ test("search lab developer shows the exact differing field and values", async ({
 
 test("a hint does not cancel a running check and works when idle", async ({
   page,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  // Hold the first real worker request until after the attempted activation.
+  // The preview server serves Vite’s hashed worker bundle, not the dev source.
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let first = true;
-  await page.route("**/src/runner/worker.ts*", async (route) => {
-    if (first) {
-      first = false;
+  let intercepted = false;
+  await page.route("**/assets/worker-*.js", async (route) => {
+    if (!intercepted) {
+      intercepted = true;
       await gate;
     }
     await route.continue();
@@ -365,6 +497,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   });
   try {
     await run.click();
+    await expect.poll(() => intercepted).toBe(true);
     await expect(running).toBeVisible();
     await hint.scrollIntoViewIfNeeded();
     const bounds = (await hint.boundingBox())!;
@@ -384,7 +517,9 @@ test("a hint does not cancel a running check and works when idle", async ({
     await expect(running).toBeVisible();
     await expect(hint).toBeDisabled();
     await run.focus();
-    await page.keyboard.press("Tab");
+    // Option-Tab includes buttons in macOS WebKit's keyboard navigation.
+    const macWebKit = browserName === "webkit" && process.platform === "darwin";
+    await page.keyboard.press(macWebKit ? "Alt+Tab" : "Tab");
     await expect(hint).not.toBeFocused();
     await expect(button(page, "Stop")).toBeFocused();
   } finally {
@@ -595,6 +730,62 @@ test("announces session-only storage fallback once without blocking edits", asyn
   expect(
     additions.some((t) => t.includes("Reproduce the reported symptom first.")),
   ).toBe(true);
+});
+test("developer reports passed and total checks including learner case", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+
+  const status = page.getByRole("status");
+  const results = page
+    .locator("details summary")
+    .filter({ hasText: /^(Pass|Fail) ·/ });
+
+  async function checkSummary() {
+    await button(page, "Run checks").click();
+    await expect(status).toContainText(/\d+ of \d+ checks passed\./);
+
+    const rows = await results.allTextContents();
+    const passed = rows.filter((row) => row.startsWith("Pass ·")).length;
+
+    expect(rows.length).toBeGreaterThan(0);
+    await expect(status).toContainText(
+      `${passed} of ${rows.length} checks passed.`,
+    );
+
+    return { passed, total: rows.length };
+  }
+
+  // Original draft
+  const originalResult = await checkSummary();
+  expect(originalResult.passed).toBeLessThan(originalResult.total);
+  // Fixed draft
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+
+  const fixed = await checkSummary();
+  expect(fixed.passed).toBe(fixed.total);
+  expect(fixed.total).toBe(originalResult.total);
+
+  // Accept a learner regression case
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(status).toContainText("Regression caught.");
+
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(original);
+
+  const acceptedOriginal = await checkSummary();
+  expect(acceptedOriginal.total).toBe(originalResult.total + 1);
+  expect(acceptedOriginal.passed).toBe(originalResult.passed);
+
+  await page.getByLabel("JavaScript draft").fill(reference);
+  const accepted = await checkSummary();
+  expect(accepted.total).toBe(fixed.total + 1);
+  expect(accepted.passed).toBe(accepted.total);
 });
 
 test("abandoned reveal dialog leaves the answer hidden and hiding preserves evidence", async ({

@@ -266,3 +266,18 @@ test("tester explains the 20-step limit and recovers when steps are removed or c
   await expect(button(page, "Clear steps")).toHaveCount(0);
   await expect(add).toBeVisible();
 });
+
+for (const count of [2, 20]) {
+  test(`clearing ${count} steps returns keyboard focus to the picker`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto("/#/lab/vanishing-cart/tester");
+    for (let i = 0; i < count; i++) await button(page, "Add step").click();
+
+    await button(page, "Clear steps").press("Enter");
+    await expect(page.getByLabel("Next step")).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Remove step / })).toHaveCount(0);
+    await expect(button(page, "Clear steps")).toHaveCount(0);
+  });
+}
