@@ -275,10 +275,7 @@ describe("GitHub adapter for /assign", () => {
 
   const repo = "https://api.github.com/repos/d1vyom/BreakLab";
   const assigned = (page: number) =>
-    repo +
-    "/issues?state=open&assignee=learner&page=" +
-    page +
-    "&per_page=100";
+    repo + "/issues?state=open&assignee=learner&page=" + page + "&per_page=100";
   const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
     fetchMock.mock.calls.map(([url, init]) => [
       init.method,
