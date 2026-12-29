@@ -329,12 +329,16 @@ export function Workbench({
       if (!cases) return;
       setResults(cases);
       if (isDev) {
+        const passedCount = cases.filter((r) => r.passed).length;
+        const totalCount = cases.length;
         const passed = cases.every((r) => r.passed);
+        const summary = `${passedCount} of ${totalCount} checks passed.`;
+
         finish({
           passed,
           message: passed
-            ? "Every check passed."
-            : "Some checks failed. Inspect the first mismatch below.",
+            ? `Every check passed. ${summary}`
+            : `Some checks failed. ${summary} Inspect the first mismatch below.`,
         });
       }
     });

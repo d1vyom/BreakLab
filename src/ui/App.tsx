@@ -351,13 +351,13 @@ function Debrief({ lab }: { lab: Lab }) {
   );
 }
 function Contribute() {
-  const people = new Map(
-    labs.flatMap((lab) =>
-      [lab.author, ...(lab.credits ?? [])].map(
-        (person) => [person.url, person.name] as const,
-      ),
-    ),
-  );
+  const people = new Map<string, { url: string; name: string }>();
+  for (const lab of labs) {
+    for (const person of [lab.author, ...(lab.credits ?? [])]) {
+      const key = person.url.toLowerCase();
+      if (!people.has(key)) people.set(key, person);
+    }
+  }
   return (
     <article className={s.paper}>
       <span className={s.meta}>Open source</span>
@@ -402,7 +402,7 @@ function Contribute() {
       </a>
       <h2>Lab authors and contributors</h2>
       <div className={s.people}>
-        {Array.from(people, ([url, name]) => (
+        {Array.from(people.values(), ({ url, name }) => (
           <a key={url} href={url}>
             {name}
             <ArrowUpRight />

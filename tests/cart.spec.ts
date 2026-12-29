@@ -356,7 +356,10 @@ test("keyboard focus stays on Run during and after failed checks", async ({
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(run).toBeFocused();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
   );
@@ -373,7 +376,9 @@ test("a failed developer rerun hides prior passes and allows retry", async ({
   const results = page
     .locator("details summary")
     .filter({ hasText: /^(Pass|Fail) ·/ });
-  const passed = page.getByText("Every check passed.");
+  const passed = page.getByText(
+    /Every check passed\. \d+ of \d+ checks passed\./,
+  );
   const credit = page.getByText(/1 of 4 roles/);
   await run.press("Enter");
   await expect(passed).toBeVisible();
@@ -409,7 +414,10 @@ test("reviewer shows the first differing field on failed evidence", async ({
   await button(page, "Run evidence").click();
   await waitForEvidence(page);
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
   );
@@ -435,7 +443,10 @@ test("coupon lab developer shows the exact differing field and values", async ({
   await button(page, "Run checks").click();
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
   );
@@ -448,7 +459,10 @@ test("search lab developer shows the exact differing field and values", async ({
   await button(page, "Run checks").click();
   await expect(page.getByText(/Some checks failed/)).toBeVisible();
   await expect(
-    page.locator("details summary").filter({ hasText: /^Fail ·/ }).first(),
+    page
+      .locator("details summary")
+      .filter({ hasText: /^Fail ·/ })
+      .first(),
   ).toHaveText(
     'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
   );
@@ -716,4 +730,60 @@ test("announces session-only storage fallback once without blocking edits", asyn
   expect(
     additions.some((t) => t.includes("Reproduce the reported symptom first.")),
   ).toBe(true);
+});
+test("developer reports passed and total checks including learner case", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+
+  const status = page.getByRole("status");
+  const results = page
+    .locator("details summary")
+    .filter({ hasText: /^(Pass|Fail) ·/ });
+
+  async function checkSummary() {
+    await button(page, "Run checks").click();
+    await expect(status).toContainText(/\d+ of \d+ checks passed\./);
+
+    const rows = await results.allTextContents();
+    const passed = rows.filter((row) => row.startsWith("Pass ·")).length;
+
+    expect(rows.length).toBeGreaterThan(0);
+    await expect(status).toContainText(
+      `${passed} of ${rows.length} checks passed.`,
+    );
+
+    return { passed, total: rows.length };
+  }
+
+  // Original draft
+  const originalResult = await checkSummary();
+  expect(originalResult.passed).toBeLessThan(originalResult.total);
+  // Fixed draft
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+
+  const fixed = await checkSummary();
+  expect(fixed.passed).toBe(fixed.total);
+  expect(fixed.total).toBe(originalResult.total);
+
+  // Accept a learner regression case
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(status).toContainText("Regression caught.");
+
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(original);
+
+  const acceptedOriginal = await checkSummary();
+  expect(acceptedOriginal.total).toBe(originalResult.total + 1);
+  expect(acceptedOriginal.passed).toBe(originalResult.passed);
+
+  await page.getByLabel("JavaScript draft").fill(reference);
+  const accepted = await checkSummary();
+  expect(accepted.total).toBe(fixed.total + 1);
+  expect(accepted.passed).toBe(accepted.total);
 });
