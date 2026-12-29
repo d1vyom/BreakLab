@@ -81,8 +81,7 @@ export function Workbench({
   } = useSession(lab, role);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]);
-  const [draft, setDraft] = useState(false),
-    [plain, setPlain] = useState(false),
+  const [plain, setPlain] = useState(false),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
@@ -148,7 +147,8 @@ export function Workbench({
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
     isDev = role === "developer",
-    isTest = role === "tester";
+    isTest = role === "tester",
+    draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
   function clear() {
@@ -182,7 +182,7 @@ export function Workbench({
     const current = isReview
       ? candidate.source
       : useDraft
-        ? p.source
+        ? snapshot().progress.source
         : lab.original;
     return execute(async () => {
       const snapshots = await operate(
@@ -191,15 +191,13 @@ export function Workbench({
           ? undefined
           : () => ({
               traces: { ...p.traces, [role]: actions },
+              ...(isDev ? { draftPreview: useDraft || undefined } : {}),
               ...(role === "detective" && p.event > actions.length
                 ? { event: 0 }
                 : {}),
             }),
       );
-      if (snapshots) {
-        setRows(snapshots);
-        setDraft(useDraft);
-      }
+      if (snapshots) setRows(snapshots);
     });
   }
   // Library and debrief read storage during render, before session cleanup.
@@ -212,7 +210,10 @@ export function Workbench({
   }, [snapshot, update]);
   useEffect(() => {
     // Reconstructing a saved preview must not send a second cross-tab edit.
-    if (trace.length) void play(trace, false, patch, true);
+    // Read the snapshot because a pending conflict replaces the first render.
+    const { traces, draftPreview } = snapshot().progress;
+    if (traces[role].length)
+      void play(traces[role], isDev && !!draftPreview, patch, true);
   }, []);
   useEffect(() => {
     if (expectedInvalid) expectedInputRef.current?.focus();
@@ -222,16 +223,12 @@ export function Workbench({
       return report("Draft exceeds the 16 KiB limit. Shorten your change.");
     if (p.source === value) return;
     edit({ source: value });
-    if (draft) {
-      setDraft(false);
-      setRows([]);
-    }
+    if (draft) setRows([]);
   }
   function resetView() {
     setRows([]);
     setResults([]);
     setShow(false);
-    setDraft(false);
     clear();
   }
   function openDebriefIfReady() {

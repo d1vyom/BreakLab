@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 const cart = "/#/lab/vanishing-cart/";
 const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
+const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
@@ -106,6 +107,93 @@ test("developer works without prior roles and syncs across tabs", async ({
   await expect(page.getByLabel("JavaScript draft")).toHaveValue(
     reference.replaceAll("\r", ""),
   );
+});
+
+test("developer previews return after a refresh with their own source", async ({
+  page,
+}) => {
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const badge = app.getByText(/^(Draft|Original)$/);
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+
+  await button(page, "Load example").click();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+
+  await button(page, "Try draft").click();
+  await expect(badge).toHaveText("Draft");
+  await expect(quantity).toHaveText("2");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Draft");
+  await expect(quantity).toHaveText("2");
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+
+test("editing a previewed draft never relabels its old results", async ({
+  page,
+}) => {
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const badge = app.getByText(/^(Draft|Original)$/);
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+  await button(page, "Try draft").click();
+  await expect(quantity).toHaveText("2");
+
+  await draft.fill(reference + "\n// edited");
+  await expect(badge).toHaveText("Original");
+  await expect(evidence).not.toContainText("Reload shop");
+  await page.reload();
+  await expect(evidence).toContainText("Reload shop");
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("0");
+  await button(page, "Plain text").click();
+  await expect(draft).toHaveValue(/\/\/ edited$/);
+});
+
+test("a conflicted tab restores its own draft preview, not the other tab's", async ({
+  page,
+  context,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Try draft").click();
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  await expect(quantity).toHaveText("2");
+
+  const other = await context.newPage();
+  await other.goto(cart + "developer");
+  await button(other, "Plain text").click();
+  const draft = other.getByLabel("JavaScript draft");
+  await draft.fill(original + "\n// other tab");
+  await button(other, "Try draft").click();
+  await expect(other.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(button(page, "Keep this tab")).toBeVisible();
+
+  const roles = page.getByRole("navigation", { name: "Vanishing cart roles" });
+  await roles.getByRole("link", { name: /Tester/ }).click();
+  await roles.getByRole("link", { name: /Developer/ }).click();
+  await expect(page.getByRole("region", { name: /^Evidence/ })).toContainText(
+    "Reload shop",
+  );
+  await expect(app.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(quantity).toHaveText("2");
 });
 
 test("tester as last role invalidates earlier developer credit and keeps the learner in the workbench", async ({
