@@ -199,9 +199,14 @@ test("selecting a role synchronizes artwork, task and destination", async ({
       "href",
       "#/lab/vanishing-cart/" + role,
     );
-    await expect(
-      page.getByRole("img", { name: /Illustration/ }),
-    ).toHaveAttribute("src", "/roles/" + role + ".webp");
+    const art = page.getByRole("img", { name: /Illustration/ });
+    await expect(art).toHaveAttribute("src", "/roles/" + role + ".webp");
+    await expect(art).toHaveJSProperty("complete", true);
+    await expect
+      .poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+        message: role + " illustration should decode",
+      })
+      .toBeGreaterThan(0);
     await page.getByRole("button", { name: "Next role" }).click();
   }
   await page.getByRole("button", { name: "Previous role" }).click();
@@ -231,4 +236,20 @@ test("mobile navigation, filtered directory and recovery", async ({ page }) => {
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "All", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Vanishing cart", exact: true }),
+  ).toBeFocused();
+
+  await page.getByRole("searchbox").fill("no lab matches this");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(page.getByRole("searchbox")).toHaveValue("");
 });

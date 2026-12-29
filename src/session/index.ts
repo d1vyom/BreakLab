@@ -32,6 +32,8 @@ const schema = z.strictObject({
   visited: z.int().nonnegative(),
   source: z.string().refine(fitsSource),
   traces: z.strictObject(byRole(trace)),
+  // Set only while the Developer trace previews the current source.
+  draftPreview: z.literal(true).optional().catch(undefined),
   hints: z.strictObject(byRole(z.int().min(0).max(3))),
   earned: z.strictObject(byRole(z.boolean())),
   event: z.int().min(0).max(20),
@@ -165,7 +167,12 @@ export function fitsSource(source: string) {
 export function editSource(p: Progress, source: string): Progress {
   return source === p.source
     ? p
-    : { ...p, source, earned: { ...p.earned, developer: false } };
+    : {
+        ...p,
+        source,
+        draftPreview: undefined,
+        earned: { ...p.earned, developer: false },
+      };
 }
 
 // Keep unresolved edits local to this tab until the learner chooses a version.
