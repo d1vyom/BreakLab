@@ -820,6 +820,7 @@ test("abandoned reveal dialog leaves the answer hidden and hiding preserves evid
   await expect(removed).toHaveCount(0);
   await expect(events).toHaveText(traceBefore);
   await expect(events.first()).toBeVisible();
+  await expect(events.nth(1)).toBeVisible();
   await expect(credit).toBeVisible();
 
   const freshContext = await browser.newContext();
@@ -857,6 +858,7 @@ test("abandoned reveal dialog leaves the answer hidden and hiding preserves evid
     await expect(fresh.getByText("Removed", { exact: true })).toHaveCount(0);
     await expect(freshEvents).toHaveText(freshTrace);
     await expect(freshEvents.first()).toBeVisible();
+    await expect(freshEvents.nth(1)).toBeVisible();
     await expect(fresh.getByText(/0 of 4 roles/)).toBeVisible();
   } finally {
     await freshContext.close();
