@@ -324,8 +324,12 @@ function Debrief({ lab }: { lab: Lab }) {
               <a href="#/contribute">Contribute</a>
             )}
             <a href="#/">Library</a>
-            <a href={link(lab, "detective")}>Replay</a>
+            <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
+          <p>
+            Detective keeps your saved evidence. Choose Restart simulation there
+            to start a new trace.
+          </p>
         </>
       )}
       <Tabs lab={lab} p={p} />

@@ -363,3 +363,19 @@ test("completed coupon debrief displays the accepted rupee expectation", async (
   await expect(page.getByText("Selected field: Discount")).toBeVisible();
   await expect(page.getByText("Expected value: ₹50")).toBeVisible();
 });
+
+test("returning to Detective preserves the trace and earned roles", async ({
+  page,
+}) => {
+  await completeCart(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByText(/Choose Restart simulation/)).toBeVisible();
+  await page.getByRole("link", { name: "Return to Detective" }).press("Enter");
+  await expect(page).toHaveURL(/vanishing-cart\/detective$/);
+  await expect(page.getByText("Evidence · 3 events")).toBeVisible();
+  await expect(page.getByLabel("First unexpected event")).toHaveValue("3");
+  await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
+  await button(page, "Restart simulation").click();
+  await expect(page.getByText("Evidence · 0 events")).toBeVisible();
+  await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
+});
