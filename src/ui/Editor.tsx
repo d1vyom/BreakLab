@@ -13,6 +13,7 @@ const extensions = [
 
 function clampOffset(text: string, offset: number) {
   const clamped = Math.max(0, Math.min(offset, text.length));
+  // Avoid splitting a UTF-16 surrogate pair if clamping against a shorter doc.
   if (
     clamped > 0 &&
     clamped < text.length &&

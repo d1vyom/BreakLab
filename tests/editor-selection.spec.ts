@@ -8,6 +8,14 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+function readCodeMirrorText(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll(".cm-content .cm-line")]
+      .map((line) => line.textContent ?? "")
+      .join("\n"),
+  );
+}
+
 async function selectSubstringInCodeMirror(page: Page, target: string) {
   const offsets = await page.evaluate((needle) => {
     const root = document.querySelector(".cm-content");
@@ -103,7 +111,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await page.keyboard.press("Tab");
   await expect(textarea).toBeFocused();
 
-  // Switch back to CodeMirror, type at the restored position, and verify text.
+  // Switch back to CodeMirror, confirm draft text and credit are intact, type, and verify text.
   await textarea.evaluate(
     (el: HTMLTextAreaElement, range: [number, number]) => {
       el.focus();
@@ -113,6 +121,8 @@ test("preserves mid-file selection and focus across mode switches and supports T
   );
   await button(page, "Code editor").click();
   await expect(cm).toBeFocused();
+  expect(await readCodeMirrorText(page)).toBe(draft);
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
   await page.keyboard.type("updated");
 
   await button(page, "Plain text").click();
@@ -120,6 +130,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await expect(textarea).toHaveValue(
     draft.slice(0, start) + "updated" + draft.slice(end),
   );
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
 });
 
 test("preserves selection across mode switches in multiline non-ASCII and emoji drafts", async ({
@@ -152,9 +163,11 @@ test("preserves selection across mode switches in multiline non-ASCII and emoji 
     [start, end] as [number, number],
   );
 
-  // Switch Plain text -> CodeMirror -> Plain text and verify exact UTF-16 offsets.
+  // Switch Plain text -> CodeMirror -> Plain text and verify draft, credit, and exact UTF-16 offsets.
   await button(page, "Code editor").click();
   await expect(cm).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(draft);
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
   await button(page, "Plain text").click();
   await expect(textarea).toBeVisible();
   expect(
@@ -164,6 +177,7 @@ test("preserves selection across mode switches in multiline non-ASCII and emoji 
     ]),
   ).toEqual([start, end]);
   await expect(textarea).toBeFocused();
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
 
   await page.keyboard.type("ok");
   await expect(textarea).toHaveValue(
