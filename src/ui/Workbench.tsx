@@ -37,6 +37,7 @@ import type { Action, State } from "../runner/engine";
 import { Tabs, Count, Diff, next, title, link } from "./App";
 import { Simulation, Evidence, actionLabel } from "./Simulation";
 import { Steps } from "./Steps";
+import type { DraftSelection } from "./Editor";
 import s from "./App.module.css";
 const Editor = lazy(() => import("./Editor"));
 const headings = {
@@ -92,6 +93,42 @@ export function Workbench({
   const expectedErrorId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const focusOriginRef = useRef<Element | null>(null);
+  const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    if (!plain || !pendingSelectionRef.current || !textareaRef.current) return;
+    const el = textareaRef.current;
+    const { anchor, head } = pendingSelectionRef.current;
+    pendingSelectionRef.current = null;
+    focusOriginRef.current = null;
+    el.focus();
+    el.setSelectionRange(
+      Math.min(anchor, head),
+      Math.max(anchor, head),
+      anchor > head ? "backward" : "forward",
+    );
+  }, [plain]);
+  function toggleEditorMode() {
+    focusOriginRef.current = document.activeElement;
+    if (plain) {
+      const el = textareaRef.current;
+      pendingSelectionRef.current = el
+        ? el.selectionDirection === "backward"
+          ? { anchor: el.selectionEnd, head: el.selectionStart }
+          : { anchor: el.selectionStart, head: el.selectionEnd }
+        : null;
+    } else {
+      if (captureSelectionRef.current) {
+        pendingSelectionRef.current = captureSelectionRef.current();
+        captureSelectionRef.current = null;
+      }
+    }
+    setPlain(!plain);
+  }
   useEffect(() => {
     if (status === "session-only") {
       if (!announcedSessionOnly.current) {
@@ -635,13 +672,14 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>Escape then Tab to leave the editor.</small>
-                  <button onClick={() => setPlain(!plain)}>
+                  <button onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
                 <div className={s.editor}>
                   {plain ? (
                     <textarea
+                      ref={textareaRef}
                       spellCheck={false}
                       aria-label="JavaScript draft"
                       rows={14}
@@ -656,6 +694,9 @@ export function Workbench({
                         onLimit={() =>
                           report("Draft exceeds the 16 KiB limit.")
                         }
+                        selectionRef={pendingSelectionRef}
+                        captureSelectionRef={captureSelectionRef}
+                        focusOriginRef={focusOriginRef}
                       />
                     </Suspense>
                   )}
