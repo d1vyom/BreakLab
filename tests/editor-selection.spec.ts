@@ -221,7 +221,7 @@ test("preserves selection and respects user focus while the lazy editor is loadi
     await route.continue();
   });
 
-  await page.goto(devUrl);
+  await page.goto(devUrl, { waitUntil: "domcontentloaded" });
   const cm = page.locator(codeMirrorSelector);
   const textarea = page.locator(textareaSelector);
   const loading = page.getByText("Loading editor…");
