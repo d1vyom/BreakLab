@@ -80,6 +80,18 @@ export function expectation(lab: Lab, test: Assertion) {
   )
     return Number(test.value);
 }
+
+export function hasInvalidExpected(lab: Lab, test: Assertion) {
+  const field = lab.view.fields.find((f) => f.path === test.field);
+  if (
+    !field ||
+    !test.actions.length ||
+    field.format === "first" ||
+    !test.value.trim().length
+  )
+    return false;
+  return expectation(lab, test) === undefined;
+}
 export async function checkTest(
   lab: Lab,
   test: Assertion,

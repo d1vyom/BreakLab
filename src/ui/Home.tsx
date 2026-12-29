@@ -61,10 +61,13 @@ const links = [
 
 export function Header({
   hash,
+  current,
   resume,
   onCurrentLink,
 }: {
   hash: string;
+  /** Nav url for the current section; lab pages belong to Labs. */
+  current?: string;
   resume?: string;
   onCurrentLink: () => void;
 }) {
@@ -149,7 +152,7 @@ export function Header({
               key={url}
               href={url}
               tabIndex={0}
-              aria-current={url === hash ? "page" : undefined}
+              aria-current={url === (current ?? hash) ? "page" : undefined}
             >
               {name}
             </a>
