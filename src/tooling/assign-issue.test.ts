@@ -269,3 +269,74 @@ describe("/unassign", () => {
     );
   });
 });
+
+describe("GitHub adapter for /assign", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const repo = "https://api.github.com/repos/d1vyom/BreakLab";
+  const assigned = (page: number) =>
+    repo + "/issues?state=open&assignee=learner&page=" + page + "&per_page=100";
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([url, init]) => [
+      init.method,
+      url,
+      init.body && JSON.parse(init.body),
+    ]);
+
+  it("pages through assigned items, assigns, then confirms in a comment", async () => {
+    const pulls = Array.from({ length: 100 }, (_, i) => ({
+      number: i + 100,
+      pull_request: {},
+    }));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json(pulls))
+      .mockResolvedValueOnce(Response.json([{ number: 10 }]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(
+        Response.json(
+          { ...open, assignees: [{ login: "learner" }] },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token"));
+
+    expect(sent(fetchMock)).toEqual([
+      ["GET", repo + "/issues/23", undefined],
+      ["GET", assigned(1), undefined],
+      ["GET", assigned(2), undefined],
+      ["GET", repo + "/issues/23", undefined],
+      ["POST", repo + "/issues/23/assignees", { assignees: ["learner"] }],
+      [
+        "POST",
+        repo + "/issues/23/comments",
+        {
+          body:
+            "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+            starLine,
+        },
+      ],
+    ]);
+    for (const [, init] of fetchMock.mock.calls)
+      expect(init.headers.Authorization).toBe("Bearer test-token");
+  });
+
+  it("reports the status and path of a failed request without claiming success", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json(open))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token")),
+    ).rejects.toThrow("GitHub API returned HTTP 403 for /issues/23/assignees");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
