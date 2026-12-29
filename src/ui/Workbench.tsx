@@ -94,6 +94,7 @@ export function Workbench({
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
@@ -119,8 +120,10 @@ export function Workbench({
           : { anchor: el.selectionStart, head: el.selectionEnd }
         : null;
     } else {
-      pendingSelectionRef.current = captureSelectionRef.current?.() ?? null;
-      captureSelectionRef.current = null;
+      if (captureSelectionRef.current) {
+        pendingSelectionRef.current = captureSelectionRef.current();
+        captureSelectionRef.current = null;
+      }
     }
     setPlain(!plain);
   }
@@ -667,7 +670,7 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>Escape then Tab to leave the editor.</small>
-                  <button onClick={toggleEditorMode}>
+                  <button ref={toggleRef} onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
@@ -691,6 +694,7 @@ export function Workbench({
                         }
                         selectionRef={pendingSelectionRef}
                         captureSelectionRef={captureSelectionRef}
+                        toggleRef={toggleRef}
                       />
                     </Suspense>
                   )}

@@ -199,3 +199,80 @@ test("preserves selection across mode switches in multiline non-ASCII and emoji 
     updated.slice(0, afterRocket) + "!" + updated.slice(afterRocket),
   );
 });
+
+test("preserves selection and respects user focus while the lazy editor is loading", async ({
+  page,
+}) => {
+  const draft = [
+    "function step(state, action) {",
+    "  const next = state;",
+    "  return next;",
+    "}",
+  ].join("\n");
+  const start = draft.indexOf("next");
+  const end = start + "next".length;
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/Editor-*.js", async (route) => {
+    await gate;
+    await route.continue();
+  });
+
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const loading = page.getByText("Loading editor…");
+  await expect(loading).toBeVisible();
+
+  try {
+    // Switch to plain text before CodeMirror loads and set a mid-file selection.
+    await button(page, "Plain text").click();
+    await textarea.fill(draft);
+    await textarea.evaluate(
+      (el: HTMLTextAreaElement, range: [number, number]) => {
+        el.focus();
+        el.setSelectionRange(range[0], range[1]);
+      },
+      [start, end] as [number, number],
+    );
+
+    // Switching to CodeMirror and back before it loads must preserve the selection.
+    await button(page, "Code editor").click();
+    await expect(loading).toBeVisible();
+    await button(page, "Plain text").click();
+    await expect(textarea).toBeFocused();
+    expect(
+      await textarea.evaluate((el: HTMLTextAreaElement) => [
+        el.selectionStart,
+        el.selectionEnd,
+      ]),
+    ).toEqual([start, end]);
+
+    // Switching to CodeMirror and focusing another control before it loads must not steal focus.
+    await button(page, "Code editor").click();
+    await expect(loading).toBeVisible();
+    const hint = button(page, "Hint 1 of 3");
+    await hint.focus();
+    await expect(hint).toBeFocused();
+
+    release();
+    await expect(cm).toBeVisible();
+    await expect(hint).toBeFocused();
+    await expect(cm).not.toBeFocused();
+
+    // The selection was still restored inside CodeMirror.
+    await button(page, "Plain text").click();
+    await expect(textarea).toBeFocused();
+    expect(
+      await textarea.evaluate((el: HTMLTextAreaElement) => [
+        el.selectionStart,
+        el.selectionEnd,
+      ]),
+    ).toEqual([start, end]);
+  } finally {
+    release();
+  }
+});

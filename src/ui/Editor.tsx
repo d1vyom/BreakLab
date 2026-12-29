@@ -35,12 +35,27 @@ export function readEditorSelection(view: EditorView): DraftSelection {
 export function restoreEditorSelection(
   view: EditorView,
   selection: DraftSelection,
+  focus = true,
 ) {
   const text = view.state.doc.toString();
   const anchor = clampOffset(text, selection.anchor);
   const head = clampOffset(text, selection.head);
   view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
-  view.focus();
+  if (focus) view.focus();
+}
+
+function shouldRestoreFocus(
+  view: EditorView,
+  toggleButton?: HTMLButtonElement | null,
+) {
+  const active = document.activeElement;
+  return (
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    active === toggleButton ||
+    view.dom.contains(active)
+  );
 }
 
 export default function Editor({
@@ -49,12 +64,14 @@ export default function Editor({
   onLimit,
   selectionRef,
   captureSelectionRef,
+  toggleRef,
 }: {
   value: string;
   onChange: (s: string) => void;
   onLimit: () => void;
   selectionRef?: RefObject<DraftSelection | null>;
   captureSelectionRef?: RefObject<(() => DraftSelection | null) | null>;
+  toggleRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const pendingSelectionRef = useRef(selectionRef?.current ?? null);
   useEffect(() => {
@@ -70,7 +87,11 @@ export default function Editor({
           captureSelectionRef.current = () => readEditorSelection(view);
         }
         if (pendingSelectionRef.current) {
-          restoreEditorSelection(view, pendingSelectionRef.current);
+          restoreEditorSelection(
+            view,
+            pendingSelectionRef.current,
+            shouldRestoreFocus(view, toggleRef?.current),
+          );
         }
       }}
       extensions={[
