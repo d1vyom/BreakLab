@@ -339,17 +339,18 @@ test("search lab developer shows the exact differing field and values", async ({
 
 test("a hint does not cancel a running check and works when idle", async ({
   page,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  // Hold the first real worker request until after the attempted activation.
+  // The preview server serves Vite’s hashed worker bundle, not the dev source.
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let first = true;
-  await page.route("**/src/runner/worker.ts*", async (route) => {
-    if (first) {
-      first = false;
+  let intercepted = false;
+  await page.route("**/assets/worker-*.js", async (route) => {
+    if (!intercepted) {
+      intercepted = true;
       await gate;
     }
     await route.continue();
@@ -365,6 +366,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   });
   try {
     await run.click();
+    await expect.poll(() => intercepted).toBe(true);
     await expect(running).toBeVisible();
     await hint.scrollIntoViewIfNeeded();
     const bounds = (await hint.boundingBox())!;
@@ -384,7 +386,9 @@ test("a hint does not cancel a running check and works when idle", async ({
     await expect(running).toBeVisible();
     await expect(hint).toBeDisabled();
     await run.focus();
-    await page.keyboard.press("Tab");
+    // Option-Tab includes buttons in macOS WebKit's keyboard navigation.
+    const macWebKit = browserName === "webkit" && process.platform === "darwin";
+    await page.keyboard.press(macWebKit ? "Alt+Tab" : "Tab");
     await expect(hint).not.toBeFocused();
     await expect(button(page, "Stop")).toBeFocused();
   } finally {
