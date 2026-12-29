@@ -294,6 +294,12 @@ test("completed debrief keeps the accepted cart case across reload and later dra
   await expectAcceptedCart(page);
 
   await page.goto(cart + "tester");
+  await button(page, "Clear steps").press("Enter");
+  await expect(page.getByLabel("Next step")).toBeFocused();
+  await page.goto(cart + "debrief");
+  await expectAcceptedCart(page);
+  await page.goto(cart + "tester");
+  await button(page, "Use replay").click();
   await page.getByLabel("Expected value").fill("0");
   await page.goto(cart + "debrief");
   await expect(page.getByText("Expected value: 2")).toBeVisible();
