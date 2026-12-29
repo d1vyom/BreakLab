@@ -20,6 +20,20 @@ These are example scopes. Check availability on GitHub.
 | JavaScript | Design a cart variant that restores only one product | Include a mixed cart counterexample and a passing control |
 | Platform | Propose another declarative control | Agree on a schema, keyboard behavior and invalid-input tests before implementation |
 
+Assignment queue and manual assignment
+
+The GitHub Actions workflow serializes assignment requests using `concurrency: group: breaklab-issue-assignment, queue: max`. Only one request processes at a time. When two people post `/assign` on the same issue, they wait in the queue and are handled sequentially.
+
+Before assigning, the worker rechecks the issue state in `src/tooling/assign-issue.ts:99`:
+```
+const latest = unavailable(await api.getIssue(number), login);
+```
+This ensures a maintainer's change is not overwritten while the worker counted assigned issues.
+
+If the assignment fails (GitHub returns `false`), the reply says: "GitHub could not assign you to this issue. Please ask a maintainer for help." It does not name the current assignee; check the issue's Assignees list on GitHub to see who is assigned. Re-running `/assign` is not a verification step: it is a separate request that assigns the requester when the issue has no assignee and carries the `self-assign` label, after the current assignee finishes or is unassigned.
+
+A maintainer can manually assign a contributor to an issue without the contributor losing their place. The contributor should not `/unassign` themselves just because a maintainer assigned them. Do not promise a specific queue delay — the concurrency group serializes requests but timing varies. Do not run live automation tests on contributors; the `/assign`/`/unassign` workflow is for automated processing of those commands.
+
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
 ## Author a lesson

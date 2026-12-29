@@ -1,5 +1,11 @@
 import { Guide, Header, Hero } from "./Home";
-import { useState, useLayoutEffect, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -120,7 +126,7 @@ function Library({ directory = false }: { directory?: boolean }) {
       className={directory ? s.directory : s.gallery}
       aria-label="Lab library"
     >
-      <div className={s.catalogHead}>
+      <div className={s.catalogHead} data-reveal={!directory || undefined}>
         {directory ? (
           <h1>Debugging labs</h1>
         ) : (
@@ -318,8 +324,12 @@ function Debrief({ lab }: { lab: Lab }) {
               <a href="#/contribute">Contribute</a>
             )}
             <a href="#/">Library</a>
-            <a href={link(lab, "detective")}>Replay</a>
+            <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
+          <p>
+            Detective keeps your saved evidence. Choose Restart simulation there
+            to start a new trace.
+          </p>
         </>
       )}
       <Tabs lab={lab} p={p} />
@@ -428,6 +438,17 @@ function resolve(hash: string) {
     ),
   };
 }
+// Which header section a route belongs to. Only valid lab routes count as
+// Labs, so an unavailable lab or role marks nothing current.
+function currentSection(hash: string) {
+  if (["#/", "#/labs", "#/how", "#/contribute", "#/faq"].includes(hash))
+    return hash;
+  const match = /^#\/lab\/([^/]+)\/([^/]+)$/.exec(hash);
+  const lab = catalog.find((l) => l.id === match?.[1]);
+  if (lab && (roles.some((r) => r === match?.[2]) || match?.[2] === "debrief"))
+    return "#/labs";
+  return undefined;
+}
 const currentHash = () => {
   const hash = location.hash || "#/";
   return hash.length > 2 && hash.endsWith("/") ? hash.slice(0, -1) : hash;
@@ -436,29 +457,60 @@ function onHashChange(change: () => void) {
   window.addEventListener("hashchange", change);
   return () => window.removeEventListener("hashchange", change);
 }
+function focusDestination(hash: string, animate: boolean) {
+  const section =
+    hash === "#/how" || hash === "#/faq"
+      ? document.getElementById(hash.slice(2))
+      : null;
+  const heading = section ?? document.querySelector("h1");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  const smooth =
+    animate &&
+    window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  const behavior = smooth ? "smooth" : "instant";
+  if (section) section.scrollIntoView({ behavior });
+  else window.scrollTo({ top: 0, left: 0, behavior });
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
   const recent = recentLab();
+  const home = ["#/", "#/how", "#/faq"].includes(hash);
+  const wasHome = useRef(false);
+  const main = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const section =
-      hash === "#/how" || hash === "#/faq"
-        ? document.getElementById(hash.slice(2))
-        : null;
-    const h = section ?? document.querySelector("h1");
-    if (h) {
-      h.tabIndex = -1;
-      h.focus({ preventScroll: true });
-    }
     document.title = heading + " · BreakLab";
-    if (section) section.scrollIntoView();
-    else window.scrollTo(0, 0);
-  }, [hash, heading]);
+    focusDestination(hash, wasHome.current && home);
+    wasHome.current = home;
+  }, [hash, heading, home]);
+  useEffect(() => {
+    if (!home || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.setAttribute("data-entered", "");
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -24px" },
+    );
+    main.current
+      ?.querySelectorAll("[data-reveal]:not([data-entered])")
+      .forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [home]);
   return (
     <>
       <Header
         hash={hash}
+        current={currentSection(hash)}
+        onCurrentLink={() => focusDestination(hash, true)}
         resume={
           recent.p.visited
             ? link(recent.lab, next(recent.p) ? recent.p.lastRole : "debrief")
@@ -466,8 +518,9 @@ export function App() {
         }
       />
       <main
-        className={["#/", "#/how", "#/faq"].includes(hash) ? s.home : undefined}
-        key={["#/", "#/how", "#/faq"].includes(hash) ? "home" : hash}
+        ref={main}
+        className={home ? s.home : s.page}
+        key={home ? "home" : hash}
       >
         {page}
       </main>
