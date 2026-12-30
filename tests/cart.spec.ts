@@ -99,7 +99,6 @@ test("developer works without prior roles and syncs across tabs", async ({
   await button(page, "Plain text").click();
   const other = await context.newPage();
   await other.goto(cart + "developer");
-  await button(other, "Plain text").click();
   await other.getByLabel("JavaScript draft").fill(reference);
   await button(other, "Run checks").click();
   await expect(other.getByText(/1 of 4 roles/)).toBeVisible();
@@ -161,7 +160,6 @@ test("editing a previewed draft never relabels its old results", async ({
   await expect(evidence).toContainText("Reload shop");
   await expect(badge).toHaveText("Original");
   await expect(quantity).toHaveText("0");
-  await button(page, "Plain text").click();
   await expect(draft).toHaveValue(/\/\/ edited$/);
 });
 
@@ -179,7 +177,6 @@ test("a conflicted tab restores its own draft preview, not the other tab's", asy
 
   const other = await context.newPage();
   await other.goto(cart + "developer");
-  await button(other, "Plain text").click();
   const draft = other.getByLabel("JavaScript draft");
   await draft.fill(original + "\n// other tab");
   await button(other, "Try draft").click();
@@ -775,7 +772,6 @@ test("developer reports passed and total checks including learner case", async (
   await expect(status).toContainText("Regression caught.");
 
   await page.goto(cart + "developer");
-  await button(page, "Plain text").click();
   await page.getByLabel("JavaScript draft").fill(original);
 
   const acceptedOriginal = await checkSummary();
@@ -786,6 +782,67 @@ test("developer reports passed and total checks including learner case", async (
   const accepted = await checkSummary();
   expect(accepted.total).toBe(fixed.total + 1);
   expect(accepted.passed).toBe(accepted.total);
+});
+
+test("simulation enforces the 20-event cap and recovers on restart", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const evidence = page.getByRole("region", { name: /^Evidence/ });
+  const heading = evidence.getByRole("heading", { level: 2 });
+  const entries = evidence.locator("ol > li");
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const limitMessage = app.getByText(
+    "20 event limit reached. Restart to try again.",
+    { exact: true },
+  );
+  const controlNames = [
+    "Add notebook",
+    "Add pencil",
+    "Reload shop",
+    "Clear cart",
+  ];
+
+  for (let i = 0; i < 10; i++) {
+    await app
+      .getByRole("button", { name: "Add notebook", exact: true })
+      .click();
+    await expect(entries).toHaveCount(i * 2 + 1);
+    await expect(quantity).toHaveText("1");
+    await app.getByRole("button", { name: "Reload shop", exact: true }).click();
+    await expect(entries).toHaveCount(i * 2 + 2);
+    await expect(quantity).toHaveText("0");
+  }
+
+  await expect(heading).toHaveText("Evidence · 20 events");
+  await expect(entries).toHaveCount(20);
+  await expect(entries.first()).toContainText("1. Add notebook");
+  await expect(entries.last()).toContainText("20. Reload shop");
+  await expect(limitMessage).toBeVisible();
+  for (const name of controlNames) {
+    await expect(app.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+
+  await button(page, "Restart simulation").click();
+  await expect(limitMessage).toHaveCount(0);
+  for (const name of controlNames) {
+    await expect(app.getByRole("button", { name, exact: true })).toBeEnabled();
+  }
+  await expect(heading).toHaveText("Evidence · 0 events");
+  await expect(entries).toHaveCount(0);
+  await expect(
+    evidence.getByText(
+      "Use the app to record an event. Watch how the values change here.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+
+  await app.getByRole("button", { name: "Add notebook", exact: true }).click();
+  await expect(heading).toHaveText("Evidence · 1 event");
+  await expect(entries).toHaveCount(1);
+  await expect(entries.first()).toContainText("1. Add notebook");
+  await expect(quantity).toHaveText("1");
 });
 
 test("abandoned reveal dialog leaves the answer hidden and hiding preserves evidence", async ({

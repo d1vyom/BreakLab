@@ -283,4 +283,11 @@ test("the featured completed lab names its debrief on a narrow screen", async ({
   }
   expect(names.filter((n) => n.startsWith("View debrief"))).toHaveLength(1);
   await expectUniqueNames(page, names);
+
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Resume", exact: true }),
+  ).toHaveAttribute("href", "#/lab/coupon-boundary/debrief");
 });

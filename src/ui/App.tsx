@@ -16,7 +16,7 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
-import { load, roles, type Role, type Progress } from "../session";
+import { load, onWrite, roles, type Role, type Progress } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { actionLabel } from "./Simulation";
@@ -111,9 +111,44 @@ function recentLab() {
   return entries.find((e) => next(e.p)) ?? entries[0];
 }
 
+const difficulties = ["All", ...new Set(labs.map((l) => l.difficulty))];
+// Filters stay on the history entry so Back restores them; new visits show all.
+function savedFilters() {
+  const { difficulty, search } = history.state ?? {};
+  return {
+    difficulty: difficulties.includes(difficulty) ? difficulty : "All",
+    search: typeof search === "string" ? search : "",
+  };
+}
+
 function Library({ directory = false }: { directory?: boolean }) {
-  const [difficulty, setDifficulty] = useState("All");
-  const [search, setSearch] = useState("");
+  const saved = directory ? savedFilters() : undefined;
+  const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
+  const [search, setSearch] = useState(saved?.search ?? "");
+  const savedAt = useRef(0);
+  // Spaced out: past the browser's replaceState limit, Chromium ignores link clicks.
+  useEffect(() => {
+    if (!directory) return;
+    const save = () => history.replaceState({ difficulty, search }, "");
+    const timer = setTimeout(
+      () => {
+        savedAt.current = Date.now();
+        save();
+      },
+      Math.max(0, savedAt.current + 200 - Date.now()),
+    );
+    // A link or reload can leave before the timer fires.
+    const follow = ({ target }: MouseEvent) => {
+      if (target instanceof Element && target.closest("a")) save();
+    };
+    window.addEventListener("click", follow, true);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("click", follow, true);
+      window.removeEventListener("beforeunload", save);
+    };
+  }, [directory, difficulty, search]);
   const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
@@ -149,7 +184,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         )}
       </div>
       <div className={s.filters}>
-        {["All", ...new Set(labs.map((l) => l.difficulty))].map((d) => (
+        {difficulties.map((d) => (
           <button
             key={d}
             aria-pressed={d === difficulty}
@@ -489,11 +524,16 @@ function focusDestination(hash: string, animate: boolean) {
   else window.scrollTo({ top: 0, left: 0, behavior });
 }
 
+function resumeTarget() {
+  const { lab, p } = recentLab();
+  return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const recent = recentLab();
+  const resume = useSyncExternalStore(onWrite, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);
@@ -525,11 +565,7 @@ export function App() {
         hash={hash}
         current={currentSection(hash)}
         onCurrentLink={() => focusDestination(hash, true)}
-        resume={
-          recent.p.visited
-            ? link(recent.lab, next(recent.p) ? recent.p.lastRole : "debrief")
-            : undefined
-        }
+        resume={resume}
       />
       <main
         ref={main}

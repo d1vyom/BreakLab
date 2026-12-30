@@ -81,15 +81,30 @@ function read(k: string) {
     return null;
   }
 }
-export function save(progress: Progress): void {
-  const k = key(progress);
-  const raw = JSON.stringify(progress);
+// A tab gets no storage event for its own writes.
+const writeListeners = new Set<() => void>();
+const wrote = () => writeListeners.forEach((listener) => listener());
+export function onWrite(listener: () => void) {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+}
+function write(k: string, raw: string) {
   try {
     localStorage.setItem(k, raw);
     fallback.delete(k);
   } catch {
     fallback.set(k, raw);
   }
+}
+export function save(progress: Progress): void {
+  write(key(progress), JSON.stringify(progress));
+  wrote();
+}
+// Outside every lab's prefix, so clearing lab data keeps the preference.
+const editorKey = "breaklab:editor";
+export const prefersPlainText = () => read(editorKey) === "plain";
+export function savePlainText(plain: boolean): void {
+  write(editorKey, plain ? "plain" : "code");
 }
 export function load(lab: Lab): Progress {
   try {
@@ -272,6 +287,7 @@ function controller(lab: Lab, role: Role) {
     for (const k of [...fallback.keys()]) {
       if (k.startsWith(prefix)) fallback.delete(k);
     }
+    wrote();
     conflicts.delete(key(lab));
     baseline = null;
     const freshProgress = fresh(lab);
