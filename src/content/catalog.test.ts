@@ -433,6 +433,7 @@ test("rejects contradictory expected snapshots for identical fixture sequences r
   const base = lab.fixtures.find((f) => f.id === lab.example)!;
   const clone = structuredClone(base);
   clone.id = "duplicate-conflict";
+  clone.title = "Duplicate conflict";
   clone.actions = clone.actions.map((action) =>
     Object.fromEntries(Object.entries(action).reverse()),
   );
@@ -472,6 +473,7 @@ test("allows compatible duplicate fixture sequences with reordered JSON keys", (
   const base = lab.fixtures.find((f) => f.id === lab.example)!;
   const clone = structuredClone(base);
   clone.id = "duplicate-compatible";
+  clone.title = "Duplicate compatible";
   clone.actions = clone.actions.map((action) =>
     Object.fromEntries(Object.entries(action).reverse()),
   );
