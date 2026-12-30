@@ -249,6 +249,36 @@ test("selecting a role synchronizes artwork, task and destination", async ({
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
 });
 
+test("role explorer supports End, Home and arrow wraparound keys", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Explore roles" });
+  const panel = page.getByRole("tabpanel");
+  const detective = tabs.getByRole("tab", { name: /Detective/ });
+  const reviewer = tabs.getByRole("tab", { name: /Reviewer/ });
+  const selected = tabs.getByRole("tab", { selected: true });
+
+  const moves: Array<[string, typeof detective, string]> = [
+    ["End", reviewer, "reviewer"],
+    ["Home", detective, "detective"],
+    ["ArrowLeft", reviewer, "reviewer"],
+    ["ArrowRight", detective, "detective"],
+  ];
+
+  await detective.focus();
+  for (const [key, expectedTab, role] of moves) {
+    await page.keyboard.press(key);
+    await expect(expectedTab).toBeFocused();
+    await expect(selected).toHaveCount(1);
+    await expect(expectedTab).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("link")).toHaveAttribute(
+      "href",
+      "#/lab/vanishing-cart/" + role,
+    );
+  }
+});
+
 const titles = (page: Page) => page.locator("article h2");
 const cartCards = ["Cart at capacity", "The half-restored order"];
 async function expectFilters(page: Page, search: string, difficulty: string) {
