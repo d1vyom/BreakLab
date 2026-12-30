@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 const devUrl = "/#/lab/vanishing-cart/developer";
 const textareaSelector = 'textarea[aria-label="JavaScript draft"]';
@@ -275,4 +276,119 @@ test("preserves selection and respects user focus while the lazy editor is loadi
   } finally {
     release();
   }
+});
+
+test("remembers plain text across roles, reloads and labs without changing progress", async ({
+  page,
+  browser,
+}) => {
+  const reference = readFileSync(
+    "labs/vanishing-cart/reference.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const credit = page.getByText(/1 of 4 roles/);
+  await expect(cm).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await textarea.fill(reference);
+  await button(page, "Run checks").click();
+  await expect(credit).toBeVisible();
+
+  await button(page, "Code editor").click();
+  await expect(cm).toBeVisible();
+  await button(page, "Plain text").click();
+  await expect(textarea).toHaveValue(reference);
+  await expect(credit).toBeVisible();
+
+  const expectRestored = async () => {
+    await expect(textarea).toBeVisible();
+    await expect(cm).toHaveCount(0);
+    await expect(textarea).toHaveValue(reference);
+    await expect(credit).toBeVisible();
+    // A remembered mode must not steal focus from the page heading.
+    await expect(page.locator("h1")).toBeFocused();
+  };
+  const roles = page.getByRole("navigation", { name: "Vanishing cart roles" });
+  await roles.getByRole("link", { name: /Tester/ }).click();
+  await expect(textarea).toHaveCount(0);
+  await roles.getByRole("link", { name: /Developer/ }).click();
+  await expectRestored();
+  await page.reload();
+  await expectRestored();
+
+  const start = reference.indexOf("notebook: 0");
+  const end = start + "notebook: 0".length;
+  await textarea.evaluate(
+    (el: HTMLTextAreaElement, range: [number, number]) => {
+      el.focus();
+      el.setSelectionRange(range[0], range[1]);
+    },
+    [start, end] as [number, number],
+  );
+  await button(page, "Code editor").click();
+  await expect(cm).toBeFocused();
+  await page.keyboard.type("kept");
+  await button(page, "Plain text").click();
+  await expect(textarea).toHaveValue(
+    reference.slice(0, start) + "kept" + reference.slice(end),
+  );
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Clear lab data").click();
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+  await page.reload();
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(page.locator("h1")).toContainText("Coupon boundary");
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+
+  const context = await browser.newContext();
+  try {
+    const freshPage = await context.newPage();
+    await freshPage.goto(devUrl);
+    await expect(freshPage.locator(codeMirrorSelector)).toBeVisible();
+    await expect(freshPage.locator(textareaSelector)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("keeps the editor usable when preference storage is blocked", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+  });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  await expect(cm).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await textarea.fill("// short draft");
+  const roles = page.getByRole("navigation", { name: "Vanishing cart roles" });
+  await roles.getByRole("link", { name: /Tester/ }).click();
+  await expect(textarea).toHaveCount(0);
+  await roles.getByRole("link", { name: /Developer/ }).click();
+  await expect(textarea).toHaveValue("// short draft");
+  await expect(cm).toHaveCount(0);
+
+  // Nothing could be persisted, so a reload starts from the default again.
+  await page.reload();
+  await expect(cm).toBeVisible();
+  await expect(textarea).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

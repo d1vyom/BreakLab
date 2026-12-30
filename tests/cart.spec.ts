@@ -99,7 +99,6 @@ test("developer works without prior roles and syncs across tabs", async ({
   await button(page, "Plain text").click();
   const other = await context.newPage();
   await other.goto(cart + "developer");
-  await button(other, "Plain text").click();
   await other.getByLabel("JavaScript draft").fill(reference);
   await button(other, "Run checks").click();
   await expect(other.getByText(/1 of 4 roles/)).toBeVisible();
@@ -161,7 +160,6 @@ test("editing a previewed draft never relabels its old results", async ({
   await expect(evidence).toContainText("Reload shop");
   await expect(badge).toHaveText("Original");
   await expect(quantity).toHaveText("0");
-  await button(page, "Plain text").click();
   await expect(draft).toHaveValue(/\/\/ edited$/);
 });
 
@@ -179,7 +177,6 @@ test("a conflicted tab restores its own draft preview, not the other tab's", asy
 
   const other = await context.newPage();
   await other.goto(cart + "developer");
-  await button(other, "Plain text").click();
   const draft = other.getByLabel("JavaScript draft");
   await draft.fill(original + "\n// other tab");
   await button(other, "Try draft").click();
@@ -775,7 +772,6 @@ test("developer reports passed and total checks including learner case", async (
   await expect(status).toContainText("Regression caught.");
 
   await page.goto(cart + "developer");
-  await button(page, "Plain text").click();
   await page.getByLabel("JavaScript draft").fill(original);
 
   const acceptedOriginal = await checkSummary();

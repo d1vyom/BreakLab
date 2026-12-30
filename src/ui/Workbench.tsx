@@ -19,6 +19,8 @@ import type { Lab } from "../content";
 import {
   useSession,
   fitsSource,
+  prefersPlainText,
+  savePlainText,
   roles,
   type Role,
   type Progress,
@@ -81,7 +83,7 @@ export function Workbench({
   } = useSession(lab, role);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]);
-  const [plain, setPlain] = useState(false),
+  const [plain, setPlain] = useState(prefersPlainText),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
@@ -127,6 +129,7 @@ export function Workbench({
       }
     }
     setPlain(!plain);
+    savePlainText(!plain);
   }
   useEffect(() => {
     if (status === "session-only") {
