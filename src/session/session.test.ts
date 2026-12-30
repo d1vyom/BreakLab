@@ -186,6 +186,27 @@ test("a draft preview lasts until its source changes, whatever the developer cre
   act(() => s.result.current.update({ accepted: valid }));
   expect(load(cart).earned.developer).toBe(false);
   expect(load(cart).draftPreview).toBe(true);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: undefined,
+    }),
+  );
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  expect(load(cart)).toMatchObject({
+    source: "first",
+    accepted: valid,
+    earned: { developer: true },
+  });
+  expect(
+    JSON.parse(localStorage.getItem(localStorage.key(0)!)!),
+  ).not.toHaveProperty("draftPreview");
+  act(() => s.result.current.update({ draftPreview: true }));
   act(() => s.result.current.update({ source: "second" }));
   expect(s.result.current.progress.draftPreview).toBeUndefined();
   s.unmount();
