@@ -844,3 +844,44 @@ test("simulation enforces the 20-event cap and recovers on restart", async ({
   await expect(entries.first()).toContainText("1. Add notebook");
   await expect(quantity).toHaveText("1");
 });
+
+test("Restore original keeps the draft when dismissed and persists when accepted", async ({
+  page,
+}) => {
+  const prompt = "Replace this draft with the original function?";
+  const expectedOriginal = original.replaceAll("\r", "");
+  const edited = "// custom draft\n" + expectedOriginal;
+  const saved = page.getByText("Saved on this device", { exact: true });
+
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(edited);
+  await expect(draft).toHaveValue(edited);
+  await expect(saved).toBeVisible();
+
+  const dialogs: Array<{ type: string; message: string }> = [];
+  page.once("dialog", async (dialog) => {
+    dialogs.push({ type: dialog.type(), message: dialog.message() });
+    await dialog.dismiss();
+  });
+  await button(page, "Restore original").click();
+  expect(dialogs).toEqual([{ type: "confirm", message: prompt }]);
+  await expect(draft).toHaveValue(edited);
+  await expect(saved).toBeVisible();
+
+  page.once("dialog", async (dialog) => {
+    dialogs.push({ type: dialog.type(), message: dialog.message() });
+    await dialog.accept();
+  });
+  await button(page, "Restore original").click();
+  expect(dialogs).toEqual([
+    { type: "confirm", message: prompt },
+    { type: "confirm", message: prompt },
+  ]);
+  await expect(draft).toHaveValue(expectedOriginal);
+  await expect(saved).toBeVisible();
+
+  await page.reload();
+  await expect(draft).toHaveValue(expectedOriginal);
+});
