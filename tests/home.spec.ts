@@ -113,6 +113,31 @@ test("section navigation and FAQ work with browser history", async ({
   await expect(page.locator("#how")).toBeFocused();
 });
 
+test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "FAQ", exact: true }).click();
+  await expect(page.locator("#faq")).toBeFocused();
+
+  const firstQuestion = page.getByText("Do I need to know JavaScript?");
+  const firstAnswer = page.getByText(/Start with Detective to reproduce a bug/);
+  const secondQuestion = page.getByText("Where is my progress saved?");
+
+  await page.keyboard.press("Tab");
+  await expect(firstQuestion).toBeFocused();
+  await expect(firstAnswer).toBeHidden();
+
+  await page.keyboard.press("Enter");
+  await expect(firstAnswer).toBeVisible();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Space");
+  await expect(firstAnswer).toBeHidden();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(secondQuestion).toBeFocused();
+});
+
 test("the header resumes the role saved by the current visit", async ({
   page,
 }) => {
@@ -247,6 +272,36 @@ test("selecting a role synchronizes artwork, task and destination", async ({
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: "Resume", exact: true }),
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
+});
+
+test("role explorer supports End, Home and arrow wraparound keys", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Explore roles" });
+  const panel = page.getByRole("tabpanel");
+  const detective = tabs.getByRole("tab", { name: /Detective/ });
+  const reviewer = tabs.getByRole("tab", { name: /Reviewer/ });
+  const selected = tabs.getByRole("tab", { selected: true });
+
+  const moves: Array<[string, typeof detective, string]> = [
+    ["End", reviewer, "reviewer"],
+    ["Home", detective, "detective"],
+    ["ArrowLeft", reviewer, "reviewer"],
+    ["ArrowRight", detective, "detective"],
+  ];
+
+  await detective.focus();
+  for (const [key, expectedTab, role] of moves) {
+    await page.keyboard.press(key);
+    await expect(expectedTab).toBeFocused();
+    await expect(selected).toHaveCount(1);
+    await expect(expectedTab).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("link")).toHaveAttribute(
+      "href",
+      "#/lab/vanishing-cart/" + role,
+    );
+  }
 });
 
 const titles = (page: Page) => page.locator("article h2");
