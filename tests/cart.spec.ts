@@ -140,6 +140,41 @@ test("developer previews return after a refresh with their own source", async ({
   await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
 });
 
+test("visiting another role keeps checks running until another tab edits progress", async ({
+  page,
+  context,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let intercepted = false;
+  await page.route("**/assets/worker-*.js", async (route) => {
+    intercepted = true;
+    await gate;
+    await route.continue();
+  });
+  await page.goto(cart + "developer");
+  const run = button(page, "Run checks");
+  const keep = button(page, "Keep this tab");
+  const other = await context.newPage();
+  try {
+    await run.press("Enter");
+    await expect.poll(() => intercepted).toBe(true);
+    await other.goto(cart + "tester");
+    await expect(other.getByLabel("Expected value")).toBeVisible();
+    await expect(button(page, "Stop")).toBeVisible();
+    await expect(keep).toHaveCount(0);
+    await expect(run).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(run).toBeFocused();
+  await other.getByLabel("Expected value").fill("2");
+  await expect(keep).toBeVisible();
+});
+
 test("editing a previewed draft never relabels its old results", async ({
   page,
 }) => {
@@ -263,6 +298,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByRole("link", { name: "Continue to Developer" }).click();
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
+  await button(other, "Hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
   await expect(page.getByRole("status")).toHaveText(
@@ -336,6 +372,7 @@ test("completion during a tab conflict announces no hidden destination", async (
   await page.goto(cart + "detective");
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
+  await button(other, "Hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await diagnoseCart(page);
   await expect(page.getByRole("status")).toHaveText(
