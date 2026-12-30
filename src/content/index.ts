@@ -211,6 +211,13 @@ export function controls(lab: Lab, trace: Action[]) {
 function check(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(message);
 }
+export function actionLabel(lab: Lab, actions: Action[], i: number) {
+  return (
+    controls(lab, actions.slice(0, i)).find((c) => same(c.action, actions[i]))
+      ?.label ?? "Invalid step"
+  );
+}
+
 export function validateActions(lab: Lab, trace: Action[]) {
   check(Array.isArray(trace) && trace.length <= MAX_ACTIONS, "Invalid trace length");
   for (let i = 0; i < trace.length; i++) {

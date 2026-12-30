@@ -1,4 +1,5 @@
 import {
+  actionLabel,
   observe,
   same,
   validateActions,
@@ -208,6 +209,7 @@ export type CaseResult = {
   expected: State;
   source: string;
   diff?: string;
+  actionLabel?: string;
 };
 
 export async function suite(
@@ -254,6 +256,7 @@ export async function suite(
       step: i + 1,
       actual: actual[i],
       expected: expected[i],
+      ...(mismatch >= 0 ? { actionLabel: actionLabel(lab, actions, i) } : {}),
       ...(diff !== undefined ? { diff } : {}),
     });
   }

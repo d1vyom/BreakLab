@@ -1,9 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
-import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
+import { actionLabel, controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
-import { actionLabel } from "./Simulation";
 import s from "./App.module.css";
 
 export function Steps({

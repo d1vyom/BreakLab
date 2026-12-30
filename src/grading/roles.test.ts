@@ -29,6 +29,29 @@ test("suite stops immediately when execution is aborted", async () => {
   expect(calls).toBe(1);
 });
 
+test("suite uses the learner's own steps to label the first mismatch", async () => {
+  const actions = [...cart.fixtures[0].actions];
+  actions.unshift(actions[0]);
+  const rows = await suite(
+    cart,
+    cart.original,
+    { actions, field: "cart.notebook", value: "3" },
+    new AbortController().signal,
+    undefined,
+    execute,
+  );
+
+  expect(rows.find((row) => row.id === "twice")).toMatchObject({
+    step: 3,
+    actionLabel: "Reload shop",
+  });
+  expect(rows.find((row) => row.id === "@learner")).toMatchObject({
+    step: 4,
+    actionLabel: "Reload shop",
+    diff: "cart.notebook",
+  });
+});
+
 test("firstDiff returns null for equal objects and values", () => {
   expect(firstDiff({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 })).toBeNull();
   expect(firstDiff(null, null)).toBeNull();
