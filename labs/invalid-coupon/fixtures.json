@@ -1,0 +1,249 @@
+[
+  {
+    "id": "invalid",
+    "title": "INVALID at ₹501",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "discount",
+        "value": 5010
+      },
+      "reject-all": "pass"
+    }
+  },
+  {
+    "id": "valid",
+    "title": "Valid SAVE10 at ₹501",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": {
+        "step": 3,
+        "path": "discount",
+        "value": 0
+      }
+    }
+  },
+  {
+    "id": "empty",
+    "title": "Apply without a code",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": "pass"
+    }
+  },
+  {
+    "id": "below",
+    "title": "SAVE10 below ₹500",
+    "actions": [
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": "pass"
+    }
+  },
+  {
+    "id": "switch",
+    "title": "Switch SAVE10 to INVALID",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 5,
+        "path": "discount",
+        "value": 5010
+      },
+      "reject-all": {
+        "step": 3,
+        "path": "discount",
+        "value": 0
+      }
+    }
+  },
+  {
+    "id": "boundary",
+    "title": "SAVE10 at exactly ₹500",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 5000
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": {
+        "step": 3,
+        "path": "discount",
+        "value": 0
+      }
+    }
+  }
+]
