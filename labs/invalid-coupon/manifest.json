@@ -1,0 +1,54 @@
+{
+  "id": "invalid-coupon",
+  "revision": 1,
+  "author": {
+    "name": "poojamm06",
+    "url": "https://github.com/poojamm06"
+  },
+  "title": "Invalid coupon discount",
+  "difficulty": "Easy",
+  "concept": "Validation",
+  "report": "I entered the code INVALID on a ₹501 order. Why did checkout give me a ₹50.10 discount?",
+  "hints": [
+    "Compare Apply at ₹501 with no code, with INVALID, and with SAVE10.",
+    "Both INVALID and SAVE10 earn ₹50.10 at ₹501, while an empty code earns ₹0. That means the check only notices whether a code is present.",
+    "Instead of checking for a non-empty code, compare state.code directly against \"SAVE10\" while keeping the 50000 paise minimum."
+  ],
+  "causes": [
+    {
+      "id": "any-code",
+      "label": "Checkout accepts any non-empty coupon code instead of matching SAVE10."
+    },
+    {
+      "id": "threshold",
+      "label": "Checkout skips the ₹500 minimum subtotal check."
+    },
+    {
+      "id": "reset",
+      "label": "Switching away from SAVE10 fails to reset the previous discount."
+    }
+  ],
+  "cause": "any-code",
+  "reasons": [
+    {
+      "id": "blocks-valid",
+      "label": "Rejecting every coupon blocks the legitimate SAVE10 discount."
+    },
+    {
+      "id": "allows-invalid",
+      "label": "It still gives a discount when the code is INVALID."
+    },
+    {
+      "id": "exact-match",
+      "label": "It matches SAVE10 exactly while keeping the ₹500 minimum."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": [
+      "discount"
+    ]
+  },
+  "example": "invalid",
+  "debrief": "Checking only that a coupon string is non-empty treats INVALID the same as SAVE10. Use an exact match (state.code === \"SAVE10\" && state.subtotal >= 50000) so only the valid code earns 10% off at or above ₹500 (50000 paise). Rejecting an invalid coupon is different from rejecting every coupon: a patch that always returns ₹0 stops the INVALID bug, but breaks the legitimate SAVE10 discount at ₹500 and ₹501. Always pair an invalid-input test with a valid-code control, an empty-code control, and a below-threshold control."
+}
