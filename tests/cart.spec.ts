@@ -885,3 +885,80 @@ test("Restore original keeps the draft when dismissed and persists when accepted
   await page.reload();
   await expect(draft).toHaveValue(expectedOriginal);
 });
+
+async function completeCartLab(page: Page) {
+  await diagnoseCart(page);
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  await page.getByRole("link", { name: /Continue to Tester/ }).click();
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/2 of 4 roles/)).toBeVisible();
+  await page.getByRole("link", { name: /Continue to Developer/ }).click();
+  await expect(page.getByText(/2 of 4 roles/)).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+  await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
+  await button(page, "Run evidence").click();
+  await waitForEvidence(page);
+  await button(page, "Submit review").click();
+
+  await expect(page).toHaveURL(/debrief$/);
+  const debriefHeading = page.getByRole("heading", { name: /debrief/i });
+  await expect(debriefHeading).toBeVisible();
+  await expect(debriefHeading).toBeFocused();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+
+  await page.goto(cart + "detective");
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "debrief");
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+}
+
+test("completes a lab across hash navigation when localStorage is blocked", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+  });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+
+  await page.goto(cart + "detective");
+  await expect(
+    page.getByText("Session only · Storage unavailable").first(),
+  ).toBeVisible();
+  await completeCartLab(page);
+
+  await page.reload();
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("normal storage keeps a completed lab across reload (control)", async ({
+  page,
+}) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+
+  await page.goto(cart + "detective");
+  await completeCartLab(page);
+
+  await page.reload();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
