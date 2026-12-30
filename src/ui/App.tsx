@@ -538,11 +538,20 @@ function resumeTarget() {
   return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
 }
 
+function onProgress(listener: () => void) {
+  const stop = onWrite(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    stop();
+    window.removeEventListener("storage", listener);
+  };
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const resume = useSyncExternalStore(onWrite, resumeTarget);
+  const resume = useSyncExternalStore(onProgress, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);

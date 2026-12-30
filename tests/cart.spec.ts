@@ -228,7 +228,9 @@ test("an open Library refreshes when another tab saves progress", async ({
 }) => {
   await page.goto("/#/");
   const card = page.locator("article").filter({ hasText: "Vanishing cart" });
+  const header = page.locator("header");
   await expect(card).toContainText("0 of 4 roles complete");
+  await expect(header.getByRole("link", { name: "Start a lab" })).toBeVisible();
   const other = await context.newPage();
   await other.goto(cart + "detective");
   await button(other, "Add notebook").click();
@@ -241,6 +243,9 @@ test("an open Library refreshes when another tab saves progress", async ({
   await expect(
     card.getByRole("link", { name: "Resume Detective: Vanishing cart" }),
   ).toBeVisible();
+  await expect(
+    header.getByRole("link", { name: "Resume", exact: true }),
+  ).toHaveAttribute("href", /vanishing-cart/);
   await other.goto("/#/lab/coupon-boundary/tester");
   await expect(
     page
