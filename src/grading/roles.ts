@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   observe,
   same,
@@ -9,6 +10,26 @@ import { run } from "../runner/client";
 import { EngineError, type Action, type State } from "../runner/engine";
 
 export type Assertion = { actions: Action[]; field: string; value: string };
+
+function stateMessage(row: State, issue: z.core.$ZodIssue) {
+  if (issue.code === "unrecognized_keys") {
+    const key = issue.keys[0].replace(/[\p{Cc}\p{Cf}]/gu, "");
+    const name = key.length > 40 ? key.slice(0, 39) + "…" : key;
+    return `Unexpected field ${[...issue.path, name || '""'].join(".")}.`;
+  }
+  const field = issue.path.join(".") || "state";
+  let value: unknown = row;
+  for (const key of issue.path) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
+      return `Missing field ${field}.`;
+    value = (value as State)[String(key)];
+  }
+  if (issue.code === "invalid_type") {
+    const article = /^[aeiou]/.test(issue.expected) ? "an" : "a";
+    return `${field} must be ${article} ${issue.expected}.`;
+  }
+  return `Invalid value for ${field}.`;
+}
 
 export async function replay(
   lab: Lab,
@@ -26,8 +47,13 @@ export async function replay(
   rows.forEach((row, i) => {
     try {
       validateState(lab, row);
-    } catch {
-      throw new EngineError("invalid-state", i + 1);
+    } catch (error) {
+      if (!(error instanceof z.ZodError)) throw error;
+      throw new EngineError(
+        "invalid-state",
+        i + 1,
+        stateMessage(row, error.issues[0]),
+      );
     }
   });
   return rows;
