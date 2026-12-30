@@ -16,7 +16,14 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
-import { load, onWrite, roles, type Role, type Progress } from "../session";
+import {
+  load,
+  onWrite,
+  roles,
+  useSavedProgress,
+  type Role,
+  type Progress,
+} from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { actionLabel } from "./Simulation";
@@ -122,6 +129,7 @@ function savedFilters() {
 }
 
 function Library({ directory = false }: { directory?: boolean }) {
+  useSavedProgress(labs);
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
@@ -304,6 +312,7 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   );
 }
 function Debrief({ lab }: { lab: Lab }) {
+  useSavedProgress(labs);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),

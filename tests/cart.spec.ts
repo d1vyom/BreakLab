@@ -222,6 +222,69 @@ test("a conflicted reviewer tab replays its trace on its own patch", async ({
   await expect(discount).toHaveText("₹49.9");
 });
 
+test("an open Library refreshes when another tab saves progress", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/");
+  const card = page.locator("article").filter({ hasText: "Vanishing cart" });
+  await expect(card).toContainText("0 of 4 roles complete");
+  const other = await context.newPage();
+  await other.goto(cart + "detective");
+  await button(other, "Add notebook").click();
+  await button(other, "Reload shop").click();
+  await other.getByLabel("First unexpected event").selectOption("2");
+  await other.getByLabel("Likely cause").selectOption("restore");
+  await button(other, "Check diagnosis").click();
+  await expect(other.getByText(/1 of 4 roles/)).toBeVisible();
+  await expect(card).toContainText("1 of 4 roles complete");
+  await expect(
+    card.getByRole("link", { name: "Resume Detective: Vanishing cart" }),
+  ).toBeVisible();
+  await other.goto("/#/lab/coupon-boundary/tester");
+  await expect(
+    page
+      .locator("article")
+      .first()
+      .getByRole("link", { name: "Resume Tester: Coupon boundary" }),
+  ).toBeVisible();
+});
+
+test("an open Debrief refreshes when another tab saves progress", async ({
+  page,
+  context,
+}) => {
+  await page.goto(cart + "debrief");
+  await expect(
+    page.getByRole("link", { name: "Resume Detective" }),
+  ).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(cart + "detective");
+  await expect(button(other, "Add notebook")).toBeVisible();
+  await other.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) =>
+      k.startsWith("breaklab:v1:vanishing-cart:"),
+    )!;
+    const progress = JSON.parse(localStorage.getItem(key)!);
+    progress.accepted = {
+      actions: [{ type: "add", sku: "notebook" }, { type: "reload" }],
+      field: "cart.notebook",
+      value: "1",
+    };
+    for (const role of Object.keys(progress.earned))
+      progress.earned[role] = true;
+    for (const review of Object.values<{ passed: boolean }>(progress.reviews))
+      review.passed = true;
+    localStorage.setItem(key, JSON.stringify(progress));
+  });
+  await expect(page.getByText("4 of 4 roles complete")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Accepted regression test steps" }),
+  ).toContainText("Reload shop");
+  await other.evaluate(() => localStorage.clear());
+  await expect(page.getByText("0 of 4 roles complete")).toBeVisible();
+});
+
 test("tester as last role invalidates earlier developer credit and keeps the learner in the workbench", async ({
   page,
 }) => {
