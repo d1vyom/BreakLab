@@ -113,6 +113,31 @@ test("section navigation and FAQ work with browser history", async ({
   await expect(page.locator("#how")).toBeFocused();
 });
 
+test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "FAQ", exact: true }).click();
+  await expect(page.locator("#faq")).toBeFocused();
+
+  const firstQuestion = page.getByText("Do I need to know JavaScript?");
+  const firstAnswer = page.getByText(/Start with Detective to reproduce a bug/);
+  const secondQuestion = page.getByText("Where is my progress saved?");
+
+  await page.keyboard.press("Tab");
+  await expect(firstQuestion).toBeFocused();
+  await expect(firstAnswer).toBeHidden();
+
+  await page.keyboard.press("Enter");
+  await expect(firstAnswer).toBeVisible();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Space");
+  await expect(firstAnswer).toBeHidden();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(secondQuestion).toBeFocused();
+});
+
 test("the header resumes the role saved by the current visit", async ({
   page,
 }) => {
