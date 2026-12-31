@@ -60,6 +60,61 @@ test("Tab enters the open mobile menu from its toggle", async ({ page }) => {
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+test("an outside pointer dismisses the open mobile menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const labs = nav.getByRole("link", { name: "Labs", exact: true });
+
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(labs).toBeVisible();
+
+  // The illustration is not focusable, so dismissal can't depend on focusin.
+  await page.getByRole("img", { name: /Illustration/ }).click();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(labs).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("tabbing out of the mobile header dismisses the menu without moving focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const start = nav.getByRole("link", { name: "Start a lab", exact: true });
+  const detective = page.getByRole("tab", { name: /Detective/ });
+
+  await menu.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await start.focus();
+  await expect(start).toBeFocused();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Labs", exact: true })).toBeHidden();
+  await expect(detective).toBeFocused();
+});
+
+test("a link in the open mobile menu still navigates", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const labs = nav.getByRole("link", { name: "Labs", exact: true });
+
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await labs.click();
+  await expect(page).toHaveURL(/#\/labs$/);
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(labs).toBeHidden();
+});
+
 test("selecting Home again returns keyboard focus and scroll to the hero", async ({
   page,
 }) => {
