@@ -202,6 +202,24 @@ In `step`, a `search` action sets `query` to the action's `query`, sets `latest`
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
+
+### Choose a canonical fixture
+
+The `example` field in `manifest.json` names one fixture in `fixtures.json`. Developer and Reviewer replay its actions with **Load example**. Before choosing it:
+
+- [ ] It shows the reported symptom: the original fails and the reference matches every step.
+- [ ] Every action can be performed with the ordinary simulation controls, so a Detective can reproduce it without Load example.
+- [ ] In the Detective role, performing the sequence by hand shows the unexpected behavior at the recorded step.
+- [ ] It is as short as possible while still showing the bug.
+
+For example, [cart-capacity](labs/cart-capacity) uses `capacity`: add a notebook twice. The first Add reaches 20, and the second wraps the count to 0 in the original.
+
+```json
+"example": "capacity"
+```
+
+Other fixtures can stay in the suite without being the example. `pencil` also catches a patch that counts both products toward one limit, and `remove-add` is a control that the original passes.
+
 ### Validate and submit
 
 Run the focused audit with your folder ID in place of `vanishing-cart`. Confirm that one matching test ran. The catalog parses every folder during discovery.
