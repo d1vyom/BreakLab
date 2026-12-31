@@ -382,6 +382,12 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
+      <p className={s.meta}>
+        <span>Revision {lab.revision}</span>
+        <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
+          View lab source
+        </a>
+      </p>
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
           <button key={t} onClick={() => jump(t)}>
