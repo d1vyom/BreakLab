@@ -13,20 +13,22 @@ Expected verdicts:
 - lower: Request changes
 - strict: Approve
 
-Fixture  | original | reference | lower   | strict
----------|----------|-----------|---------|-------
-boundary | fail: 3  | pass      | pass    | pass
-below    | pass     | pass      | fail: 2 | pass
-twice    | pass     | pass      | pass    | pass
-invalid  | pass     | pass      | pass    | pass
-change   | pass     | pass      | fail: 5 | pass
-empty    | pass     | pass      | pass    | pass
+Fixture          | original | reference | lower   | strict
+-----------------|----------|-----------|---------|-------
+boundary         | fail: 3  | pass      | pass    | pass
+below            | pass     | pass      | fail: 2 | pass
+twice            | pass     | pass      | pass    | pass
+invalid          | pass     | pass      | pass    | pass
+change           | pass     | pass      | fail: 5 | pass
+empty            | pass     | pass      | pass    | pass
+invalid-boundary | fail: 3  | pass      | pass    | pass
 
 Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
 Informational (identical pass/fail patterns):
+- boundary and invalid-boundary share the same pattern across all variants.
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
@@ -61,10 +63,10 @@ Expected verdicts:
 - strict: Request changes
 - also-approved: Approve
 
-Fixture  | original | reference | lower | strict  | also-approved
----------|----------|-----------|-------|---------|--------------
-boundary | fail: 3  | pass      | pass  | pass    | pass
-below    | pass     | pass      | pass  | fail: 2 | pass`);
+Fixture          | original | reference | lower | strict  | also-approved
+-----------------|----------|-----------|-------|---------|--------------
+boundary         | fail: 3  | pass      | pass  | pass    | pass
+below            | pass     | pass      | pass  | fail: 2 | pass`);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
