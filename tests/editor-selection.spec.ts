@@ -392,3 +392,55 @@ test("keeps the editor usable when preference storage is blocked", async ({
   await expect(textarea).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("clearing one lab preserves the editor preference and other lab drafts", async ({
+  page,
+}) => {
+  const cartOriginal = readFileSync(
+    "labs/vanishing-cart/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const couponOriginal = readFileSync(
+    "labs/coupon-boundary/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const cartDraft = `${cartOriginal}\n// Custom vanishing-cart draft`;
+  const couponDraft = `${couponOriginal}\n// Custom coupon-boundary draft`;
+
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  // Save a custom draft in Vanishing cart with the browser-wide Plain text mode.
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(textarea).toBeVisible();
+  await textarea.fill(cartDraft);
+
+  // Save a separate draft in another lab.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await textarea.fill(couponDraft);
+
+  // Return to Vanishing cart and clear only that lab's data.
+  await page.goto(devUrl);
+  await expect(textarea).toHaveValue(cartDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Clear lab data").click();
+
+  // The current lab's draft resets to its original source.
+  await expect(textarea).toHaveValue(cartOriginal);
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+
+  // Reopen Developer to verify the browser-wide Plain text preference survived.
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await page.goto(devUrl);
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(cartOriginal);
+
+  // Clearing Vanishing cart must not remove another lab's saved draft.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(couponDraft);
+});
