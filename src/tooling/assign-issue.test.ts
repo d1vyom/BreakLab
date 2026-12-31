@@ -15,7 +15,9 @@ const open = {
   labels: [{ name: "self-assign" }],
   assignees: [],
 };
-const starLine = "Also, A star on this repository would be appreciated!";
+const replyFooter =
+  "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
+  "Also, A star on this repository would be appreciated!";
 
 function setup() {
   return {
@@ -112,7 +114,10 @@ describe("/assign", () => {
     api.getIssue.mockResolvedValue(issue);
     await handleAssignment(event, api);
     expect(api.assign).not.toHaveBeenCalled();
-    expect(api.reply.mock.calls[0][1].split("\n").at(-1)).toBe(starLine);
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      expect.stringContaining("\n\n" + replyFooter),
+    );
   });
 
   it.each(["learner", "LeArNeR"])(
@@ -126,7 +131,7 @@ describe("/assign", () => {
       await handleAssignment(event, api);
       expect(api.reply).toHaveBeenCalledExactlyOnceWith(
         23,
-        "You’re already assigned to this issue.\n\n" + starLine,
+        "You’re already assigned to this issue.\n\n" + replyFooter,
       );
       expect(api.listAssigned).not.toHaveBeenCalled();
       expect(api.assign).not.toHaveBeenCalled();
@@ -144,7 +149,7 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
-      "This issue already has an assignee.\n\n" + starLine,
+      "This issue already has an assignee.\n\n" + replyFooter,
     );
   });
 
@@ -161,7 +166,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
-        starLine,
+        replyFooter,
     );
   });
 
@@ -177,7 +182,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or use `/unassign` on one of your issues before claiming another.\n\n" +
-        starLine,
+        replyFooter,
     );
   });
 
@@ -203,7 +208,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "GitHub could not assign you to this issue. Please ask a maintainer for help.\n\n" +
-        starLine,
+        replyFooter,
     );
   });
 });
@@ -241,8 +246,10 @@ describe("/unassign", () => {
       }),
     );
     const reply = JSON.parse(fetchMock.mock.calls[2][1].body).body;
-    expect(reply).toContain("Your assignment slot is now free.");
-    expect(reply.split("\n").at(-1)).toBe(starLine);
+    expect(reply).toBe(
+      "You’re no longer assigned to this issue. Your assignment slot is now free.\n\n" +
+        replyFooter,
+    );
   });
 
   it.each([
@@ -336,7 +343,7 @@ describe("GitHub adapter for /assign", () => {
         {
           body:
             "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
-            starLine,
+            replyFooter,
         },
       ],
     ]);
