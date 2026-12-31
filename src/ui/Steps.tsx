@@ -6,6 +6,12 @@ import type { Action } from "../runner/engine";
 import { actionLabel } from "./Simulation";
 import s from "./App.module.css";
 
+const expectedHints = {
+  quantity: "Enter the number of items.",
+  rupees: "Enter an amount in rupees, without the ₹ sign.",
+  first: "Leave blank for no result.",
+};
+
 export function Steps({
   lab,
   test,
@@ -37,9 +43,11 @@ export function Steps({
   }, [test.actions.length]);
   const hintId = useId();
   const isSearch = lab.view.kind === "search";
+  const format = lab.view.fields.find((f) => f.path === test.field)?.format;
+  const hint = format && expectedHints[format];
   const describedBy =
     [
-      isSearch ? hintId : undefined,
+      hint ? hintId : undefined,
       expectedInvalid ? expectedErrorId : undefined,
     ]
       .filter(Boolean)
@@ -179,7 +187,7 @@ export function Steps({
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {isSearch && <small id={hintId}>Leave blank for no result.</small>}
+      {hint && <small id={hintId}>{hint}</small>}
     </>
   );
 }
