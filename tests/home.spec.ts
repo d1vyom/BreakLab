@@ -239,6 +239,28 @@ test("contributors can find people and event instructions", async ({
   ).toHaveAttribute("href", "https://github.com/Bhavnoor9407");
 });
 
+test("role navigation survives a missing Detective illustration", async ({
+  page,
+}) => {
+  await page.route("**/roles/detective.webp", (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", (request) =>
+    request.url().endsWith("/roles/detective.webp"),
+  );
+  await page.goto("/");
+  await failed;
+  const detective = page.getByRole("tabpanel", { name: /Detective/ });
+  await expect(detective).toContainText("Find the event that emptied the cart.");
+  await detective.getByRole("link").click();
+  await expect(page).toHaveURL(/vanishing-cart\/detective$/);
+  await page.goBack();
+  await page.getByRole("tab", { name: /Tester/ }).click();
+  const art = page.getByRole("img", { name: /Illustration/ });
+  await expect(art).toHaveAttribute("src", "/roles/tester.webp");
+  await expect
+    .poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+});
+
 test("selecting a role synchronizes artwork, task and destination", async ({
   page,
 }) => {
