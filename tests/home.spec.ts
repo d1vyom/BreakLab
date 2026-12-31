@@ -239,6 +239,18 @@ test("contributors can find people and event instructions", async ({
   ).toHaveAttribute("href", "https://github.com/Bhavnoor9407");
 });
 
+test("directory search guidance stays available after typing on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/labs");
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+  await search.fill("cart");
+  const hint = "Search by lab, topic or author.";
+  await expect(search).toHaveAccessibleDescription(hint);
+  await expect(page.getByText(hint)).toBeVisible();
+});
+
 test("selecting a role synchronizes artwork, task and destination", async ({
   page,
 }) => {
