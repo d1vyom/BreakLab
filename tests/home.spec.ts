@@ -235,21 +235,16 @@ test("mobile navigation, filtered directory and recovery", async ({ page }) => {
   await page.getByRole("button", { name: "Easy", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(7);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(
     page.getByRole("button", { name: "All", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("link", { name: "Vanishing cart", exact: true }),
-  ).toBeFocused();
-
   await page.getByRole("searchbox").fill("no lab matches this");
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(7);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
 });

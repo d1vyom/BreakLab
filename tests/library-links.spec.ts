@@ -4,6 +4,7 @@ const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
   "mixed-cart": "The half-restored order",
+  "premature-search-result": "The result arrived early",
   "remove-cart": "The returning notebook",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
@@ -188,33 +189,45 @@ async function completeVisited(page: Page) {
     "cart-capacity": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "20",
     },
     "coupon-boundary": {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
+      value: "50",
     },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "1",
     },
     "remove-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "0",
+    },
+    "premature-search-result": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+      value: "",
     },
     "stale-search": {
       field: "results",
       action: { type: "search", id: 1, query: "ca" },
+      value: "0",
     },
     "vanishing-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "0",
     },
   };
   await page.evaluate((saved) => {
     for (const key of Object.keys(localStorage)) {
       const progress = JSON.parse(localStorage.getItem(key)!);
-      const { field, action } = saved[progress.id as keyof typeof saved];
-      progress.accepted = { actions: [action], field, value: "0" };
+      const { field, action, value } =
+        saved[progress.id as keyof typeof saved];
+      progress.accepted = { actions: [action], field, value };
       for (const role of Object.keys(progress.earned))
         progress.earned[role] = true;
       for (const review of Object.values<{ passed: boolean }>(progress.reviews))
@@ -227,7 +240,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(Object.keys(labs).length);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {
