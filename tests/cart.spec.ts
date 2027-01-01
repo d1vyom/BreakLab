@@ -381,7 +381,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByRole("link", { name: "Continue to Developer" }).click();
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
-  await button(other, "Hint 1 of 3").click();
+  await button(other, "Reveal hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
   await expect(page.getByRole("status")).toHaveText(
@@ -455,7 +455,7 @@ test("completion during a tab conflict announces no hidden destination", async (
   await page.goto(cart + "detective");
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
-  await button(other, "Hint 1 of 3").click();
+  await button(other, "Reveal hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await diagnoseCart(page);
   await expect(page.getByRole("status")).toHaveText(
