@@ -317,7 +317,9 @@ test("another role visit keeps a run active until the other session saves a draf
   vi.advanceTimersByTime(1);
   const second = renderHook(() => useSession(cart, "tester"));
   const storageChanged = () =>
-    window.dispatchEvent(new StorageEvent("storage", { key: localStorage.key(0) }));
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
 
   act(storageChanged);
   expect(first.result.current).toMatchObject({ status: "saved", busy: true });
@@ -329,7 +331,10 @@ test("another role visit keeps a run active until the other session saves a draf
     vi.advanceTimersByTime(300);
     storageChanged();
   });
-  expect(first.result.current).toMatchObject({ status: "conflict", busy: false });
+  expect(first.result.current).toMatchObject({
+    status: "conflict",
+    busy: false,
+  });
   expect(runSignal.aborted).toBe(true);
   finish(true);
   await expect(run).resolves.toBeUndefined();
@@ -759,4 +764,25 @@ test("editor preference survives reset and never raises a tab conflict", () => {
   act(() => s.result.current.reset());
   expect(prefersPlainText()).toBe(true);
   s.unmount();
+});
+
+test("swapping the scratch slot survives reload and keeps accepted evidence", () => {
+  const other = { ...valid, value: "7" };
+  const s = renderHook(() => useSession(cart, "tester"));
+  act(() =>
+    s.result.current.update({ test: valid, accepted: valid, scratch: other }),
+  );
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() => s.result.current.update({ test: other, scratch: valid }));
+  s.unmount();
+  const saved = load(cart);
+  expect(saved.test).toEqual(other);
+  expect(saved.scratch).toEqual(valid);
+  expect(saved.accepted).toEqual(valid);
+  expect(saved.earned.developer).toBe(true);
+  expect(saved.earned.tester).toBe(true);
 });

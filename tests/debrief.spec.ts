@@ -221,6 +221,7 @@ async function completeOtherLabs(page: Page) {
     ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
     ["mixed-cart", "cart.pencil", "1"],
+    ["pencil-removal", "cart.pencil", "0"],
     ["remove-cart", "cart.notebook", "0"],
     ["replace-cart-item", "cart.notebook", "1"],
     ["premature-search-result", "results", ""],
