@@ -152,7 +152,7 @@ const actions = {
 };
 const formats: Record<string, Record<string, string>> = {
   shop: { "cart.notebook": "quantity", "cart.pencil": "quantity" },
-  receipt: { discount: "rupees", total: "rupees" },
+  receipt: { subtotal: "rupees", discount: "rupees", total: "rupees" },
   search: { results: "first", "results.length": "count" },
 };
 export function receiptTotal(state: State): number {
