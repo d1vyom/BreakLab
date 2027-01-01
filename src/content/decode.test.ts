@@ -236,6 +236,34 @@ function clonedLab() {
   return { prefix, map };
 }
 
+function clonedSearchLab() {
+  const source = "../../labs/stale-search/";
+  const prefix = "../../labs/search-copy/";
+  const map = files(source, prefix);
+  const manifest = JSON.parse(map[prefix + "manifest.json"]);
+  map[prefix + "manifest.json"] = JSON.stringify({
+    ...manifest,
+    id: "search-copy",
+  });
+  return { prefix, map };
+}
+
+test("a cloned search lab accepts an empty initial pending list", () => {
+  const { map } = clonedSearchLab();
+  expect(decodeCatalog(map)).toHaveLength(1);
+});
+
+test("a cloned search lab rejects initial pending requests at that field", () => {
+  const { prefix, map } = clonedSearchLab();
+  const view = JSON.parse(map[prefix + "view.json"]);
+  view.initial.pending = [{ id: 1, query: "ca" }];
+  map[prefix + "view.json"] = JSON.stringify(view);
+
+  expect(message(map)).toBe(
+    "labs/search-copy/view.json: initial.pending: Initial pending requests cannot be delivered before the first search action",
+  );
+});
+
 test("a cloned lab rejects repeated candidate titles regardless of case or whitespace", () => {
   const { prefix, map } = clonedLab();
   const candidates = JSON.parse(map[prefix + "candidates.json"]);
