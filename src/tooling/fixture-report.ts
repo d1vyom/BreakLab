@@ -1,5 +1,7 @@
-import { catalog, type Lab } from "../content";
+import { catalog, decodeCatalog, type Lab } from "../content";
 import { audit } from "../grading";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 function table(header: string[], rows: string[][]) {
   const widths = header.map((label, i) =>
@@ -36,8 +38,26 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
 }
 
+function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
+  const labDir = join(labsRoot, lab.id);
+  if (!existsSync(labDir)) return [];
+
+  const referenced = new Set<string>([
+    "original.js",
+    "reference.js",
+    ...lab.candidates.map(({ id }) => `${id}.js`),
+  ]);
+
+  return readdirSync(labDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+    .map((entry) => entry.name)
+    .filter((name) => !referenced.has(name))
+    .sort();
+}
+
 function summarize(lab: Lab) {
   const patches = lab.candidates.map(({ id }) => id);
+
   const variants = ["original", "reference", ...patches];
   const groups = new Map<string, string[]>();
   const fixtures = lab.fixtures.map(({ id, outcomes }) => {
@@ -134,6 +154,8 @@ export async function report(
   id: string,
   labs = catalog,
   options: ReportOptions = {},
+  labsRoot = "labs",
+
 ) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
@@ -146,7 +168,58 @@ export async function report(
     if (options.format === "json") {
       return { status: 0, output: JSON.stringify(formatJson(lab), null, 2) };
     }
-    return { status: 0, output: format(lab) };
+    const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
+    const diagnostic = unreferenced.length
+      ? [
+          "",
+          "Unreferenced JavaScript files:",
+          ...unreferenced.map((file) => `- ${file}`),
+        ].join("\n")
+      : "";
+    return { status: 0, output: `${format(lab)}${diagnostic}` };
+
+  } catch (error) {
+    return {
+      status: 1,
+      output: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function reportFolder(
+  folderPath: string,
+  options: ReportOptions = {},
+) {
+  const abs = resolve(folderPath);
+  let stats;
+  try {
+    stats = statSync(abs);
+  } catch {
+    return { status: 1, output: `Folder not found: "${folderPath}".` };
+  }
+  if (!stats.isDirectory()) {
+    return { status: 1, output: `Not a directory: "${folderPath}".` };
+  }
+  const folderName = basename(abs);
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(abs, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = extname(entry.name);
+    if (ext !== ".json" && ext !== ".js") continue;
+    files[`../../labs/${folderName}/${entry.name}`] = readFileSync(
+      join(abs, entry.name),
+      "utf8",
+    );
+  }
+  if (!Object.keys(files).length) {
+    return {
+      status: 1,
+      output: `No .json or .js lab files found in "${folderPath}".`,
+    };
+  }
+  try {
+    const labs = decodeCatalog(files);
+    return await report(labs[0].id, labs, options, dirname(abs));
   } catch (error) {
     return {
       status: 1,

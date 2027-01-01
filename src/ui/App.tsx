@@ -15,7 +15,8 @@ import {
   ListChecks,
   GitPullRequest,
 } from "lucide-react";
-import { catalog, type Lab } from "../content";
+import { actionLabel, catalog, type Lab } from "../content";
+import { libraryOrders, orderLabels, orderLabs, type LibraryOrder } from "./libraryOrder";
 import {
   load,
   onWrite,
@@ -26,8 +27,8 @@ import {
 } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { Backup } from "./Backup";
 import { ExportTest } from "./ExportTest";
-import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
 import s from "./App.module.css";
@@ -132,11 +133,12 @@ function completion(lab: Lab) {
 }
 // Filters stay on the history entry so Back restores them; new visits show all.
 function savedFilters() {
-  const { difficulty, search, completion } = history.state ?? {};
+  const { difficulty, search, completion, order } = history.state ?? {};
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
     completion: completions.includes(completion) ? completion : "All",
+    order: libraryOrders.includes(order) ? (order as LibraryOrder) : "recommended",
   };
 }
 
@@ -148,34 +150,50 @@ function Library({ directory = false }: { directory?: boolean }) {
   const [completionFilter, setCompletionFilter] = useState(
     saved?.completion ?? "All",
   );
-  const savedAt = useRef(0);
-  // Spaced out: past the browser's replaceState limit, Chromium ignores link clicks.
+  const [order, setOrder] = useState<LibraryOrder>(
+    saved?.order ?? "recommended",
+  );
+  const pendingSave = useRef<{
+    difficulty: string;
+    search: string;
+    completion: string;
+    order: LibraryOrder;
+  } | null>(
+    null,
+  );
+  const flushSave = () => {
+    if (!directory || !pendingSave.current) return;
+    history.replaceState(pendingSave.current, "");
+    pendingSave.current = null;
+  };
+  const saveFilters = (
+    nextDifficulty: string,
+    nextSearch: string,
+    nextCompletion: string,
+    nextOrder: LibraryOrder = order,
+  ) => {
+    if (!directory) return;
+    pendingSave.current = {
+      difficulty: nextDifficulty,
+      search: nextSearch,
+      completion: nextCompletion,
+      order: nextOrder,
+    };
+    queueMicrotask(flushSave);
+  };
   useEffect(() => {
     if (!directory) return;
-    const save = () =>
-      history.replaceState(
-        { difficulty, search, completion: completionFilter },
-        "",
-      );
-    const timer = setTimeout(
-      () => {
-        savedAt.current = Date.now();
-        save();
-      },
-      Math.max(0, savedAt.current + 200 - Date.now()),
-    );
-    // A link or reload can leave before the timer fires.
     const follow = ({ target }: MouseEvent) => {
-      if (target instanceof Element && target.closest("a")) save();
+      if (target instanceof Element && target.closest("a")) flushSave();
     };
     window.addEventListener("click", follow, true);
-    window.addEventListener("beforeunload", save);
+    window.addEventListener("beforeunload", flushSave);
     return () => {
-      clearTimeout(timer);
+      flushSave();
       window.removeEventListener("click", follow, true);
-      window.removeEventListener("beforeunload", save);
+      window.removeEventListener("beforeunload", flushSave);
     };
-  }, [directory, difficulty, search, completionFilter]);
+  }, [directory]);
   const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
@@ -190,9 +208,13 @@ function Library({ directory = false }: { directory?: boolean }) {
     setSearch("");
     setDifficulty("All");
     setCompletionFilter("All");
+    saveFilters("All", "", "All");
     searchRef.current?.focus();
   };
+  // The catalog order is the default; the title order sorts the filtered list.
+  const ordered = orderLabs(filtered, order);
   const resultSummary = resultCountText(filtered.length);
+  const CardHeading = directory ? "h2" : "h3";
   return (
     <section
       className={directory ? s.directory : s.gallery}
@@ -217,7 +239,10 @@ function Library({ directory = false }: { directory?: boolean }) {
           <button
             key={d}
             aria-pressed={d === difficulty}
-            onClick={() => setDifficulty(d)}
+            onClick={() => {
+              setDifficulty(d);
+              saveFilters(d, search, completionFilter);
+            }}
           >
             {d}
           </button>
@@ -237,6 +262,25 @@ function Library({ directory = false }: { directory?: boolean }) {
           </label>
         )}
         {directory && (
+          <label>
+            Order{" "}
+            <select
+              value={order}
+              onChange={(e) => {
+                const next = e.target.value as LibraryOrder;
+                setOrder(next);
+                saveFilters(difficulty, search, completionFilter, next);
+              }}
+            >
+              {libraryOrders.map((value) => (
+                <option key={value} value={value}>
+                  {orderLabels[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {directory && (
           <input
             ref={searchRef}
             type="search"
@@ -244,7 +288,10 @@ function Library({ directory = false }: { directory?: boolean }) {
             aria-label="Search labs"
             aria-describedby="lab-search-help"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              saveFilters(difficulty, e.target.value, completionFilter);
+            }}
           />
         )}
       </div>
@@ -274,7 +321,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         )
       )}
       <div className={s.cards}>
-        {filtered.map((lab) => {
+        {ordered.map((lab) => {
           const p = load(lab);
           const target = !next(p)
             ? "debrief"
@@ -298,9 +345,9 @@ function Library({ directory = false }: { directory?: boolean }) {
                 {lab.concept}
                 <span>{lab.difficulty}</span>
               </div>
-              <h2>
+              <CardHeading>
                 <a href={link(lab, target)}>{lab.title}</a>
-              </h2>
+              </CardHeading>
               <div className={s.byline}>
                 <Author lab={lab} />
               </div>
@@ -327,6 +374,7 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
+      {directory && <Backup labs={labs} />}
     </section>
   );
 }
@@ -462,8 +510,8 @@ function Contribute() {
       </div>
       <h2>Join an existing issue</h2>
       <p>
-        Explore <a href={repo + "/labels/ECWoC%202027"}>ECWoC 2027</a> or{" "}
-        <a href={repo + "/labels/SWoC%202027"}>SWoC 2027</a>. Post{" "}
+        Explore <a href={repo + "/labels/SWoC27"}>SWoC27</a> or{" "}
+        <a href={repo + "/labels/woc-2027"}>woc-2027</a>. Post{" "}
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold three open issues across both

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { format } from "prettier";
@@ -19,18 +19,54 @@ const placeholders = {
 // folder there.
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
-const usage = `Usage: npm run new-lab -- <id> --from <lab>
+const usage = `Usage: npm run new-lab -- <id> --from <lab> [--title <text>] [--dry-run]
+       npm run new-lab -- --help
 Labs to start from: ${catalog.map((lab) => lab.id).join(", ")}`;
+
+// The manifest's own limit for its title, in src/content/index.ts.
+const titleLimit = 120;
+
+// parseArgs refuses an operand that starts with a hyphen, and a title like
+// "-1 items" is a real title. Taking --title out first keeps that operand
+// while still refusing a missing one.
+function splitTitle(args: string[]) {
+  const rest: string[] = [];
+  let title: string | undefined;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--title") {
+      const value = args[index + 1];
+      // A missing operand, or the next option, is not a title.
+      if (value === undefined || value.startsWith("--")) throw new Error(usage);
+      title = value;
+      index++;
+    } else if (arg.startsWith("--title=")) title = arg.slice("--title=".length);
+    else rest.push(arg);
+  }
+  return { rest, title };
+}
 
 function parse(args: string[]) {
   try {
+    const { rest, title } = splitTitle(args);
     const { positionals, values } = parseArgs({
-      args,
+      args: rest,
       allowPositionals: true,
-      options: { from: { type: "string" } },
+      options: {
+        from: { type: "string" },
+        "dry-run": { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
     });
+    if (values.help) return { help: true as const };
     if (positionals.length === 1 && values.from !== undefined)
-      return { id: positionals[0], from: values.from };
+      return {
+        help: false as const,
+        id: positionals[0],
+        from: values.from,
+        title,
+        dryRun: values["dry-run"] === true,
+      };
   } catch {
     // An unknown option, or --from without a value.
   }
@@ -42,7 +78,11 @@ function json(value: unknown) {
   return format(JSON.stringify(value, null, 2), { parser: "json" });
 }
 
-async function starter(id: string, read: (name: string) => string) {
+async function starter(
+  id: string,
+  read: (name: string) => string,
+  title?: string,
+) {
   const candidates: { id: string }[] = JSON.parse(read("candidates.json"));
   const fixtures: { outcomes: object }[] = JSON.parse(read("fixtures.json"));
   const patches = new Map(candidates.map((c, i) => [c.id, `patch-${i + 1}`]));
@@ -53,6 +93,7 @@ async function starter(id: string, read: (name: string) => string) {
       id,
       revision: 1,
       ...placeholders,
+      ...(title === undefined ? {} : { title }),
       // Leaves the key out. These people did not work on the new lab.
       credits: undefined,
     }),
@@ -92,7 +133,14 @@ export function createFolder(folder: string, files: Record<string, string>) {
 
 /** Copies a shipped lab to a new folder in `labs` and returns the next steps. */
 export async function newLab(args: string[], labs: string) {
-  const { id, from } = parse(args);
+  const parsed = parse(args);
+  if (parsed.help) return usage;
+  const { id, from, title, dryRun } = parsed;
+  // Checked before the template is read, so a bad title writes nothing.
+  if (title !== undefined && (title.trim() === "" || title.trim().length > titleLimit))
+    throw new Error(
+      `Invalid title ${JSON.stringify(title)}. Use 1 to ${titleLimit} characters.`,
+    );
   // Check both names before they become part of a path.
   if (!labId.safeParse(id).success)
     throw new Error(
@@ -105,8 +153,10 @@ export async function newLab(args: string[], labs: string) {
   if (!catalog.some((lab) => lab.id === from))
     throw new Error(`Unknown lab ${JSON.stringify(from)}.\n${usage}`);
 
-  const files = await starter(id, (name) =>
-    readFileSync(join(labs, from, name), "utf8"),
+  const files = await starter(
+    id,
+    (name) => readFileSync(join(labs, from, name), "utf8"),
+    title?.trim(),
   );
   // Throws if the app could not load the new lab. Nothing is written yet.
   decodeCatalog(
@@ -114,6 +164,13 @@ export async function newLab(args: string[], labs: string) {
       Object.entries(files).map(([name, text]) => [`labs/${id}/${name}`, text]),
     ),
   );
+  const names = Object.keys(files).map((name) => "  " + name);
+  // A dry run stops here, so the list can be read before anything is written.
+  if (dryRun) {
+    if (existsSync(join(labs, id)))
+      throw new Error(`labs/${id} already exists. Choose another ID.`);
+    return `Would create labs/${id} from ${from}:\n${names.join("\n")}`;
+  }
   try {
     createFolder(join(labs, id), files);
   } catch (error) {
@@ -125,7 +182,6 @@ export async function newLab(args: string[], labs: string) {
     throw error;
   }
 
-  const names = Object.keys(files).map((name) => "  " + name);
   return `Created labs/${id} from ${from}:
 ${names.join("\n")}
 

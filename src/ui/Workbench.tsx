@@ -16,7 +16,7 @@ import {
   Play,
   ListOrdered,
 } from "lucide-react";
-import type { Lab } from "../content";
+import { actionLabel, type Lab } from "../content";
 import {
   useSession,
   fitsSource,
@@ -41,7 +41,7 @@ import {
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
 import { Tabs, Count, Diff, next, title, link } from "./App";
-import { Simulation, Evidence, actionLabel } from "./Simulation";
+import { Simulation, Evidence } from "./Simulation";
 import { Steps } from "./Steps";
 import { undoLastEvent } from "./undoTrace";
 import type { DraftSelection } from "./Editor";
@@ -945,13 +945,36 @@ function Snapshots({ label, text }: { label: string; text: string }) {
   );
 }
 function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
+  const firstFailure = useRef<HTMLDetailsElement | null>(null);
+  const firstFailedId = cases.find((c) => !c.passed)?.id;
+  // Opens the first failing row where the learner is looking, without moving
+  // their focus away from whatever they were doing.
+  function jumpToFailure() {
+    const row = firstFailure.current;
+    if (!row) return;
+    row.open = true;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")
+      ?.matches;
+    row.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  }
   return (
     <>
       {stale && <p>Stale results · Run checks again.</p>}
+      {firstFailedId !== undefined && (
+        <p>
+          <button type="button" onClick={jumpToFailure}>
+            Jump to the first failing check
+          </button>
+        </p>
+      )}
       {cases.map((c) => (
-        <details key={c.id}>
+        <details
+          key={c.id}
+          ref={c.id === firstFailedId ? firstFailure : undefined}
+        >
           <summary>
             {c.passed ? "Pass" : "Fail"} · {c.title} · Step {c.step}
+            {c.actionLabel && ` · ${c.actionLabel}`}
             {!c.passed && c.diff
               ? ` · ${c.diff} (actual: ${formatAtPath(c.actual, c.diff)}, expected: ${formatAtPath(c.expected, c.diff)})`
               : ""}

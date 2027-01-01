@@ -96,6 +96,56 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
 });
 
+async function addStep(page: Page, label: string) {
+  await page.getByLabel("Next step").selectOption({ label });
+  await button(page, "Add step").press("Enter");
+}
+
+test("Tester inserts a cart step and resumes appending at narrow width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/remove-cart/tester");
+  await addStep(page, "Add notebook");
+  await addStep(page, "Remove notebook");
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Add pencil");
+  await addStep(page, "Reload shop");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Add notebook",
+    "2. Add pencil",
+    "3. Remove notebook",
+    "4. Reload shop",
+  ]);
+  await page.getByLabel("Expected value").fill("0");
+  await button(page, "Check test").click();
+  await expect(
+    page.getByText(/Original 1, reference 0. Regression caught/),
+  ).toBeVisible();
+});
+
+test("Tester rejects an insertion that would deliver a request twice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/tester");
+  await addStep(page, "Search ca");
+  await addStep(page, "Deliver ca #1");
+  const next = page.getByLabel("Next step");
+  await expect(next.locator("option")).not.toContainText(["Deliver ca #1"]);
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Deliver ca #1");
+  await expect(page.getByRole("alert")).toContainText("Invalid event 3");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+  ]);
+});
+
 for (const lab of [
   {
     id: "remove-cart",
@@ -120,6 +170,20 @@ for (const lab of [
     cause: "stale",
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
+  },
+  {
+    id: "replace-cart-item",
+    steps: ["Add notebook", "Add pencil"],
+    cause: "replace",
+    value: "1",
+    reviews: [["one-each", "reject", "one"]],
+  },
+  {
+    id: "premature-search-result",
+    steps: ["Search ca"],
+    cause: "early",
+    value: "",
+    reviews: [["hide", "reject", "empty"]],
   },
 ]) {
   test(
@@ -165,9 +229,7 @@ for (const lab of [
           .selectOption(reason);
 
         if (lab.id === coupon && patch === "strict") {
-        
           await page.getByLabel("Test case").selectOption("boundary");
-
 
           await runEvidence(page);
           const results = page.locator("details summary");
@@ -179,7 +241,7 @@ for (const lab of [
             page.getByText("Approval needs a passing full suite."),
           ).toBeVisible();
           await expect(page).not.toHaveURL(/debrief$/);
-          
+
           await page.getByLabel("Test case").selectOption("");
         }
 

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 for (const width of [320, 390, 1280]) {
@@ -128,4 +128,66 @@ test("a short result panel adds no tab stop until it overflows", async ({
   await expect(panel).toHaveAttribute("tabindex", "0");
   await panel.evaluate((el) => (el.style.width = ""));
   await expect(panel).not.toHaveAttribute("tabindex");
+});
+
+function button(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+test("release preview stays same-origin and completes a role", async ({
+  page,
+}) => {
+  const baseURL = test.info().project.use.baseURL;
+  expect(
+    baseURL,
+    "this spec needs a baseURL to know what same-origin means",
+  ).toBeTruthy();
+  const origin = new URL(baseURL!).origin;
+
+  const blocked: string[] = [];
+  const sameOrigin: string[] = [];
+
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (new URL(url).origin !== origin) {
+      blocked.push(url);
+      return route.abort();
+    }
+    sameOrigin.push(url);
+    return route.continue();
+  });
+
+  await page.goto("/");
+
+  const art = page.getByRole("img", { name: /Illustration/ });
+  await expect(art).toBeVisible();
+  await expect
+    .poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  
+
+  await page.getByRole("link", { name: /Start investigating/ }).click();
+  await button(page, "Add notebook").click();
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("3");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+  await expect(page.getByRole("status")).toContainText(
+    "Roles complete: 1 of 4",
+  );
+
+  expect(sameOrigin.some((u) => u.endsWith(".wasm"))).toBe(true);
+  expect(sameOrigin.some((u) => /worker/i.test(u))).toBe(true);
+
+  const hrefs = await page
+    .getByRole("link")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  expect(hrefs.length).toBeGreaterThan(0);
+  expect(hrefs.every((h) => h && h !== "#")).toBe(true);
+  await expect(
+    page.getByRole("link", { name: /Continue to Tester/ }),
+  ).toHaveAttribute("href", /.+/);
+
+  expect(blocked).toEqual([]);
 });

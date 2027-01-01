@@ -109,6 +109,76 @@ test("review requires evidence for this patch, correct reason and full suite to 
   expect(review(lab, "seed", false, "seed", failed).passed).toBe(true);
   expect(review(lab, "seed", false, "seed", rows).passed).toBe(false);
 });
+test.each(["cause", "event", "trace", "restart"] as const)(
+  "changing Detective evidence (%s) clears only Detective credit",
+  (change) => {
+    const progress = load(cart);
+    progress.traces.detective = actions;
+    progress.traces.tester = actions;
+    progress.event = 3;
+    progress.cause = cart.cause;
+    progress.accepted = valid;
+    progress.source = cart.reference;
+    progress.reviews.seed = { approve: false, reason: "seed", passed: true };
+    progress.earned = {
+      detective: true,
+      tester: true,
+      developer: true,
+      reviewer: true,
+    };
+    save(progress);
+    const session = renderHook(() => useSession(cart, "detective"));
+    const patches = {
+      cause: { cause: "add" },
+      event: { event: 1 },
+      trace: {
+        traces: {
+          ...progress.traces,
+          detective: [...actions, { type: "clear" }],
+        },
+      },
+      restart: { traces: { ...progress.traces, detective: [] }, event: 0 },
+    };
+    act(() => session.result.current.update(patches[change]));
+    expect(session.result.current.progress.earned.detective).toBe(false);
+    expect(load(cart)).toMatchObject({
+      earned: { ...progress.earned, detective: false },
+      accepted: valid,
+      source: cart.reference,
+      reviews: progress.reviews,
+      traces: { tester: actions },
+    });
+    session.unmount();
+  },
+);
+
+test("equal diagnosis evidence and unrelated edits preserve Detective credit", () => {
+  const session = renderHook(() => useSession(cart, "detective"));
+  const { update, progress } = session.result.current;
+  act(() =>
+    update({
+      traces: { ...progress.traces, detective: actions },
+      cause: cart.cause,
+      event: 3,
+    }),
+  );
+  act(() => update({ earned: { ...progress.earned, detective: true } }));
+  act(() =>
+    update({
+      traces: {
+        ...progress.traces,
+        detective: structuredClone(actions),
+        tester: actions,
+      },
+      cause: cart.cause,
+      event: 3,
+      test: valid,
+    }),
+  );
+  expect(load(cart).earned.detective).toBe(true);
+  session.unmount();
+});
+
 test("developer credit follows the source and accepted case, pending test edits preserve both", () => {
   const session = renderHook(() => useSession(cart, "developer"));
   act(() =>
@@ -471,6 +541,19 @@ test("partial review persists but only all candidates earn credit", () => {
     }),
   );
   expect(load(lab).earned.reviewer).toBe(true);
+  const complete = s.result.current.progress.reviews;
+  for (const change of [{ approve: true }, { reason: "copies" }]) {
+    act(() =>
+      s.result.current.update({
+        reviews: { ...complete, seed: { ...complete.seed, ...change } },
+      }),
+    );
+    expect(load(lab).reviews.seed.passed).toBe(false);
+    expect(load(lab).reviews.fixed.passed).toBe(true);
+    expect(load(lab).earned.reviewer).toBe(false);
+    act(() => s.result.current.update({ reviews: complete }));
+    expect(load(lab).earned.reviewer).toBe(true);
+  }
   s.unmount();
 });
 

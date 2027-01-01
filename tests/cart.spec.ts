@@ -40,7 +40,8 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   );
   await page.getByRole("link", { name: /Continue to Developer/ }).click();
   await button(page, "Run checks").click();
-  await expect(page.getByText(/Your regression test/)).toBeVisible();
+  await expect(page.locator("details summary").filter({ hasText: "Your regression test" }))
+    .toHaveText("Fail · Your regression test · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)");
   const editor = page.locator(".cm-content");
   await editor.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -67,6 +68,25 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
   await page.reload();
   await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "reviewer");
+  for (const field of ["Verdict", "Reason"]) {
+    const select = page.getByRole("combobox", { name: field });
+    const previous = await select.inputValue();
+    await select.selectOption(field === "Verdict" ? "approve" : "");
+    await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+    await expect(page.getByText(/· Reviewed/)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "View debrief" })).toHaveCount(
+      0,
+    );
+    await select.selectOption(previous);
+    await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+    await button(page, "Run evidence").click();
+    await waitForEvidence(page);
+    await button(page, "Submit review").click();
+    await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+    await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+    await page.goto(cart + "reviewer");
+  }
   await page.goto(cart + "developer");
   await button(page, "Plain text").click();
   await page.getByLabel("JavaScript draft").fill("function");
@@ -381,7 +401,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByRole("link", { name: "Continue to Developer" }).click();
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
-  await button(other, "Hint 1 of 3").click();
+  await button(other, "Reveal hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
   await expect(page.getByRole("status")).toHaveText(
@@ -401,6 +421,40 @@ async function diagnoseCart(page: Page) {
   await page.getByLabel("First unexpected event").selectOption("2");
   await page.getByLabel("Likely cause").selectOption("restore");
   await button(page, "Check diagnosis").click();
+}
+
+for (const change of ["cause", "event", "trace", "restart"]) {
+  test(`editing Detective evidence (${change}) requires a new diagnosis`, async ({
+    page,
+  }) => {
+    await page.goto(cart + "detective");
+    await diagnoseCart(page);
+    const next = page.getByRole("link", { name: "Continue to Tester" });
+    await expect(next).toBeVisible();
+    await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+
+    const cause = page.getByLabel("Likely cause");
+    const event = page.getByLabel("First unexpected event");
+    if (change === "cause") await cause.selectOption("add");
+    if (change === "event") await event.selectOption("1");
+    if (change === "trace") await button(page, "Add notebook").click();
+    if (change === "restart") await button(page, "Restart simulation").click();
+
+    await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+    await expect(next).toBeHidden();
+    await page.reload();
+    await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+    if (change === "restart") {
+      await diagnoseCart(page);
+    } else {
+      await cause.selectOption("restore");
+      await event.selectOption("2");
+      await expect(next).toBeHidden();
+      await button(page, "Check diagnosis").click();
+    }
+    await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+    await expect(next).toBeVisible();
+  });
 }
 
 test("completion is announced once, not on rechecks or revisits", async ({
@@ -455,7 +509,7 @@ test("completion during a tab conflict announces no hidden destination", async (
   await page.goto(cart + "detective");
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
-  await button(other, "Hint 1 of 3").click();
+  await button(other, "Reveal hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await diagnoseCart(page);
   await expect(page.getByRole("status")).toHaveText(
@@ -481,7 +535,7 @@ test("keyboard focus stays on Run during and after failed checks", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)",
   );
 });
 
@@ -597,7 +651,7 @@ test("reviewer shows the first differing field on failed evidence", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 1, expected: 2)",
   );
 });
 
@@ -610,7 +664,7 @@ test("reviewer filtered single-case run shows the exact differing field and valu
   await waitForEvidence(page);
   await expect(page.locator("details summary")).toHaveCount(1);
   await expect(page.locator("details summary").first()).toHaveText(
-    "Fail · Both products and repeated reload · Step 4 · cart.pencil (actual: 0, expected: 2)",
+    "Fail · Both products and repeated reload · Step 4 · Reload shop · cart.pencil (actual: 0, expected: 2)",
   );
 });
 
@@ -626,7 +680,7 @@ test("coupon lab developer shows the exact differing field and values", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
+    "Fail · Exactly ₹500 · Step 3 · Apply · discount (actual: 0, expected: 5000)",
   );
 });
 
@@ -642,7 +696,7 @@ test("search lab developer shows the exact differing field and values", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
+    'Fail · Newest response first · Step 4 · Deliver ca #1 · results.0 (actual: "ca #1", expected: "cat #2")',
   );
 });
 

@@ -124,7 +124,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await expect(cm).toBeVisible();
 
   // Tab reaches the mode toggle and editing surface in CodeMirror mode.
-  await button(page, "Hint 1 of 3").focus();
+  await button(page, "Reveal hint 1 of 3").focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "Plain text")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -155,7 +155,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await expect(textarea).toBeFocused();
 
   // Tab reaches the mode toggle and editing surface in Plain text mode.
-  await button(page, "Hint 1 of 3").focus();
+  await button(page, "Reveal hint 1 of 3").focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "Code editor")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -304,7 +304,7 @@ test("preserves selection and respects user focus while the lazy editor is loadi
     // Switching to CodeMirror and focusing another control before it loads must not steal focus.
     await button(page, "Code editor").click();
     await expect(loading).toBeVisible();
-    const hint = button(page, "Hint 1 of 3");
+    const hint = button(page, "Reveal hint 1 of 3");
     await hint.focus();
     await expect(hint).toBeFocused();
 
