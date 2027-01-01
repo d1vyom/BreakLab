@@ -888,6 +888,8 @@ export function Workbench({
       </div>
       <div className={s.bar}>
         <button
+          aria-expanded={show}
+          aria-controls={show ? "solution" : undefined}
           onClick={() => {
             if (
               show ||
@@ -914,7 +916,12 @@ export function Workbench({
         </button>
       </div>
       {show && (
-        <div className={s.paper}>
+        <div
+          id="solution"
+          className={s.paper}
+          role="region"
+          aria-label="Solution"
+        >
           <p>{lab.debrief}</p>
           <Diff lab={lab} source={lab.reference} />
         </div>
