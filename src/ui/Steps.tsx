@@ -4,13 +4,20 @@ import {
   useRef,
   useState,
   useEffect,
+  type ChangeEvent,
   type RefObject,
 } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
-import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
+import {
+  actionLabel,
+  controls,
+  MAX_ACTIONS,
+  validateActions,
+  type Lab,
+} from "../content";
+import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
 import type { Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
-import { actionLabel } from "./Simulation";
 import s from "./App.module.css";
 
 type FocusTarget = {
@@ -48,8 +55,10 @@ export function Steps({
   const [selection, setSelection] = useState(0),
     [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState(""),
+    [importStatus, setImportStatus] = useState(""),
     [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
   const pickerRef = useRef<HTMLSelectElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
     if (focusAfterClear.current) {
@@ -114,7 +123,35 @@ export function Steps({
     setSelection(0);
     setInsertAt(null);
     setWarning("");
+    setImportStatus("");
     return true;
+  }
+  async function importFile(e: ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setImportStatus("");
+      setWarning(
+        `File exceeds the ${MAX_IMPORT_BYTES / 1024} KiB import limit.`,
+      );
+      return;
+    }
+    try {
+      const actions = parseImportedCase(lab, await file.text());
+      edit({ ...test, actions, value: "", event: undefined });
+      setSelection(0);
+      setInsertAt(null);
+      setWarning("");
+      setImportStatus(
+        `Imported ${actions.length} ${actions.length === 1 ? "step" : "steps"}. Enter an expected value and submit to check.`,
+      );
+      expectedInputRef?.current?.focus();
+    } catch (error) {
+      setImportStatus("");
+      setWarning(error instanceof Error ? error.message : String(error));
+    }
   }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
@@ -162,6 +199,17 @@ export function Steps({
           onClick={() => replace(copy)}
         >
           Use replay
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept="application/json,.json"
+          aria-label="Import test case JSON"
+          hidden
+          onChange={(e) => void importFile(e)}
+        />
+        <button type="button" onClick={() => importRef.current?.click()}>
+          Import JSON
         </button>
         {test.actions.length > 0 && (
           <button
@@ -268,6 +316,7 @@ export function Steps({
         )
       )}
       {warning && <p role="alert">{warning}</p>}
+      {importStatus && <p role="status">{importStatus}</p>}
       {test.actions.length > 1 && (
         <label>
           Event

@@ -328,5 +328,89 @@
       "original": "pass",
       "seed": "pass"
     }
+  },
+  {
+    "id": "clear-resume",
+    "title": "Clear, reload, then add pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "reload"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "seed": {
+        "step": 4,
+        "value": 1,
+        "path": "cart.notebook"
+      }
+    }
   }
 ]

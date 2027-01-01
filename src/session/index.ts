@@ -48,7 +48,7 @@ const schema = z.strictObject({
 export type Progress = z.infer<typeof schema>;
 type Status = "saved" | "saving" | "session-only" | "conflict";
 
-function fresh(lab: Lab): Progress {
+export function fresh(lab: Lab): Progress {
   return {
     id: lab.id,
     revision: lab.revision,
@@ -72,10 +72,10 @@ function fresh(lab: Lab): Progress {
   };
 }
 
-const key = (p: Pick<Progress, "id" | "revision">) =>
+export const key = (p: Pick<Progress, "id" | "revision">) =>
   "breaklab:v1:" + p.id + ":" + p.revision;
 const fallback = new Map<string, string>();
-function read(k: string) {
+export function read(k: string) {
   if (fallback.has(k)) return fallback.get(k)!;
   try {
     return localStorage.getItem(k);
@@ -84,7 +84,7 @@ function read(k: string) {
   }
 }
 
-function sameEvidence(before: string | null, after: string | null) {
+export function sameEvidence(before: string | null, after: string | null) {
   if (before === after) return true;
   if (before === null || after === null) return false;
   try {
@@ -116,9 +116,12 @@ function write(k: string, raw: string) {
     fallback.set(k, raw);
   }
 }
-export function save(progress: Progress): void {
-  write(key(progress), JSON.stringify(progress));
+/** Returns whether the browser stored it, and not only this tab. */
+export function save(progress: Progress): boolean {
+  const k = key(progress);
+  write(k, JSON.stringify(progress));
   wrote();
+  return !fallback.has(k);
 }
 // Outside every lab's prefix, so clearing lab data keeps the preference.
 const editorKey = "breaklab:editor";
@@ -126,47 +129,54 @@ export const prefersPlainText = () => read(editorKey) === "plain";
 export function savePlainText(plain: boolean): void {
   write(editorKey, plain ? "plain" : "code");
 }
+/** Throws when a record does not belong to this lab and revision. */
+export function decode(lab: Lab, record: unknown): Progress {
+  const p = schema.parse(record);
+  if (
+    key(p) !== key(lab) ||
+    !lab.candidates.some((c) => c.id === p.candidate) ||
+    Object.keys(p.reviews).length !== lab.candidates.length ||
+    (p.cause && !lab.causes.some((c) => c.id === p.cause))
+  )
+    throw new Error("Progress does not match the lab");
+  if (!lab.view.fields.some((f) => f.path === p.test.field))
+    p.test = fresh(lab).test;
+  for (const actions of Object.values(p.traces)) validateActions(lab, actions);
+  try {
+    validateActions(lab, p.test.actions);
+  } catch {
+    p.test.actions = [];
+  }
+  if (p.accepted) {
+    validateActions(lab, p.accepted.actions);
+    if (expectation(lab, p.accepted) === undefined)
+      throw new Error("Invalid accepted test");
+  }
+  for (const c of lab.candidates) {
+    const d = p.reviews[c.id];
+    if (!d || (d.reason && !lab.reasons.some((r) => r.id === d.reason)))
+      throw new Error("Invalid review");
+  }
+  p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
+  p.earned.tester = !!p.accepted;
+  return p;
+}
 export function load(lab: Lab): Progress {
   try {
     const raw = read(key(lab));
-    if (!raw) return fresh(lab);
-    const p = schema.parse(JSON.parse(raw));
-    if (
-      key(p) !== key(lab) ||
-      !lab.candidates.some((c) => c.id === p.candidate) ||
-      Object.keys(p.reviews).length !== lab.candidates.length ||
-      (p.cause && !lab.causes.some((c) => c.id === p.cause))
-    )
-      return fresh(lab);
-    if (!lab.view.fields.some((f) => f.path === p.test.field))
-      p.test = fresh(lab).test;
-    for (const actions of Object.values(p.traces))
-      validateActions(lab, actions);
-    try {
-      validateActions(lab, p.test.actions);
-    } catch {
-      p.test.actions = [];
-    }
-    if (p.accepted) {
-      validateActions(lab, p.accepted.actions);
-      if (expectation(lab, p.accepted) === undefined) return fresh(lab);
-    }
-    for (const c of lab.candidates) {
-      const d = p.reviews[c.id];
-      if (!d || (d.reason && !lab.reasons.some((r) => r.id === d.reason)))
-        return fresh(lab);
-    }
-    p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
-    p.earned.tester = !!p.accepted;
-    return p;
+    return raw ? decode(lab, JSON.parse(raw)) : fresh(lab);
   } catch {
     return fresh(lab);
   }
 }
 
 function onStorage(change: () => void) {
+  const stop = onWrite(change);
   window.addEventListener("storage", change);
-  return () => window.removeEventListener("storage", change);
+  return () => {
+    stop();
+    window.removeEventListener("storage", change);
+  };
 }
 // Comparing the saved text skips renders for unrelated keys.
 export function useSavedProgress(labs: Lab[]) {

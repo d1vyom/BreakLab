@@ -8,6 +8,7 @@ const labs = {
   "premature-search-result": "The result arrived early",
   "replace-cart-item": "The replaced cart",
   "remove-cart": "The returning notebook",
+  "stale-results-on-search": "Lingering search results",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
   "receipt-reset-basket": "Apply resets the basket",
@@ -220,6 +221,11 @@ async function completeVisited(page: Page) {
       value: "0",
     },
     "premature-search-result": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+      value: "",
+    },
+    "stale-results-on-search": {
       field: "results",
       action: { type: "search", id: 1, query: "ca" },
       value: "",

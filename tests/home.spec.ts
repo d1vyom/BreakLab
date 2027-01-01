@@ -3,6 +3,28 @@ import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
 
+test("lab card headings follow the Home and directory heading levels", async ({
+  page,
+}) => {
+  const library = page.getByRole("region", { name: "Lab library" });
+
+  await page.goto("/");
+  await expect(
+    library.getByRole("heading", { name: "Choose your next lab.", level: 2 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 3 }),
+  ).toBeVisible();
+
+  await page.goto("/#/labs");
+  await expect(
+    library.getByRole("heading", { name: "Debugging labs", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 2 }),
+  ).toBeVisible();
+});
+
 async function seedCompletion(page: Page) {
   await page.goto("/#/contribute");
   for (const [id, state] of [
@@ -69,7 +91,7 @@ for (const width of [1280, 390]) {
     const filter = page.getByRole("combobox", { name: "Completion" });
     await expect(filter).toHaveValue("All");
     await filter.selectOption("Not started");
-    await expect(titles(page)).toHaveCount(8);
+    await expect(titles(page)).toHaveCount(9);
     await expect(
       page.getByRole("heading", { name: "Vanishing cart", exact: true }),
     ).toBeVisible();
@@ -100,8 +122,10 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: "Reset filters" }).click();
     await expect(filter).toHaveValue("All");
     await expectFilters(page, "", "All");
-    await expect(titles(page)).toHaveCount(10);
+    await expect(titles(page)).toHaveCount(11);
     await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("combobox", { name: "Order" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(filter).toBeFocused();
   });
@@ -568,7 +592,7 @@ test("active directory filters can be reset while results remain", async ({
   await expect(
     page.getByRole("button", { name: "All", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(titles(page)).toHaveCount(10);
+  await expect(titles(page)).toHaveCount(11);
   await expect(reset).toHaveCount(0);
 });
 
@@ -617,7 +641,7 @@ test("a reload keeps the directory filters and a new visit starts unfiltered", a
     .getByRole("link", { name: "Labs", exact: true })
     .click();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(10);
+  await expect(titles(page)).toHaveCount(11);
 
   await page.goBack();
   await expectLab(page);
@@ -635,7 +659,7 @@ test("Back after resetting an empty search shows every lab", async ({
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(10);
+  await expect(titles(page)).toHaveCount(11);
 });
 
 test("the directory ignores unusable history state", async ({ page }) => {
@@ -661,7 +685,7 @@ test("the directory ignores unusable history state", async ({ page }) => {
     await expect(
       page.getByRole("combobox", { name: "Completion" }),
     ).toHaveValue("All");
-    await expect(titles(page)).toHaveCount(10);
+    await expect(titles(page)).toHaveCount(11);
   }
   await openWith({ difficulty: "Retired", search: "cart" });
   await expectFilters(page, "cart", "All");
@@ -780,7 +804,7 @@ test("mobile navigation, filtered directory and recovery", async ({
   await page.getByRole("button", { name: "Easy", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(10);
+  await expect(page.locator("article")).toHaveCount(11);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(
@@ -795,7 +819,7 @@ test("mobile navigation, filtered directory and recovery", async ({
   await page.getByRole("searchbox").fill("no lab matches this");
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(10);
+  await expect(page.locator("article")).toHaveCount(11);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
 });

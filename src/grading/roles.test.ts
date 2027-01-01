@@ -1,14 +1,85 @@
 
 import { expect, test } from "vitest";
 import { catalog, cart } from "../content";
-import { execute } from "../runner/engine";
+import { EngineError, execute } from "../runner/engine";
 import {
   checkTest,
   firstDiff,
   formatAtPath,
   formatDiffValue,
+  replay,
   suite,
 } from "./roles";
+
+test("replay identifies a missing shop field at the first invalid event", async () => {
+  const actions = cart.fixtures[0].actions.slice(0, 2);
+  const initial = cart.view.initial;
+  await expect(
+    replay(cart, "", actions, new AbortController().signal, async () => [
+      initial,
+      { ...initial, cart: { notebook: 1 } },
+    ]),
+  ).rejects.toMatchObject({ step: 2, message: "Missing field cart.pencil." });
+});
+
+test("suite explains a wrong receipt type without printing the value", async () => {
+  const receipt = catalog.find((lab) => lab.id === "coupon-boundary")!;
+  await expect(
+    suite(
+      receipt,
+      "",
+      null,
+      new AbortController().signal,
+      undefined,
+      async (_, initial, actions) =>
+        actions.map(() => ({ ...initial, discount: "private".repeat(500) })),
+    ),
+  ).rejects.toMatchObject({ step: 1, message: "discount must be a number." });
+});
+
+test("replay limits unexpected field names and omits their values", async () => {
+  const extra = { ...cart.view.initial, ["x".repeat(500)]: "private" };
+  await expect(
+    replay(
+      cart,
+      "",
+      cart.fixtures[0].actions.slice(0, 1),
+      new AbortController().signal,
+      async () => [extra],
+    ),
+  ).rejects.toMatchObject({ message: `Unexpected field ${"x".repeat(39)}….` });
+});
+
+test("replay reports the step without exposing a disallowed search query", async () => {
+  const search = catalog.find((lab) => lab.id === "stale-search")!;
+  const actions = search.fixtures[0].actions.slice(0, 2);
+  const initial = search.view.initial;
+  await expect(
+    replay(search, "", actions, new AbortController().signal, async () => [
+      initial,
+      { ...initial, query: "privatedraft" },
+    ]),
+  ).rejects.toMatchObject({
+    kind: "invalid-state",
+    step: 2,
+    message: "Return a state that matches this lab's rules.",
+  });
+});
+
+test("replay preserves interpreter errors", async () => {
+  const error = new EngineError("invalid-state", 1);
+  await expect(
+    replay(
+      cart,
+      "",
+      cart.fixtures[0].actions,
+      new AbortController().signal,
+      async () => {
+        throw error;
+      },
+    ),
+  ).rejects.toBe(error);
+});
 
 test("suite stops immediately when execution is aborted", async () => {
   const controller = new AbortController();
@@ -33,6 +104,29 @@ test("suite stops immediately when execution is aborted", async () => {
   ).rejects.toMatchObject({ name: "AbortError" });
 
   expect(calls).toBe(1);
+});
+
+test("suite uses the learner's own steps to label the first mismatch", async () => {
+  const actions = [...cart.fixtures[0].actions];
+  actions.unshift(actions[0]);
+  const rows = await suite(
+    cart,
+    cart.original,
+    { actions, field: "cart.notebook", value: "3" },
+    new AbortController().signal,
+    undefined,
+    execute,
+  );
+
+  expect(rows.find((row) => row.id === "twice")).toMatchObject({
+    step: 3,
+    actionLabel: "Reload shop",
+  });
+  expect(rows.find((row) => row.id === "@learner")).toMatchObject({
+    step: 4,
+    actionLabel: "Reload shop",
+    diff: "cart.notebook",
+  });
 });
 
 test("firstDiff returns null for equal objects and values", () => {

@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
 import { report } from "./fixture-report";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -341,6 +341,68 @@ test("reports unreferenced JavaScript files in a lab folder without hiding valid
     for (const candidate of coupon.candidates) {
       expect(output).not.toContain(`- ${candidate.id}.js`);
     }
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("audits an external lab folder via --folder without changing tracked labs", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-ext-"));
+  try {
+    const extDir = join(tempRoot, coupon.id);
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+
+    const ok = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir],
+      { encoding: "utf8" },
+    );
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(ok.stdout).toContain("Distinguishing fixtures (vs. reference):");
+
+    const okJson = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--json"],
+      { encoding: "utf8" },
+    );
+    expect(okJson.status).toBe(0);
+    expect(JSON.parse(okJson.stdout).labId).toBe(coupon.id);
+
+    // Invalid manifest JSON produces a clear diagnostic on stderr.
+    const validManifest = readFileSync(join(extDir, "manifest.json"), "utf8");
+    writeFileSync(join(extDir, "manifest.json"), "{ invalid");
+    const badJson = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir],
+      { encoding: "utf8" },
+    );
+    expect(badJson.status).toBe(1);
+    expect(badJson.stderr).toContain("invalid JSON");
+
+    // Invalid reference source produces a fixture audit diagnostic on stderr.
+    writeFileSync(join(extDir, "manifest.json"), validManifest);
+    writeFileSync(
+      join(extDir, "reference.js"),
+      "function step(state) { return state; }",
+    );
+    const badRef = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir],
+      { encoding: "utf8" },
+    );
+    expect(badRef.status).toBe(1);
+    expect(badRef.stdout).toBe("");
+    expect(badRef.stderr).toContain("reference");
+
+    // Missing directory fails cleanly.
+    const missing = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", join(tempRoot, "does-not-exist")],
+      { encoding: "utf8" },
+    );
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("Folder not found");
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -40,7 +40,8 @@ test("all four passes require evidence, persist and unlock debrief", async ({
   );
   await page.getByRole("link", { name: /Continue to Developer/ }).click();
   await button(page, "Run checks").click();
-  await expect(page.getByText(/Your regression test/)).toBeVisible();
+  await expect(page.locator("details summary").filter({ hasText: "Your regression test" }))
+    .toHaveText("Fail · Your regression test · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)");
   const editor = page.locator(".cm-content");
   await editor.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -534,7 +535,7 @@ test("keyboard focus stays on Run during and after failed checks", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 0, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 0, expected: 2)",
   );
 });
 
@@ -650,7 +651,7 @@ test("reviewer shows the first differing field on failed evidence", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Two notebooks · Step 3 · cart.notebook (actual: 1, expected: 2)",
+    "Fail · Two notebooks · Step 3 · Reload shop · cart.notebook (actual: 1, expected: 2)",
   );
 });
 
@@ -663,7 +664,7 @@ test("reviewer filtered single-case run shows the exact differing field and valu
   await waitForEvidence(page);
   await expect(page.locator("details summary")).toHaveCount(1);
   await expect(page.locator("details summary").first()).toHaveText(
-    "Fail · Both products and repeated reload · Step 4 · cart.pencil (actual: 0, expected: 2)",
+    "Fail · Both products and repeated reload · Step 4 · Reload shop · cart.pencil (actual: 0, expected: 2)",
   );
 });
 
@@ -679,7 +680,7 @@ test("coupon lab developer shows the exact differing field and values", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    "Fail · Exactly ₹500 · Step 3 · discount (actual: 0, expected: 5000)",
+    "Fail · Exactly ₹500 · Step 3 · Apply · discount (actual: 0, expected: 5000)",
   );
 });
 
@@ -695,7 +696,7 @@ test("search lab developer shows the exact differing field and values", async ({
       .filter({ hasText: /^Fail ·/ })
       .first(),
   ).toHaveText(
-    'Fail · Newest response first · Step 4 · results.0 (actual: "ca #1", expected: "cat #2")',
+    'Fail · Newest response first · Step 4 · Deliver ca #1 · results.0 (actual: "ca #1", expected: "cat #2")',
   );
 });
 

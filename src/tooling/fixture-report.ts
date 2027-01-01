@@ -1,7 +1,7 @@
-import { catalog, type Lab } from "../content";
+import { catalog, decodeCatalog, type Lab } from "../content";
 import { audit } from "../grading";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 function table(header: string[], rows: string[][]) {
   const widths = header.map((label, i) =>
@@ -177,6 +177,48 @@ export async function report(
       : "";
     return { status: 0, output: `${format(lab)}${diagnostic}` };
 
+  } catch (error) {
+    return {
+      status: 1,
+      output: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function reportFolder(
+  folderPath: string,
+  options: ReportOptions = {},
+) {
+  const abs = resolve(folderPath);
+  let stats;
+  try {
+    stats = statSync(abs);
+  } catch {
+    return { status: 1, output: `Folder not found: "${folderPath}".` };
+  }
+  if (!stats.isDirectory()) {
+    return { status: 1, output: `Not a directory: "${folderPath}".` };
+  }
+  const folderName = basename(abs);
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(abs, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = extname(entry.name);
+    if (ext !== ".json" && ext !== ".js") continue;
+    files[`../../labs/${folderName}/${entry.name}`] = readFileSync(
+      join(abs, entry.name),
+      "utf8",
+    );
+  }
+  if (!Object.keys(files).length) {
+    return {
+      status: 1,
+      output: `No .json or .js lab files found in "${folderPath}".`,
+    };
+  }
+  try {
+    const labs = decodeCatalog(files);
+    return await report(labs[0].id, labs, options, dirname(abs));
   } catch (error) {
     return {
       status: 1,

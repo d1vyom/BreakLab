@@ -57,6 +57,10 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
+## Move progress to another browser
+
+Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **Move your progress** and download the backup. In the other browser, open that file in the same place. BreakLab checks the whole file and shows each lab before it writes anything. Labs with different progress in that browser stay as they are unless you choose to replace them. A lab saved for another revision cannot be restored.
+
 ## Which reset should I use?
 
 | Action | When to use it | What stays |

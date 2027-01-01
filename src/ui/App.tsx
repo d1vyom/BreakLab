@@ -15,7 +15,13 @@ import {
   ListChecks,
   GitPullRequest,
 } from "lucide-react";
-import { catalog, type Lab } from "../content";
+import { actionLabel, catalog, type Lab } from "../content";
+import {
+  libraryOrders,
+  orderLabels,
+  orderLabs,
+  type LibraryOrder,
+} from "./libraryOrder";
 import {
   load,
   onWrite,
@@ -26,8 +32,8 @@ import {
 } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { Backup } from "./Backup";
 import { ExportTest } from "./ExportTest";
-import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
 import s from "./App.module.css";
@@ -132,11 +138,14 @@ function completion(lab: Lab) {
 }
 // Filters stay on the history entry so Back restores them; new visits show all.
 function savedFilters() {
-  const { difficulty, search, completion } = history.state ?? {};
+  const { difficulty, search, completion, order } = history.state ?? {};
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
     completion: completions.includes(completion) ? completion : "All",
+    order: libraryOrders.includes(order)
+      ? (order as LibraryOrder)
+      : "recommended",
   };
 }
 
@@ -148,13 +157,15 @@ function Library({ directory = false }: { directory?: boolean }) {
   const [completionFilter, setCompletionFilter] = useState(
     saved?.completion ?? "All",
   );
+  const [order, setOrder] = useState<LibraryOrder>(
+    saved?.order ?? "recommended",
+  );
   const pendingSave = useRef<{
     difficulty: string;
     search: string;
     completion: string;
-  } | null>(
-    null,
-  );
+    order: LibraryOrder;
+  } | null>(null);
   const flushSave = () => {
     if (!directory || !pendingSave.current) return;
     history.replaceState(pendingSave.current, "");
@@ -164,12 +175,14 @@ function Library({ directory = false }: { directory?: boolean }) {
     nextDifficulty: string,
     nextSearch: string,
     nextCompletion: string,
+    nextOrder: LibraryOrder = order,
   ) => {
     if (!directory) return;
     pendingSave.current = {
       difficulty: nextDifficulty,
       search: nextSearch,
       completion: nextCompletion,
+      order: nextOrder,
     };
     queueMicrotask(flushSave);
   };
@@ -205,7 +218,11 @@ function Library({ directory = false }: { directory?: boolean }) {
   };
   const hasActiveFilters =
     search.trim() !== "" || difficulty !== "All" || completionFilter !== "All";
+
+  // The catalog order is the default; the title order sorts the filtered list.
+  const ordered = orderLabs(filtered, order);
   const resultSummary = resultCountText(filtered.length);
+  const CardHeading = directory ? "h2" : "h3";
   return (
     <section
       className={directory ? s.directory : s.gallery}
@@ -253,6 +270,25 @@ function Library({ directory = false }: { directory?: boolean }) {
           </label>
         )}
         {directory && (
+          <label>
+            Order{" "}
+            <select
+              value={order}
+              onChange={(e) => {
+                const next = e.target.value as LibraryOrder;
+                setOrder(next);
+                saveFilters(difficulty, search, completionFilter, next);
+              }}
+            >
+              {libraryOrders.map((value) => (
+                <option key={value} value={value}>
+                  {orderLabels[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {directory && (
           <input
             ref={searchRef}
             type="search"
@@ -293,7 +329,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         )
       )}
       <div className={s.cards}>
-        {filtered.map((lab) => {
+        {ordered.map((lab) => {
           const p = load(lab);
           const target = !next(p)
             ? "debrief"
@@ -317,9 +353,9 @@ function Library({ directory = false }: { directory?: boolean }) {
                 {lab.concept}
                 <span>{lab.difficulty}</span>
               </div>
-              <h2>
+              <CardHeading>
                 <a href={link(lab, target)}>{lab.title}</a>
-              </h2>
+              </CardHeading>
               <div className={s.byline}>
                 <Author lab={lab} />
               </div>
@@ -346,11 +382,12 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
+      {directory && <Backup labs={labs} />}
     </section>
   );
 }
 export function Diff({ lab, source }: { lab: Lab; source: string }) {
-    const old = lab.original.trimEnd().split(/\r?\n/),
+  const old = lab.original.trimEnd().split(/\r?\n/),
     updated = source.trimEnd().split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();

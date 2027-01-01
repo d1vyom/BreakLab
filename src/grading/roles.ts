@@ -1,4 +1,6 @@
+import { z } from "zod";
 import {
+  actionLabel,
   observe,
   same,
   validateActions,
@@ -24,6 +26,26 @@ export function eventOffset(actions: Action[], event?: number) {
   return Math.max(picked - 1, 0);
 }
 
+function stateMessage(row: State, issue: z.core.$ZodIssue) {
+  if (issue.code === "unrecognized_keys") {
+    const key = issue.keys[0].replace(/[\p{Cc}\p{Cf}]/gu, "");
+    const name = key.length > 40 ? key.slice(0, 39) + "…" : key;
+    return `Unexpected field ${[...issue.path, name || '""'].join(".")}.`;
+  }
+  const field = issue.path.join(".") || "state";
+  let value: unknown = row;
+  for (const key of issue.path) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
+      return `Missing field ${field}.`;
+    value = (value as State)[String(key)];
+  }
+  if (issue.code === "invalid_type") {
+    const article = /^[aeiou]/.test(issue.expected) ? "an" : "a";
+    return `${field} must be ${article} ${issue.expected}.`;
+  }
+  return `Invalid value for ${field}.`;
+}
+
 export async function replay(
   lab: Lab,
   source: string,
@@ -40,8 +62,14 @@ export async function replay(
   rows.forEach((row, i) => {
     try {
       validateState(lab, row);
-    } catch {
-      throw new EngineError("invalid-state", i + 1);
+    } catch (error) {
+      throw new EngineError(
+        "invalid-state",
+        i + 1,
+        error instanceof z.ZodError
+          ? stateMessage(row, error.issues[0])
+          : "Return a state that matches this lab's rules.",
+      );
     }
   });
   return rows;
@@ -254,6 +282,7 @@ export type CaseResult = {
   expected: State;
   source: string;
   diff?: string;
+  actionLabel?: string;
 };
 
 export async function suite(
@@ -300,6 +329,7 @@ export async function suite(
       step: i + 1,
       actual: actual[i],
       expected: expected[i],
+      ...(mismatch >= 0 ? { actionLabel: actionLabel(lab, actions, i) } : {}),
       ...(diff !== undefined ? { diff } : {}),
     });
   }

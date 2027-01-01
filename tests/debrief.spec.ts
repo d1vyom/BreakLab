@@ -218,6 +218,7 @@ async function completeOtherLabs(page: Page) {
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
     ["invalid-coupon", "discount", "0"],
+    ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
     ["mixed-cart", "cart.pencil", "1"],
     ["remove-cart", "cart.notebook", "0"],
