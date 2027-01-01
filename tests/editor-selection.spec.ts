@@ -17,6 +17,55 @@ function readCodeMirrorText(page: Page) {
   );
 }
 
+function expectedDraftSize(source: string) {
+  const byteCount = new TextEncoder().encode(source).length;
+  return `Draft size: ${byteCount} / 16384 bytes (16 KiB limit).`;
+}
+
+test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
+  page,
+}) => {
+  const asciiDraft = "// ASCII comment";
+  const multibyteDraft = "// 🧪 café ₹500";
+  const oversizedDraft = "x".repeat(16385);
+  const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
+
+  await page.goto(devUrl);
+  const size = (source: string) =>
+    page.getByText(expectedDraftSize(source));
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  await button(page, "Plain text").click();
+  await textarea.fill(asciiDraft);
+  await expect(size(asciiDraft)).toBeVisible();
+
+  await textarea.fill(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+  await button(page, "Code editor").click();
+  await expect(cm).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(oversizedDraft);
+  await expect.poll(() => readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await textarea.fill(oversizedDraft);
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+  const restored = await textarea.inputValue();
+  expect(restored).toBe(original.replaceAll("\r", ""));
+  await expect(size(original)).toBeVisible();
+});
+
 async function selectSubstringInCodeMirror(page: Page, target: string) {
   const offsets = await page.evaluate((needle) => {
     const root = document.querySelector(".cm-content");
