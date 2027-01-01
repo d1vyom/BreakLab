@@ -155,3 +155,56 @@ test.describe("steps keyboard focus", () => {
     await expect(moveDown1).toHaveAccessibleName("Move step 1 down");
   });
 });
+
+test.describe("duplicate a step", () => {
+  const rows = (page: Page) => page.locator('ol[class*="steps"] li');
+  const add = async (page: Page, label: string) => {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  };
+
+  test("repeated Apply goes below the original and can be graded", async ({ page }) => {
+    await page.goto("/#/lab/coupon-boundary/tester");
+    await button(page, "Load example").click();
+    const before = (await rows(page).allTextContents()).map((row) => row.slice(3));
+    const at = before.indexOf("Apply");
+    expect(at).toBeGreaterThanOrEqual(0);
+
+    const duplicate = button(page, `Duplicate step ${at + 1}`);
+    await duplicate.focus();
+    await page.keyboard.press("Enter");
+    const after = [...before.slice(0, at + 1), "Apply", ...before.slice(at + 1)];
+    await expect(rows(page)).toHaveText(after.map((label, i) => `${i + 1}. ${label}`));
+    await expect(button(page, `Duplicate step ${at + 2}`)).toBeFocused();
+
+    await page.getByLabel("Expected value").fill("0");
+    await button(page, "Check test").click();
+    await expect(page.getByText(/Original .+, reference /)).toBeVisible();
+  });
+
+  test("a full sequence cannot grow until a step is removed", async ({ page }) => {
+    await page.goto("/#/lab/vanishing-cart/tester");
+    await add(page, "Add notebook");
+    await add(page, "Reload shop");
+    for (let i = 2; i < 19; i++) await button(page, "Duplicate step 1").click();
+    await expect(rows(page)).toHaveCount(19);
+
+    await button(page, "Duplicate step 19").click();
+    await expect(rows(page)).toHaveCount(20);
+    await expect(rows(page).nth(19)).toHaveText("20. Reload shop");
+    await expect(button(page, "Move step 20 up")).toBeFocused();
+    await expect(page.getByText(/Step limit reached/)).toBeVisible();
+    for (const i of [1, 20])
+      await expect(button(page, `Duplicate step ${i}`)).toBeDisabled();
+
+    await button(page, "Remove step 1").click();
+    await expect(button(page, "Duplicate step 1")).toBeEnabled();
+  });
+
+  test("search steps cannot be duplicated", async ({ page }) => {
+    await page.goto("/#/lab/stale-search/tester");
+    await button(page, "Load example").click();
+    await expect(button(page, "Remove step 1")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Duplicate step/ })).toHaveCount(0);
+  });
+});

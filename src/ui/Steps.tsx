@@ -7,7 +7,7 @@ import {
   type ChangeEvent,
   type RefObject,
 } from "react";
-import { ArrowUp, ArrowDown, X } from "lucide-react";
+import { ArrowUp, ArrowDown, Copy, X } from "lucide-react";
 import {
   actionLabel,
   controls,
@@ -22,7 +22,7 @@ import s from "./App.module.css";
 
 type FocusTarget = {
   index: number;
-  button: "up" | "down" | "remove" | "picker";
+  button: "up" | "down" | "duplicate" | "remove" | "picker";
 };
 
 const expectedHints: Partial<
@@ -80,10 +80,13 @@ export function Steps({
     test.actions.length,
   );
   const atLimit = test.actions.length >= MAX_ACTIONS;
+  // Search steps carry request numbers, and each request arrives only once.
+  const canDuplicate = lab.view.kind !== "search";
   const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
   const upRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const downRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const duplicateRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -103,6 +106,7 @@ export function Steps({
     let target: HTMLButtonElement | null = null;
     if (button === "up") target = upRefs.current[idx];
     else if (button === "down") target = downRefs.current[idx];
+    else if (button === "duplicate") target = duplicateRefs.current[idx];
     else if (button === "remove") target = removeRefs.current[idx];
     if (target) {
       target.focus();
@@ -199,6 +203,13 @@ export function Steps({
       setPendingFocus(focus);
     }
   }
+  function duplicate(i: number) {
+    const actions = test.actions.slice();
+    actions.splice(i + 1, 0, actions[i]);
+    // At the limit, the new step's own Duplicate control is disabled.
+    const button = actions.length < MAX_ACTIONS ? "duplicate" : "up";
+    if (replace(actions)) setPendingFocus({ index: i + 1, button });
+  }
   return (
     <>
       <div className={s.actions}>
@@ -263,6 +274,19 @@ export function Steps({
             >
               <ArrowDown />
             </button>
+            {canDuplicate && (
+              <button
+                type="button"
+                ref={(el) => {
+                  duplicateRefs.current[i] = el;
+                }}
+                aria-label={"Duplicate step " + (i + 1)}
+                disabled={atLimit}
+                onClick={() => duplicate(i)}
+              >
+                <Copy />
+              </button>
+            )}
             <button
               type="button"
               ref={(el) => {
