@@ -74,20 +74,21 @@ Use this operation only when you intentionally want to clear the selected lab's 
 
 ## Backing up and restoring progress
 
-Before performing destructive operations, download a BreakLab backup if you want to preserve your progress. The backup controls are available on the Labs directory page.
+Before performing destructive operations, download a BreakLab backup if you want to preserve your progress. The backup controls are available on the Labs directory page under **Move your progress**.
 
 1. Open the Labs directory page.
-2. Find the backup controls and download your progress backup.
+2. Find **Move your progress** and download your progress backup.
 3. Keep the downloaded backup file somewhere safe.
-4. If you need to recover progress, open the backup interface and select the saved backup file.
+4. If you need to recover progress, open **Move your progress** and select the saved backup file.
 5. Review the backup preview before restoring anything.
 6. Select the entries you intend to restore and confirm the restore operation.
 
 Opening a backup for preview does not change saved progress. Conflicting entries are not automatically selected for replacement, so review them carefully before restoring.
 
-**Important:** Backups from incompatible lab revisions cannot be restored. If you have a draft from an older lab revision that you want to keep, copy and save its contents separately before clearing lab data. Do not rely on a backup as the only way to preserve that draft.
+**Important:** A backup includes only progress from each lab's current revision. **Clear lab data** removes progress from every revision of that lab. If you have an older-revision draft you want to keep, copy and save it separately before clearing lab data. In the Developer role, **Recover older draft** can load an older draft into the editor, but it replaces the current draft. Copy the current draft first if you want to keep it.
 
-If the application detects that progress has changed since the preview was opened, review the backup again before continuing.
+Backups from incompatible lab revisions cannot be restored. If the application detects that progress has changed since the backup preview was opened, review the backup again before continuing.
+
 ## Verification checklist
 
 When testing progress persistence or reset behavior:
