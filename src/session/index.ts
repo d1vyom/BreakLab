@@ -42,6 +42,7 @@ const schema = z.strictObject({
   cause: z.string(),
   test: assertion.catch(() => ({ actions: [], field: "", value: "" })),
   accepted: assertion.nullable(),
+  scratch: assertion.optional().catch(undefined),
   candidate: z.string(),
   reviews: z.record(z.string(), decision),
 });
@@ -146,6 +147,15 @@ export function decode(lab: Lab, record: unknown): Progress {
     validateActions(lab, p.test.actions);
   } catch {
     p.test.actions = [];
+  }
+  if (p.scratch) {
+    try {
+      if (!lab.view.fields.some((f) => f.path === p.scratch!.field))
+        throw new Error("Invalid scratch field");
+      validateActions(lab, p.scratch.actions);
+    } catch {
+      p.scratch = undefined;
+    }
   }
   if (p.accepted) {
     validateActions(lab, p.accepted.actions);

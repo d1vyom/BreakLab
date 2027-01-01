@@ -3,6 +3,8 @@ name: Assign issue
 on:
   issue_comment:
     types: [created]
+  schedule:
+    - cron: '23 * * * *'
 
 permissions: {}
 
@@ -10,18 +12,20 @@ jobs:
   assign:
     if: >-
       github.repository == 'd1vyom/BreakLab' &&
-      !github.event.issue.pull_request &&
-      github.event.comment.user.type == 'User' &&
-      (contains(github.event.comment.body, '/assign') ||
-       contains(github.event.comment.body, '/unassign'))
+      (github.event_name == 'schedule' ||
+       (!github.event.issue.pull_request &&
+        github.event.comment.user.type == 'User' &&
+        (contains(github.event.comment.body, '/assign') ||
+         contains(github.event.comment.body, '/unassign'))))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     concurrency:
       group: breaklab-issue-assignment
       queue: max
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v6
         with:

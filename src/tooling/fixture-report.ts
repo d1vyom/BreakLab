@@ -23,6 +23,7 @@ type ReportFormat = "text" | "json";
 
 export interface ReportOptions {
   format?: ReportFormat;
+  details?: boolean;
   fixture?: string;
 }
 
@@ -181,7 +182,7 @@ export async function report(
   try {
     // The audit proves every declared first mismatch and every reference pass,
     // for the whole lab even when the table shows one fixture.
-    await audit(lab);
+    await audit(lab, { details: options.details });
     if (options.format === "json") {
       return {
         status: 0,
