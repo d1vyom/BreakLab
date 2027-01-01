@@ -222,6 +222,74 @@ test("a conflicted reviewer tab replays its trace on its own patch", async ({
   await expect(discount).toHaveText("₹49.9");
 });
 
+test("an open Library refreshes when another tab saves progress", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/");
+  const card = page.locator("article").filter({ hasText: "Vanishing cart" });
+  const header = page.locator("header");
+  await expect(card).toContainText("0 of 4 roles complete");
+  await expect(header.getByRole("link", { name: "Start a lab" })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(cart + "detective");
+  await button(other, "Add notebook").click();
+  await button(other, "Reload shop").click();
+  await other.getByLabel("First unexpected event").selectOption("2");
+  await other.getByLabel("Likely cause").selectOption("restore");
+  await button(other, "Check diagnosis").click();
+  await expect(other.getByText(/1 of 4 roles/)).toBeVisible();
+  await expect(card).toContainText("1 of 4 roles complete");
+  await expect(
+    card.getByRole("link", { name: "Resume Detective: Vanishing cart" }),
+  ).toBeVisible();
+  await expect(
+    header.getByRole("link", { name: "Resume", exact: true }),
+  ).toHaveAttribute("href", /vanishing-cart/);
+  await other.goto("/#/lab/coupon-boundary/tester");
+  await expect(
+    page
+      .locator("article")
+      .first()
+      .getByRole("link", { name: "Resume Tester: Coupon boundary" }),
+  ).toBeVisible();
+});
+
+test("an open Debrief refreshes when another tab saves progress", async ({
+  page,
+  context,
+}) => {
+  await page.goto(cart + "debrief");
+  await expect(
+    page.getByRole("link", { name: "Resume Detective" }),
+  ).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(cart + "detective");
+  await expect(button(other, "Add notebook")).toBeVisible();
+  await other.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) =>
+      k.startsWith("breaklab:v1:vanishing-cart:"),
+    )!;
+    const progress = JSON.parse(localStorage.getItem(key)!);
+    progress.accepted = {
+      actions: [{ type: "add", sku: "notebook" }, { type: "reload" }],
+      field: "cart.notebook",
+      value: "1",
+    };
+    for (const role of Object.keys(progress.earned))
+      progress.earned[role] = true;
+    for (const review of Object.values<{ passed: boolean }>(progress.reviews))
+      review.passed = true;
+    localStorage.setItem(key, JSON.stringify(progress));
+  });
+  await expect(page.getByText("4 of 4 roles complete")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Accepted regression test steps" }),
+  ).toContainText("Reload shop");
+  await other.evaluate(() => localStorage.clear());
+  await expect(page.getByText("0 of 4 roles complete")).toBeVisible();
+});
+
 test("tester as last role invalidates earlier developer credit and keeps the learner in the workbench", async ({
   page,
 }) => {
@@ -402,6 +470,64 @@ test("a failed developer rerun hides prior passes and allows retry", async ({
   await expect(retry).toHaveCount(0);
   await expect(results).toHaveText(firstRun);
   await expect(credit).toBeVisible();
+});
+
+test("a failed reviewer rerun clears stale evidence and requires a fresh suite", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  const verdict = page.getByLabel("Verdict");
+  const reason = page.getByRole("combobox", { name: "Reason" });
+  const run = button(page, "Run evidence");
+  const submit = button(page, "Submit review");
+  const results = page
+    .locator("details summary")
+    .filter({ hasText: /^(Pass|Fail) ·/ });
+  const reviewed = patch.locator('option[value="lower"]');
+  const candidate = patch.locator('option[value="strict"]');
+
+  await verdict.selectOption("reject");
+  await reason.selectOption("early");
+  await run.click();
+  await waitForEvidence(page);
+  await submit.click();
+  await expect(reviewed).toContainText(" · Reviewed");
+  await patch.selectOption("strict");
+  await verdict.selectOption("approve");
+  await reason.selectOption("integer");
+  await run.focus();
+  await run.press("Enter");
+  await waitForEvidence(page);
+  const passingRows = await results.allTextContents();
+  expect(passingRows.length).toBeGreaterThan(0);
+  expect(passingRows.every((row) => row.startsWith("Pass ·"))).toBe(true);
+
+  const worker = "**/assets/worker-*.js";
+  await page.route(worker, (route) => route.abort());
+  await run.press("Enter");
+  const error = page.getByText(/The JavaScript interpreter could not start/);
+  await expect(error).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(reviewed).toContainText(" · Reviewed");
+  await expect(candidate).not.toContainText(" · Reviewed");
+  await submit.click();
+  await expect(
+    page.getByText("Approval needs a passing full suite."),
+  ).toBeVisible();
+  await expect(candidate).not.toContainText(" · Reviewed");
+
+  await page.unroute(worker);
+  await button(page, "Retry").press("Enter");
+  await expect(results).toHaveText(passingRows);
+  await expect(button(page, "Retry")).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Your review matches the evidence.",
+  );
+  await expect(reviewed).toContainText(" · Reviewed");
+  await expect(candidate).toContainText(" · Reviewed");
 });
 
 test("reviewer shows the first differing field on failed evidence", async ({

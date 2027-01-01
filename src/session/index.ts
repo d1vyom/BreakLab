@@ -144,6 +144,17 @@ export function load(lab: Lab): Progress {
   }
 }
 
+function onStorage(change: () => void) {
+  window.addEventListener("storage", change);
+  return () => window.removeEventListener("storage", change);
+}
+// Comparing the saved text skips renders for unrelated keys.
+export function useSavedProgress(labs: Lab[]) {
+  useSyncExternalStore(onStorage, () =>
+    labs.map((lab) => read(key(lab))).join("\n"),
+  );
+}
+
 function previousDraft(lab: Lab) {
   try {
     const prefix = "breaklab:v1:" + lab.id + ":";

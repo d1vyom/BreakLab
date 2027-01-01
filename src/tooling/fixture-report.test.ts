@@ -116,6 +116,22 @@ test("the CLI rejects an unknown ID on stderr and lists valid IDs", () => {
   expect(result.stderr).toContain(coupon.id);
 });
 
+test.each([
+  { name: "no ID", args: [] },
+  { name: "two IDs", args: ["one", "two"] },
+])("prints usage for $name", ({ args }) => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", ...args],
+    {
+      encoding: "utf8",
+    },
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Usage: npm run report -- <lab-id>");
+  expect(result.stdout).toBe("");
+});
+
 test("a reference mismatch stops the report at the first incorrect event", async () => {
   const lab = { ...coupon, reference: coupon.original };
   const { status, output } = await report(lab.id, [lab]);
