@@ -96,6 +96,33 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
 });
 
+test("Reviewer verdict control describes the evidence each verdict needs", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+  const verdict = page.getByRole("combobox", { name: "Verdict", exact: true });
+  await expect(verdict).toHaveAccessibleDescription(
+    "Approve needs a passing full suite. Request changes needs a failing test case.",
+  );
+
+  // Missing evidence is still reported by the result, not by the control.
+  await page
+    .getByRole("combobox", { name: "Patch" })
+    .selectOption("strict");
+  await verdict.selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await button(page, "Submit review").click();
+  await expect(
+    page.getByText("Approval needs a passing full suite."),
+  ).toBeVisible();
+
+  await runEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(
+    page.getByText("Your review matches the evidence."),
+  ).toBeVisible();
+});
+
 test("Coupon boundary Reviewer requires fresh evidence when switching back to a reviewed patch", async ({
   page,
 }) => {
