@@ -1023,3 +1023,65 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
 });
+
+test("an unavailable saved bookmark ID is ignored in a fresh directory", async ({
+  page,
+}) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+
+  await page.addInitScript(() => {
+    if (localStorage.getItem("breaklab:bookmarks") === null) {
+      localStorage.setItem(
+        "breaklab:bookmarks",
+        JSON.stringify(["removed-lab", "coupon-boundary"]),
+      );
+    }
+  });
+
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+
+  await expect(
+    library.getByRole("heading", { name: "Debugging labs", level: 1 }),
+  ).toBeVisible();
+  await expect(titles(page)).toHaveCount(labCount);
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark("Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(
+    library.getByRole("status").filter({ hasText: "1 lab matches" }),
+  ).toContainText("1 lab matches your filters.");
+
+  // Removing the known bookmark leaves only the unknown ID without breaking the directory.
+  await bookmark("Coupon boundary").click();
+  await expect(titles(page)).toHaveCount(0);
+  await expect(
+    library.getByRole("status").filter({ hasText: "No labs match" }),
+  ).toContainText("No labs match these filters.");
+
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(saved).toHaveAttribute("aria-pressed", "false");
+  await expect(titles(page)).toHaveCount(labCount);
+
+  await bookmark("Vanishing cart").click();
+  await saved.click();
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await library
+    .getByRole("link", { name: "Vanishing cart", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/lab\/vanishing-cart\/detective$/);
+  expect(errors).toEqual([]);
+});
