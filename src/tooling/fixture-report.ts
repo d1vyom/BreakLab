@@ -28,6 +28,14 @@ function escapeMarkdown(value: string) {
   );
 }
 
+// List content also needs to protect leading indentation and list markers.
+function escapeMarkdownListItem(value: string) {
+  return escapeMarkdown(value).replace(
+    /^ *(?:-|\d{1,9}[.)])(?= )|^ +/,
+    (prefix) => prefix.replace(/[ .)-]/g, (character) => `&#${character.charCodeAt(0)};`),
+  );
+}
+
 export function markdownTable(header: string[], rows: string[][]) {
   const line = (cells: string[]) => `| ${cells.map(escapeMarkdown).join(" | ")} |`;
   return [line(header), line(header.map(() => "---")), ...rows.map(line)];
@@ -37,6 +45,7 @@ export type ReportFormat = "text" | "json" | "markdown";
 
 export interface ReportOptions {
   format?: ReportFormat;
+  details?: boolean;
   fixture?: string;
 }
 
@@ -196,7 +205,7 @@ export async function report(
   try {
     // The audit proves every declared first mismatch and every reference pass,
     // for the whole lab even when the table shows one fixture.
-    await audit(lab);
+    await audit(lab, { details: options.details });
     if (options.format === "json") {
       return {
         status: 0,
@@ -208,8 +217,9 @@ export async function report(
     const diagnostic = unreferenced.length
       ? [
           "",
+          ...(markdown ? [""] : []),
           "Unreferenced JavaScript files:",
-          ...unreferenced.map((file) => `- ${markdown ? escapeMarkdown(file) : file}`),
+          ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
     return { status: 0, output: `${format(lab, only, markdown)}${diagnostic}` };

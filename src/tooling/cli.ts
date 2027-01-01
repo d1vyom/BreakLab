@@ -5,13 +5,15 @@ import type { ReportFormat } from "./fixture-report";
 function parseArgs(args: string[]): {
   target: string;
   folder: boolean;
+  details: boolean;
   format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--fixture <id>] | --folder <path> [--json | --format markdown]";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details]";
   let format: ReportFormat = "text";
   let folder = false;
+  let details = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -24,7 +26,8 @@ function parseArgs(args: string[]): {
       if (value !== "markdown")
         throw new Error(`--format requires markdown. ${usage}`);
       format = "markdown";
-    } else if (arg === "--folder") folder = true;
+    } else if (arg === "--details") details = true;
+    else if (arg === "--folder") folder = true;
     else if (arg === "--fixture") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("-"))
@@ -39,19 +42,19 @@ function parseArgs(args: string[]): {
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
     throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
-  return { target: positional[0], folder, format, fixture };
+  return { target: positional[0], folder, format, fixture, details };
 }
 
 try {
-  const { target, folder, format, fixture } = parseArgs(process.argv.slice(2));
+  const { target, folder, format, fixture, details } = parseArgs(process.argv.slice(2));
 
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(
     resolve(import.meta.dirname, "fixture-report.ts"),
   );
   const { status, output } = folder
-    ? await module.reportFolder(target, { format })
-    : await module.report(target, undefined, { format, fixture });
+    ? await module.reportFolder(target, { format, details })
+    : await module.report(target, undefined, { format, fixture, details });
   if (status) console.error(output);
   else console.log(output);
   process.exitCode = status;
