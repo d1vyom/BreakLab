@@ -295,6 +295,18 @@ test("completed debrief keeps the accepted cart case across reload and later dra
   await expectAcceptedCart(page);
 
   await page.goto(cart + "tester");
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await page.getByLabel("Next step").selectOption({ label: "Add pencil" });
+  await button(page, "Add step").click();
+  await expect(page.locator("#Task ol li span").nth(1)).toHaveText(
+    "2. Add pencil",
+  );
+  await page.goto(cart + "debrief");
+  await expectAcceptedCart(page);
+
+  await page.goto(cart + "tester");
   await button(page, "Clear steps").press("Enter");
   await expect(page.getByLabel("Next step")).toBeFocused();
   await page.goto(cart + "debrief");

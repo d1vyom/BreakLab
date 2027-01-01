@@ -41,6 +41,56 @@ test.beforeEach(({ baseURL }) => {
   expect(baseURL).toBe("http://127.0.0.1:5318");
 });
 
+async function addStep(page: Page, label: string) {
+  await page.getByLabel("Next step").selectOption({ label });
+  await button(page, "Add step").press("Enter");
+}
+
+test("Tester inserts a cart step and resumes appending at narrow width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/remove-cart/tester");
+  await addStep(page, "Add notebook");
+  await addStep(page, "Remove notebook");
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Add pencil");
+  await addStep(page, "Reload shop");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Add notebook",
+    "2. Add pencil",
+    "3. Remove notebook",
+    "4. Reload shop",
+  ]);
+  await page.getByLabel("Expected value").fill("0");
+  await button(page, "Check test").click();
+  await expect(
+    page.getByText(/Original 1, reference 0. Regression caught/),
+  ).toBeVisible();
+});
+
+test("Tester rejects an insertion that would deliver a request twice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/tester");
+  await addStep(page, "Search ca");
+  await addStep(page, "Deliver ca #1");
+  const next = page.getByLabel("Next step");
+  await expect(next.locator("option")).not.toContainText(["Deliver ca #1"]);
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Deliver ca #1");
+  await expect(page.getByRole("alert")).toContainText("Invalid event 3");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+  ]);
+});
+
 for (const lab of [
   {
     id: "remove-cart",

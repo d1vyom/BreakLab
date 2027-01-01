@@ -34,6 +34,7 @@ export function Steps({
   expectedErrorId?: string;
 }) {
   const [selection, setSelection] = useState(0),
+    [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState("");
   const picker = useRef<HTMLSelectElement>(null);
   const focusAfterClear = useRef(false);
@@ -52,7 +53,9 @@ export function Steps({
     [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
-  const items = controls(lab, test.actions);
+  const position = Math.min(insertAt ?? test.actions.length, test.actions.length);
+  const atLimit = test.actions.length >= MAX_ACTIONS;
+  const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
   function replace(actions: Action[]) {
     try {
@@ -66,6 +69,7 @@ export function Steps({
     }
     edit({ ...test, actions });
     setSelection(0);
+    setInsertAt(null);
     setWarning("");
   }
   function move(i: number, d: number) {
@@ -134,6 +138,23 @@ export function Steps({
       {items.length > 0 ? (
         <div className={s.actions}>
           <select
+            aria-label="Insert position"
+            value={position}
+            onChange={(e) => {
+              const at = +e.target.value;
+              setInsertAt(at === test.actions.length ? null : at);
+              setSelection(0);
+              setWarning("");
+            }}
+          >
+            <option value={test.actions.length}>Append</option>
+            {test.actions.map((_, i) => (
+              <option key={i} value={i}>
+                Before step {i + 1}
+              </option>
+            ))}
+          </select>
+          <select
             ref={picker}
             aria-label="Next step"
             value={index}
@@ -147,13 +168,17 @@ export function Steps({
           </select>
           <button
             type="button"
-            onClick={() => replace([...test.actions, items[index].action])}
+            onClick={() => {
+              const actions = test.actions.slice();
+              actions.splice(position, 0, items[index].action);
+              replace(actions);
+            }}
           >
             Add step
           </button>
         </div>
       ) : (
-        test.actions.length >= MAX_ACTIONS && (
+        atLimit && (
           <p role="status">
             Step limit reached ({MAX_ACTIONS} actions max). Remove a step or use
             Clear steps to add another.
