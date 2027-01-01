@@ -41,6 +41,61 @@ test.beforeEach(({ baseURL }) => {
   expect(baseURL).toBe("http://127.0.0.1:5318");
 });
 
+async function failNextReplay(page: Page) {
+  await page.evaluate(() => {
+    const Worker = window.Worker;
+    window.Worker = new Proxy(Worker, {
+      construct() {
+        window.Worker = Worker;
+        throw new Error("Worker unavailable for one replay");
+      },
+    });
+  });
+}
+
+test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/reviewer");
+  await button(page, "Search ca").click();
+  const pending = page.getByText("Pending requests ca #1");
+  const deliver = button(page, "Deliver ca #1");
+  await expect(pending).toBeVisible();
+  await expect(deliver).toBeEnabled();
+
+  // This lab has one patch. Exercise the selection handler with the same candidate.
+  await failNextReplay(page);
+  await page.getByRole("combobox", { name: "Patch" }).dispatchEvent("change");
+  await expect(button(page, "Replay steps")).toBeVisible();
+  await expect(deliver).toHaveCount(0);
+  await expect(page.getByText("Pending requests None")).toHaveCount(0);
+  await expect(page.locator("#App")).toContainText("Replay steps to restore");
+  await button(page, "Replay steps").press("Enter");
+  await expect(pending).toBeVisible();
+  await expect(deliver).toBeEnabled();
+  await expect(page.locator("#Evidence li")).toContainText(["Search ca"]);
+});
+
+test("Reviewer retries the selected patch rather than the previous one", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  await patch.selectOption("lower");
+  await button(page, "SAVE10").click();
+  await button(page, "Apply").click();
+  await expect(page.locator("#Evidence li")).toHaveCount(2);
+  await expect(page.locator("#App")).toContainText("Discount ₹49.9");
+  await failNextReplay(page);
+  await patch.selectOption("strict");
+  await expect(page.locator("#App")).not.toContainText("Discount");
+  await button(page, "Replay steps").click();
+  await expect(patch).toHaveValue("strict");
+  await expect(page.locator("#Evidence li")).toContainText(["SAVE10", "Apply"]);
+  await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
+});
+
 for (const lab of [
   {
     id: "remove-cart",

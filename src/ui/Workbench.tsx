@@ -154,6 +154,7 @@ export function Workbench({
     draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
+  const restoringReview = isReview && trace.length > 0 && !rows.length;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
@@ -408,13 +409,21 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            <Simulation
-              lab={lab}
-              actions={trace}
-              busy={busy}
-              state={rows.at(-1) ?? lab.view.initial}
-              play={(a) => void play(a)}
-            />
+            {restoringReview ? (
+              <p role="status">
+                {busy
+                  ? "Restoring steps for " + variant + "…"
+                  : "Replay steps to restore the simulation for " + variant + "."}
+              </p>
+            ) : (
+              <Simulation
+                lab={lab}
+                actions={trace}
+                busy={busy}
+                state={rows.at(-1) ?? lab.view.initial}
+                play={(a) => void play(a)}
+              />
+            )}
             {(isDev || isReview) && (
               <button disabled={busy} onClick={() => void play(example)}>
                 Load example
@@ -769,7 +778,11 @@ export function Workbench({
               Restart simulation
             </button>
           </div>
-          <Evidence lab={lab} actions={trace} rows={rows} />
+          {restoringReview ? (
+            <p>Events will appear when the selected patch finishes replaying.</p>
+          ) : (
+            <Evidence lab={lab} actions={trace} rows={rows} />
+          )}
         </section>
       </div>
       <div className={s.bar}>
