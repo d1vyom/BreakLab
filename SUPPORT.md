@@ -74,18 +74,20 @@ Use this operation only when you intentionally want to clear the selected lab's 
 
 ## Backing up and restoring progress
 
-Before performing destructive operations, download a BreakLab backup if you want to preserve your progress.
+Before performing destructive operations, download a BreakLab backup if you want to preserve your progress. The backup controls are available on the Labs directory page.
 
-1. Open the lab's progress backup interface.
-2. Download the backup file and keep it somewhere safe.
-3. If you need to recover progress, open the backup interface and select the saved backup file.
-4. Review the backup preview before restoring anything.
-5. Select the entries you intend to restore and confirm the restore operation.
+1. Open the Labs directory page.
+2. Find the backup controls and download your progress backup.
+3. Keep the downloaded backup file somewhere safe.
+4. If you need to recover progress, open the backup interface and select the saved backup file.
+5. Review the backup preview before restoring anything.
+6. Select the entries you intend to restore and confirm the restore operation.
 
 Opening a backup for preview does not change saved progress. Conflicting entries are not automatically selected for replacement, so review them carefully before restoring.
 
-If the application detects that progress has changed since the preview was opened, review the backup again before continuing. A backup from an incompatible lab revision cannot be restored.
+**Important:** Backups from incompatible lab revisions cannot be restored. If you have a draft from an older lab revision that you want to keep, copy and save its contents separately before clearing lab data. Do not rely on a backup as the only way to preserve that draft.
 
+If the application detects that progress has changed since the preview was opened, review the backup again before continuing.
 ## Verification checklist
 
 When testing progress persistence or reset behavior:
