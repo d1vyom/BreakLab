@@ -474,6 +474,19 @@ else
   exit 1
 fi
 ```
+A failed report can be checked in the same way. For example, using an unknown lab ID:
+
+```sh
+npm run --silent report -- unknown-lab-id --json
+```
+
+This command:
+
+- Exits with status `1`.
+- Writes the error message to stderr, identifying the unknown lab ID.
+- Produces no output on stdout.
+
+A shell script can use this nonzero exit status to detect the failure and handle it appropriately.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
