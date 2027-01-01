@@ -54,6 +54,7 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | [The half-restored order](https://breaklab-three.vercel.app/#/lab/mixed-cart/detective) | A mixed cart loses one product after reload. | Testing combinations of products |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 | [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
+| [Invalid coupon discount](https://breaklab-three.vercel.app/#/lab/invalid-coupon/detective) | The code INVALID gives a 10% discount on a ₹501 order. | Exact coupon matching and testing the validity of applied coupons |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
