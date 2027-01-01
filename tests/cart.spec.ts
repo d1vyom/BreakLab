@@ -404,6 +404,64 @@ test("a failed developer rerun hides prior passes and allows retry", async ({
   await expect(credit).toBeVisible();
 });
 
+test("a failed reviewer rerun clears stale evidence and requires a fresh suite", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  const verdict = page.getByLabel("Verdict");
+  const reason = page.getByRole("combobox", { name: "Reason" });
+  const run = button(page, "Run evidence");
+  const submit = button(page, "Submit review");
+  const results = page
+    .locator("details summary")
+    .filter({ hasText: /^(Pass|Fail) ·/ });
+  const reviewed = patch.locator('option[value="lower"]');
+  const candidate = patch.locator('option[value="strict"]');
+
+  await verdict.selectOption("reject");
+  await reason.selectOption("early");
+  await run.click();
+  await waitForEvidence(page);
+  await submit.click();
+  await expect(reviewed).toContainText(" · Reviewed");
+  await patch.selectOption("strict");
+  await verdict.selectOption("approve");
+  await reason.selectOption("integer");
+  await run.focus();
+  await run.press("Enter");
+  await waitForEvidence(page);
+  const passingRows = await results.allTextContents();
+  expect(passingRows.length).toBeGreaterThan(0);
+  expect(passingRows.every((row) => row.startsWith("Pass ·"))).toBe(true);
+
+  const worker = "**/assets/worker-*.js";
+  await page.route(worker, (route) => route.abort());
+  await run.press("Enter");
+  const error = page.getByText(/The JavaScript interpreter could not start/);
+  await expect(error).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(reviewed).toContainText(" · Reviewed");
+  await expect(candidate).not.toContainText(" · Reviewed");
+  await submit.click();
+  await expect(
+    page.getByText("Approval needs a passing full suite."),
+  ).toBeVisible();
+  await expect(candidate).not.toContainText(" · Reviewed");
+
+  await page.unroute(worker);
+  await button(page, "Retry").press("Enter");
+  await expect(results).toHaveText(passingRows);
+  await expect(button(page, "Retry")).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Your review matches the evidence.",
+  );
+  await expect(reviewed).toContainText(" · Reviewed");
+  await expect(candidate).toContainText(" · Reviewed");
+});
+
 test("reviewer shows the first differing field on failed evidence", async ({
   page,
 }) => {
