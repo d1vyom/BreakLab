@@ -123,6 +123,62 @@
       "strict": "pass"
     }
   },
+    {
+    "id": "same-price",
+    "title": "Re-select the same subtotal before reapplying",
+    "actions": [
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "lower": "pass",
+      "strict": "pass"
+    }
+  },
   {
     "id": "invalid",
     "title": "Switch to INVALID",
