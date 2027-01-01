@@ -10,6 +10,96 @@ Thanks for using BreakLab. The labs are intentionally broken, so if something lo
 4. Try a hard refresh, and check whether the problem also happens in a private browser window.
 5. Search the existing issues to see whether the problem has already been reported.
 
+## Testing progress without affecting your regular browser data
+
+When testing changes to progress, drafts, or persistence, use an isolated browser profile. This keeps test data separate from the progress saved in your regular browser profile.
+
+### Option 1: Use a separate Chrome profile
+
+1. Open Chrome and create a separate browser profile for testing.
+2. Open the BreakLab application in that profile.
+3. Choose a lab and create some sample progress, such as a draft or recorded simulation events.
+4. Reload the page.
+5. Check that the sample progress is still available.
+6. Open the same lab in your regular browser profile and confirm that its existing progress has not been changed.
+
+Do not use your regular browser profile for destructive reset testing.
+
+### Option 2: Use a separate Playwright browser context
+
+When testing with Playwright, create a new browser context for isolated test data:
+
+```js
+const context = await browser.newContext();
+const page = await context.newPage();
+```
+
+A new browser context has its own browser storage, including cookies and local storage. Use a separate context for each independent test scenario.
+
+For example:
+
+1. Create a test context and open BreakLab.
+2. Create sample progress in a lab.
+3. Reload the page and verify that the progress persists.
+4. Create another context and open the same lab.
+5. Confirm that the second context does not contain the first context's test data.
+
+Close the test context after testing.
+
+## Understanding progress reset options
+
+BreakLab provides different reset operations. Check what each operation removes before using it.
+
+### Restart simulation
+
+- Clears the current role's events and evidence.
+- Restarting the Detective role also clears its credit and event selection.
+- Keeps the draft and progress belonging to other roles.
+
+### Restore original
+
+- In the Developer role, restores the original function instead of the current draft.
+- Copy your edits before using this option if you want to keep them.
+- Keeps saved action sequences and progress belonging to other roles.
+- Restoring a changed draft clears Developer credit.
+
+### Clear lab data
+
+- Starts the selected lab fresh.
+- Removes drafts, traces, and progress across revisions and roles for that lab.
+- Does not clear progress from other labs.
+- Does not remove the browser-wide Plain text editor preference.
+
+Use this operation only when you intentionally want to clear the selected lab's progress.
+
+## Backing up and restoring progress
+
+Before performing destructive operations, download a BreakLab backup if you want to preserve your progress.
+
+1. Open the lab's progress backup interface.
+2. Download the backup file and keep it somewhere safe.
+3. If you need to recover progress, open the backup interface and select the saved backup file.
+4. Review the backup preview before restoring anything.
+5. Select the entries you intend to restore and confirm the restore operation.
+
+Opening a backup for preview does not change saved progress. Conflicting entries are not automatically selected for replacement, so review them carefully before restoring.
+
+If the application detects that progress has changed since the preview was opened, review the backup again before continuing. A backup from an incompatible lab revision cannot be restored.
+
+## Verification checklist
+
+When testing progress persistence or reset behavior:
+
+- [ ] Use an isolated browser profile or Playwright browser context.
+- [ ] Create sample progress in a test lab.
+- [ ] Reload the page and verify that the progress remains.
+- [ ] Check that a separate browser profile or context has independent progress.
+- [ ] Verify the intended behavior of the relevant reset operation.
+- [ ] Download a backup before destructive testing.
+- [ ] Confirm that unrelated labs and regular browser data remain unchanged.
+
+Include the browser profile or context used, the steps performed, and relevant screenshots when reporting a persistence issue. Remove personal information from screenshots.
+
 ## Opening an issue
 
 Please include:
