@@ -288,7 +288,19 @@ The count field is optional. Add it when a bug repeats or drops results after th
 { "path": "results.length", "label": "Number of results", "format": "count" }
 ```
 
-Testers enter a whole number for it, including `0`. A blank answer means "no result" only for the `first` field.
+Testers enter a non-negative whole number for the count field.
+
+For example:
+
+| Expected `results` in the fixture | Number of results (Tester input) | First result (Tester input) |
+| --- | --- | --- |
+| `[]` | `0` | Leave blank |
+| `["cat #1"]` | `1` | `cat #1` |
+| `["cat #1", "cat #2"]` | `2` | `cat #1` |
+
+The `first` field observes only the first result, while the `count` field observes the total number of results. If a bug duplicates or drops a result after the first one, checking the count can catch it even when the first result remains correct.
+
+A blank answer means "no result" only for the `first` field. For the `count` field, enter `0` when no matches are expected.
 
 #### Checklist for receipt and search labs
 
