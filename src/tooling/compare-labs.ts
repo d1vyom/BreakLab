@@ -211,7 +211,11 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
         presentation.push(`label of ${name} ${c.name}`);
     if (choices.moved) presentation.push(`order of ${key}`);
   }
-  if (!same(before.target, after.target)) changed("diagnosis", "target");
+  if (before.target.action !== after.target.action)
+    changed("diagnosis", "target action");
+  const targets = pair(before.target.fields, after.target.fields, (f) => f);
+  listed("diagnosis", targets, (path) => `target field ${path}`);
+  if (targets.moved) presentation.push("order of target fields");
 
   const order = Object.keys(areas);
   return {

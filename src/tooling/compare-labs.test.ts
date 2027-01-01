@@ -151,6 +151,7 @@ test("lists every kind of change that saved evidence can depend on", () => {
     lab.cause = "add";
     lab.causes[2].id = "other";
     lab.reasons.pop();
+    lab.target.action = "clear";
     lab.target.fields.pop();
   });
   expect(
@@ -176,7 +177,8 @@ test("lists every kind of change that saved evidence can depend on", () => {
     "diagnosis removed cause limit",
     "diagnosis added cause other",
     "diagnosis removed reason clear",
-    "diagnosis changed target",
+    "diagnosis changed target action",
+    "diagnosis removed target field cart.pencil",
   ]);
   expect(presentation).toEqual([]);
 });
@@ -200,6 +202,7 @@ test("labels, titles, credits and order are not evidence", () => {
       lab.fixtures,
       lab.causes,
       lab.reasons,
+      lab.target.fields,
     ])
       list.reverse();
   });
@@ -217,6 +220,7 @@ test("labels, titles, credits and order are not evidence", () => {
     "label of cause add",
     "order of causes",
     "order of reasons",
+    "order of target fields",
   ]);
 });
 
