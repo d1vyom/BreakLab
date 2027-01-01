@@ -251,14 +251,22 @@ State fields for a search lab:
 | `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
 | `latest` | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`. |
 | `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. |
-| `results` | array | Result strings for the latest delivered request. The `fields` entry observes them with `path: "results"` and `format: "first"`. |
+| `results` | array | Result strings for the latest delivered request. The `fields` entry observes the first one with `path: "results"` and `format: "first"`, and how many there are with `path: "results.length"` and `format: "count"`. |
 
 In `step`, a `search` action sets `query` to the action's `query`, sets `latest` to the action's `id`, appends a `{ "id": ..., "query": ... }` entry to `pending`, and resets `results` to `[]`. View search controls omit `id` because the catalog generates the next sequential ID at runtime, but fixture search actions must carry explicit sequential IDs, for example `{ "type": "search", "id": 1, "query": "ca" }`. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `deliver` action removes the matching pending entry and only writes `results` when its ID matches `latest`, so a late response for an older query is ignored. A `clear` action resets `query`, `latest` and `results` but leaves `pending` intact, so pending requests remain deliverable after clearing and a late delivery still cannot bring results back. The fixture cases `reverse` and `cleared` cover both sequences.
+
+The count field is optional. Add it when a bug repeats or drops results after the first one, which the first result cannot show:
+
+```json
+{ "path": "results.length", "label": "Number of results", "format": "count" }
+```
+
+Testers enter a whole number for it, including `0`. A blank answer means "no result" only for the `first` field.
 
 #### Checklist for receipt and search labs
 
 1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
-2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees` or `first`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first` or `count`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
 3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
@@ -274,7 +282,7 @@ npm test -- src/content/catalog.test.ts -t "audit lab vanishing-cart$"
 A broken lesson stops the run with the file and field to fix. For example, `"format": "euros"` in the first field of `view.json` reports:
 
 ```text
-labs/vanishing-cart/view.json: fields[0].format: Invalid option: expected one of "quantity"|"rupees"|"first"
+labs/vanishing-cart/view.json: fields[0].format: Invalid option: expected one of "quantity"|"rupees"|"first"|"count"
 ```
 
 Positions count from zero, so `fields[0]` is the first field. Search for the wrong value, correct it and run the audit again.

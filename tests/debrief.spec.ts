@@ -386,3 +386,30 @@ test("returning to Detective preserves the trace and earned roles", async ({
   await expect(page.getByText("Evidence · 0 events")).toBeVisible();
   await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
 });
+
+test("the accepted test can be exported, and a failed replay says so", async ({
+  page,
+}) => {
+  await completeCart(page);
+  const exportButton = button(page, "Export test case");
+  const stored = () => page.evaluate(() => JSON.stringify(localStorage));
+  const before = await stored();
+
+  const downloading = page.waitForEvent("download");
+  await exportButton.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  const data = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(Object.keys(data)).toEqual(["id", "actions", "expected"]);
+  expect(data.expected).toHaveLength(data.actions.length);
+
+  // Without its worker the reference cannot run.
+  await page.route(/worker/i, (route) => route.abort());
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await exportButton.click();
+  await expect(page.getByRole("alert")).toContainText("nothing was downloaded");
+  await expect(exportButton).toBeEnabled();
+  expect(downloads).toBe(0);
+  expect(await stored()).toBe(before);
+});
