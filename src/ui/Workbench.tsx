@@ -169,7 +169,8 @@ export function Workbench({
     draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
-  const restoringReview = isReview && trace.length > 0 && !rows.length;
+  // Until replay succeeds, trace-based controls would contradict the initial state.
+  const restoringPreview = trace.length > 0 && !rows.length;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
@@ -259,14 +260,15 @@ export function Workbench({
     window.addEventListener("hashchange", flush, true);
     return () => window.removeEventListener("hashchange", flush, true);
   }, [snapshot, update]);
-  useEffect(() => {
+  function restorePreview() {
     // Reconstructing a saved preview must not send a second cross-tab edit.
-    // Read the snapshot because a pending conflict replaces the first render.
+    // The controller may have resolved a conflict since this render.
     const { traces, draftPreview, candidate } = snapshot().progress;
     const saved = lab.candidates.find((c) => c.id === candidate)!;
     if (traces[role].length)
       void play(traces[role], isDev && !!draftPreview, saved, true);
-  }, []);
+  }
+  useEffect(restorePreview, []);
   useEffect(() => {
     if (expectedInvalid) expectedInputRef.current?.focus();
   }, [expectedInvalid, expectedFocusTick]);
@@ -303,8 +305,11 @@ export function Workbench({
     openDebriefIfReady();
   }
   function resolveConflict(choice: "reload" | "keep") {
-    if (choice === "reload") resetView();
     resolve(choice);
+    if (choice === "reload") {
+      resetView();
+      restorePreview();
+    }
     openDebriefIfReady();
   }
   function submit() {
@@ -462,7 +467,7 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            {restoringReview ? (
+            {restoringPreview ? (
               <p role="status">
                 {busy
                   ? "Restoring steps for " + variant + "…"
@@ -484,8 +489,8 @@ export function Workbench({
                 Load example
               </button>
             )}
-            {!busy && trace.length > 0 && !rows.length && (
-              <button onClick={() => void play(trace)}>Replay steps</button>
+            {!busy && restoringPreview && (
+              <button onClick={restorePreview}>Replay steps</button>
             )}
           </section>
           <section
@@ -908,10 +913,8 @@ export function Workbench({
               </button>
             </div>
           </div>
-          {restoringReview ? (
-            <p>
-              Events will appear when the selected patch finishes replaying.
-            </p>
+          {restoringPreview ? (
+            <p>Events will appear after replay.</p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
           )}
