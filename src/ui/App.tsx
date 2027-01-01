@@ -222,6 +222,14 @@ function Library({ directory = false }: { directory?: boolean }) {
   // The catalog order is the default; the title order sorts the filtered list.
   const ordered = orderLabs(filtered, order);
   const resultSummary = resultCountText(filtered.length);
+  // The progress totals describe the catalog, independently of the visible cards.
+  const catalogCompletions = directory ? labs.map(completion) : [];
+  const completed = catalogCompletions.filter(
+    (state) => state === "Completed",
+  ).length;
+  const inProgress = catalogCompletions.filter(
+    (state) => state === "In progress",
+  ).length;
   const CardHeading = directory ? "h2" : "h3";
   return (
     <section
@@ -242,6 +250,17 @@ function Library({ directory = false }: { directory?: boolean }) {
           </>
         )}
       </div>
+      {directory && (
+        <section className={s.catalogProgress} aria-label="Catalog progress">
+          <span>All labs</span>
+          <span>
+            <strong>{completed}</strong> completed
+          </span>
+          <span>
+            <strong>{inProgress}</strong> in progress
+          </span>
+        </section>
+      )}
       <div className={s.filters}>
         {difficulties.map((d) => (
           <button
