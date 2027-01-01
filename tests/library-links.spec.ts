@@ -247,6 +247,11 @@ async function completeVisited(page: Page) {
       action: { type: "search", id: 1, query: "dune" },
       value: "0",
     },
+    "search-empty-pending": {
+      field: "pending.length",
+      action: { type: "search", id: 1, query: "moss" },
+      value: "1",
+    },
 
   };
   await page.evaluate((saved) => {
