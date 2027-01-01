@@ -538,6 +538,40 @@ async function openCartCapacity(page: Page) {
   await expectLab(page);
 }
 
+test("active directory filters can be reset while results remain", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+  const reset = page.getByRole("button", { name: "Reset filters" });
+
+  // Initially, no filters are active.
+  await expect(reset).toHaveCount(0);
+
+  // Apply a search that still returns matching labs.
+  await search.fill("cart");
+  await expect(titles(page)).toHaveCount(4);
+  await expect(reset).toBeVisible();
+
+  // Apply another filter while results still exist.
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+
+  await expect(titles(page)).toHaveCount(3);
+  await expect(reset).toBeVisible();
+
+  // Reset all filters.
+  await reset.click();
+
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "All", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveCount(10);
+  await expect(reset).toHaveCount(0);
+});
+
 test("Back from a lab restores the directory filters without extra history entries", async ({
   page,
 }) => {

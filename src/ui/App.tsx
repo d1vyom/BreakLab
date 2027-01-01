@@ -203,6 +203,8 @@ function Library({ directory = false }: { directory?: boolean }) {
     saveFilters("All", "", "All");
     searchRef.current?.focus();
   };
+  const hasActiveFilters =
+    search.trim() !== "" || difficulty !== "All" || completionFilter !== "All";
   const resultSummary = resultCountText(filtered.length);
   return (
     <section
@@ -275,7 +277,7 @@ function Library({ directory = false }: { directory?: boolean }) {
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
           {resultSummary}
-          {filtered.length === 0 && (
+          {hasActiveFilters && (
             <>
               {" "}
               <button onClick={resetFilters}>Reset filters</button>
