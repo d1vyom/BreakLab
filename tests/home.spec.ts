@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -141,11 +142,13 @@ test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
 test("the header resumes the role saved by the current visit", async ({
   page,
 }) => {
+  const { id, revision } = JSON.parse(
+    readFileSync("labs/coupon-boundary/manifest.json", "utf8"),
+  );
   await page.goto("/#/lab/coupon-boundary/tester");
   await page.waitForFunction(
-    () =>
-      JSON.parse(localStorage.getItem("breaklab:v1:coupon-boundary:1") ?? "{}")
-        .lastRole === "tester",
+    (key) => JSON.parse(localStorage.getItem(key) ?? "{}").lastRole === "tester",
+    `breaklab:v1:${id}:${revision}`,
   );
   const nav = page.getByRole("navigation", { name: "Main" });
   const resume = nav.getByRole("link", { name: "Resume", exact: true });
