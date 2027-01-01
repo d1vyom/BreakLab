@@ -47,3 +47,45 @@ test("the hook follows toggles and keeps working without storage", () => {
   act(() => toggleBookmark("coupon-boundary"));
   expect(result.current).toEqual(["coupon-boundary"]);
 });
+
+test("the hook retains bookmarks while storage fails and saves them on recovery", () => {
+  const { result, unmount } = renderHook(() => useBookmarks());
+  const blocked = () => {
+    throw new Error("blocked");
+  };
+  try {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+
+    act(() => toggleBookmark("coupon-boundary"));
+    expect(loadBookmarks()).toEqual(["coupon-boundary"]);
+    expect(result.current).toEqual(["coupon-boundary"]);
+
+    act(() => toggleBookmark("vanishing-cart"));
+    expect(loadBookmarks()).toEqual(["coupon-boundary", "vanishing-cart"]);
+    expect(result.current).toEqual(["coupon-boundary", "vanishing-cart"]);
+
+    act(() => toggleBookmark("coupon-boundary"));
+    expect(loadBookmarks()).toEqual(["vanishing-cart"]);
+    expect(result.current).toEqual(["vanishing-cart"]);
+
+    vi.restoreAllMocks();
+    expect(localStorage.getItem(bookmarksKey)).toBeNull();
+
+    act(() => toggleBookmark("coupon-boundary"));
+    const saved = ["vanishing-cart", "coupon-boundary"];
+    expect(localStorage.getItem(bookmarksKey)).toBe(JSON.stringify(saved));
+    expect(loadBookmarks()).toEqual(saved);
+    expect(result.current).toEqual(saved);
+
+    // Once a save succeeds, reads use persistent storage again.
+    localStorage.removeItem(bookmarksKey);
+    expect(loadBookmarks()).toEqual([]);
+  } finally {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    // Discard any session-only state if an assertion failed.
+    window.dispatchEvent(new StorageEvent("storage", { key: bookmarksKey }));
+    unmount();
+  }
+});
