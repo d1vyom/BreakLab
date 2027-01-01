@@ -13,6 +13,7 @@
   · <a href="#run-locally">Run locally</a>
   · <a href="#contribute">Contribute</a>
   · <a href="https://github.com/d1vyom/BreakLab/issues">Browse issues</a>
+  · <a href="https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc">WhatsApp Group</a>
 </p>
 
 [![BreakLab role explorer with Detective selected](docs/assets/role-explorer.png)](https://breaklab-three.vercel.app/)

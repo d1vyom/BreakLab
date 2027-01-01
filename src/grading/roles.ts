@@ -74,8 +74,10 @@ export function expectation(lab: Lab, test: Assertion) {
   const field = lab.view.fields.find((f) => f.path === test.field);
   if (!field || !test.actions.length || test.value.length > 120) return;
   if (field.format === "first") return test.value;
+  // A count is a whole number; other numeric fields may have decimals.
+  const pattern = field.format === "count" ? /^\d+$/ : /^\d+(\.\d+)?$/;
   if (
-    /^\d+(\.\d+)?$/.test(test.value.trim()) &&
+    pattern.test(test.value.trim()) &&
     Number.isFinite(Number(test.value))
   )
     return Number(test.value);
