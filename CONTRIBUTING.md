@@ -124,6 +124,13 @@ Start from any shipped lab with the view kind you need (`shop`, `receipt` or `se
 npm run new-lab -- my-lab --from vanishing-cart
 ```
 
+To see the labs you can start from, grouped by view kind, use `--list`. Add a kind to see only those. It writes no files:
+
+```sh
+npm run new-lab -- --list
+npm run new-lab -- --list search
+```
+
 Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
 
 The copy has your ID, revision 1 and patches named `patch-1`, `patch-2` and so on. It passes the audit, but it still teaches the bug of the lab you copied. Before you propose it as an original lab:
