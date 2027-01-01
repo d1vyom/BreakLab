@@ -26,6 +26,7 @@ import {
 } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { ExportTest } from "./ExportTest";
 import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
@@ -362,6 +363,7 @@ function Debrief({ lab }: { lab: Lab }) {
                       : String(expected ?? "")}
                 </code>
               </p>
+              <ExportTest key={lab.id} lab={lab} accepted={accepted} />
             </>
           )}
           <Diff lab={lab} source={lab.reference} />
