@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 const pageSize = 100;
 const maxOpenIssues = 3;
+const whatsAppLine =
+  "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.";
 const starLine = "Also, A star on this repository would be appreciated!";
 
 export type AssignmentEvent = {
@@ -57,7 +59,8 @@ export async function handleAssignment(
 
   const { number } = issue;
   const { login } = comment.user;
-  const reply = (body: string) => api.reply(number, body + "\n\n" + starLine);
+  const reply = (body: string) =>
+    api.reply(number, [body, whatsAppLine, starLine].join("\n\n"));
   const current = await api.getIssue(number);
   if (command === "/unassign") {
     if (current.state !== "open") return reply("This issue is closed.");

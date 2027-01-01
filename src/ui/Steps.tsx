@@ -6,7 +6,9 @@ import type { Action } from "../runner/engine";
 import { actionLabel } from "./Simulation";
 import s from "./App.module.css";
 
-const expectedHints = {
+const expectedHints: Partial<
+  Record<Lab["view"]["fields"][number]["format"], string>
+> = {
   quantity: "Enter the number of items.",
   rupees: "Enter an amount in rupees, without the ₹ sign.",
   first: "Leave blank for no result.",
@@ -42,14 +44,12 @@ export function Steps({
     }
   }, [test.actions.length]);
   const hintId = useId();
-  const isSearch = lab.view.kind === "search";
   const format = lab.view.fields.find((f) => f.path === test.field)?.format;
+  // Only a first-result field reads a blank answer as "no result".
+  const allowsBlank = format === "first";
   const hint = format && expectedHints[format];
   const describedBy =
-    [
-      hint ? hintId : undefined,
-      expectedInvalid ? expectedErrorId : undefined,
-    ]
+    [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
   const items = controls(lab, test.actions);
@@ -180,7 +180,7 @@ export function Steps({
         <input
           ref={expectedInputRef}
           maxLength={120}
-          required={!isSearch}
+          required={!allowsBlank}
           aria-invalid={expectedInvalid ? "true" : undefined}
           aria-describedby={describedBy}
           value={test.value}
