@@ -242,6 +242,12 @@ async function completeVisited(page: Page) {
       action: { type: "subtotal", value: 50100 },
       value: "5010",
     },
+    "search-count-duplicate": {
+      field: "results.length",
+      action: { type: "search", id: 1, query: "dune" },
+      value: "0",
+    },
+
   };
   await page.evaluate((saved) => {
     for (const key of Object.keys(localStorage)) {

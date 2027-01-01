@@ -153,7 +153,11 @@ const actions = {
 const formats: Record<string, Record<string, string>> = {
   shop: { "cart.notebook": "quantity", "cart.pencil": "quantity" },
   receipt: { discount: "rupees", total: "rupees" },
-  search: { results: "first", "results.length": "count" },
+  search: {
+    results: "first",
+    "results.length": "count",
+    "pending.length": "count",
+  },
 };
 export function receiptTotal(state: State): number {
   return Number(state.subtotal) - Number(state.discount);

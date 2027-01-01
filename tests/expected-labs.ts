@@ -12,6 +12,7 @@ export const labs = {
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
   "receipt-reset-basket": "Apply resets the basket",
+  "search-count-duplicate": "Duplicate search result",
 };
 
 export const labCount = Object.keys(labs).length;
