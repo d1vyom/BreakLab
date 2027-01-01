@@ -16,6 +16,7 @@
     "report": "node src/tooling/cli.ts",
     "new-lab": "node src/tooling/new-lab-cli.ts",
     "test:e2e": "playwright test",
+    "find-divergence": "node src/tooling/find-divergence-cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },

@@ -224,6 +224,24 @@ After event 4 (`reload`), `original.js` copies the stale `saved` state back into
 
 Because `cart.notebook` first differs from `expected[3]` at event 4, [remove-cart/manifest.json](labs/remove-cart/manifest.json) sets `"target": { "action": "reload", "fields": ["cart.notebook", "cart.pencil"] }`. Detective checks for that first observable difference and accepts event 4 (`reload`). Setting `target.action` to `"remove"` fails the audit on the `example` case because no declared field differs at event 3.
 
+#### Look for hidden differences that no fixture covers
+
+The audit compares full snapshots, but only on your fixtures. An approved patch can still save a wrong hidden value after a trace that no fixture tries. To look for one, run this optional command with your lab ID:
+
+```sh
+npm run find-divergence -- coupon-boundary
+```
+
+It runs each approved patch beside the reference on short legal traces and lists the first difference in each trace that has one:
+
+- `hidden`: the visible fields agree, but the full states differ.
+- `visible`: a visible field differs.
+- `failure`: the patch throws or returns a state that the lab does not allow.
+
+Traces run from short to long, in the order of your controls, so the same lab always gives the same report. By default the command tries up to 200 traces of up to 4 steps for each patch. Change that with `--steps` (1 to 8) and `--traces` (1 to 2000), and add `--json` to get every difference as data. When two traces reach the same state, only the first one is continued.
+
+The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
