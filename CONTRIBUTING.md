@@ -262,6 +262,12 @@ It runs each approved patch beside the reference on short legal traces and lists
 
 Traces run from short to long, in the order of your controls, so the same lab always gives the same report. By default the command tries up to 200 traces of up to 4 steps for each patch. Change that with `--steps` (1 to 8) and `--traces` (1 to 2000), and add `--json` to get every difference as data. When two traces reach the same state, only the first one is continued.
 
+To search a single approved patch, name its candidate ID. It gets the whole budget, as it does in the full report:
+
+```sh
+npm run find-divergence -- coupon-boundary --patch strict --traces 1000
+```
+
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
 ### Receipt and search authoring shapes

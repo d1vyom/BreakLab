@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { catalog, observe, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
 import { execute } from "../runner/engine";
 import { findDivergences, run } from "./find-divergence";
+
+// Keeps the real engine and records which sources it ran.
+vi.mock("../runner/engine", { spy: true });
 
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
@@ -215,6 +218,88 @@ test("rejected patches are left out", async () => {
 This lab has no approved patch to compare.`);
 });
 
+// Two approved patches, one of them with a hidden difference, and the
+// rejected patch of the shipped lab.
+const several = validateLab({
+  ...structuredClone(staleClear),
+  candidates: [
+    staleClear.candidates[0],
+    {
+      ...staleClear.candidates[0],
+      id: "other",
+      title: "Another approved patch",
+      source: staleClear.reference + "\n// another approved patch",
+    },
+    structuredClone(cart.candidates[0]),
+  ],
+  fixtures: staleClear.fixtures.map((fixture) => ({
+    ...fixture,
+    outcomes: {
+      ...cart.fixtures.find(({ id }) => id === fixture.id)!.outcomes,
+      ...fixture.outcomes,
+      other: "pass",
+    },
+  })),
+});
+
+test.each(["patch", "other"])("searches only the patch %s", async (only) => {
+  const budget = { steps: 3, traces: 40 };
+  const all = await findDivergences(several, budget);
+  expect(all.patches.map(({ id }) => id)).toEqual(["patch", "other"]);
+  expect(all).not.toHaveProperty("only");
+
+  vi.mocked(execute).mockClear();
+  const report = await findDivergences(several, budget, only);
+  expect(report).toEqual({
+    labId: several.id,
+    limits: budget,
+    only,
+    patches: all.patches.filter(({ id }) => id === only),
+  });
+  const selected = several.candidates.find(({ id }) => id === only)!;
+  expect(new Set(vi.mocked(execute).mock.calls.map(([source]) => source))).toEqual(
+    new Set([several.reference, selected.source]),
+  );
+});
+
+test("the report names the selected patch and its budget", async () => {
+  const args = ["vanishing-cart", "--patch", "other", "--traces", "7"];
+  expect(await run(args, [several])).toBe(`Lab: vanishing-cart
+Only patch: other
+Budget: up to 4 steps and 7 traces
+
+other: 7 traces of up to 4 steps
+- No difference from the reference in these traces.
+- Stopped at 7 traces, so longer traces were not all tried.`);
+  expect(JSON.parse(await run([...args, "--json"], [several]))).toMatchObject({
+    limits: { steps: 4, traces: 7 },
+    only: "other",
+    patches: [{ id: "other", traces: 7, complete: false }],
+  });
+});
+
+test.each([
+  ["missing", 'Unknown patch "missing" in vanishing-cart. Choose from patch, other.'],
+  ["", 'Unknown patch "" in vanishing-cart. Choose from patch, other.'],
+  [
+    "seed",
+    'Patch "seed" of vanishing-cart is rejected, and only approved patches are compared. Choose from patch, other.',
+  ],
+])("refuses the patch %j before running anything", async (only, message) => {
+  vi.mocked(execute).mockClear();
+  await expect(run(["vanishing-cart", "--patch", only], [several])).rejects.toThrow(
+    message,
+  );
+  expect(execute).not.toHaveBeenCalled();
+});
+
+test("says so when the lab has no approved patch to choose", async () => {
+  const { id } = cart.candidates[0];
+  await expect(run([cart.id, "--patch", id])).rejects.toThrow(
+    "only approved patches are compared. This lab has no approved patch.",
+  );
+});
+
 test("the command reports a shipped lab and exits with 0", () => {
   const result = spawnSync(
     process.execPath,
@@ -232,6 +317,7 @@ test.each([
   [[], "Name one lab."],
   [["one", "two"], "Name one lab."],
   [["vanishing-cart", "--fix"], "Unknown option"],
+  [["vanishing-cart", "--patch"], "'--patch <value>' argument missing"],
   [["vanishing-cart", "--steps", "0"], "--steps needs a whole number from 1 to 8."],
   [["vanishing-cart", "--steps", "9"], "--steps needs a whole number from 1 to 8."],
   [["vanishing-cart", "--traces", "1.5"], "--traces needs a whole number from 1 to 2000."],

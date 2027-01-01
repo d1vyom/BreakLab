@@ -23,7 +23,8 @@ const limits = {
 const MAX_SHOWN = 5;
 const MAX_VALUE_LENGTH = 120;
 
-const usage = `Usage: npm run find-divergence -- <lab-id> [--steps <n>] [--traces <n>] [--json]
+const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--steps <n>] [--traces <n>] [--json]
+  --patch   search only this approved patch (default: every approved patch)
   --steps   longest trace to try, 1 to ${limits.steps.max} (default ${limits.steps.initial})
   --traces  most traces to try for each patch, 1 to ${limits.traces.max} (default ${limits.traces.initial})`;
 
@@ -53,7 +54,10 @@ export interface PatchDivergences {
 
 export interface DivergenceReport {
   labId: string;
+  /** Each patch has this whole budget to itself. */
   limits: { steps: number; traces: number };
+  /** The patch that was asked for. Missing when every approved patch was searched. */
+  only?: string;
   patches: PatchDivergences[];
 }
 
@@ -151,9 +155,25 @@ async function search(
   return { id: patch.id, traces, complete: true, divergences };
 }
 
+function select(lab: Lab, only: string | undefined) {
+  const approved = lab.candidates.filter((patch) => patch.approve);
+  if (only === undefined) return approved;
+  const patch = lab.candidates.find(({ id }) => id === only);
+  if (patch?.approve) return [patch];
+  throw new Error(
+    (patch
+      ? `Patch "${only}" of ${lab.id} is rejected, and only approved patches are compared. `
+      : `Unknown patch "${only}" in ${lab.id}. `) +
+      (approved.length
+        ? `Choose from ${approved.map(({ id }) => id).join(", ")}.`
+        : "This lab has no approved patch."),
+  );
+}
+
 /**
- * Runs every approved patch beside the reference on short legal traces. It
- * reads the lab only: fixtures, outcomes and verdicts stay as they are.
+ * Runs every approved patch, or `only` the one named, beside the reference on
+ * short legal traces. It reads the lab only: fixtures, outcomes and verdicts
+ * stay as they are.
  */
 export async function findDivergences(
   lab: Lab,
@@ -161,11 +181,17 @@ export async function findDivergences(
     steps: limits.steps.initial,
     traces: limits.traces.initial,
   },
+  only?: string,
 ): Promise<DivergenceReport> {
   const patches: PatchDivergences[] = [];
-  for (const patch of lab.candidates)
-    if (patch.approve) patches.push(await search(lab, patch, budget));
-  return { labId: lab.id, limits: budget, patches };
+  for (const patch of select(lab, only))
+    patches.push(await search(lab, patch, budget));
+  return {
+    labId: lab.id,
+    limits: budget,
+    ...(only !== undefined && { only }),
+    patches,
+  };
 }
 
 const short = (text: string) =>
@@ -173,8 +199,13 @@ const short = (text: string) =>
     ? text
     : text.slice(0, MAX_VALUE_LENGTH - 1) + "…";
 
-function format({ labId, limits: budget, patches }: DivergenceReport) {
+function format({ labId, limits: budget, only, patches }: DivergenceReport) {
   const lines = [`Lab: ${labId}`];
+  if (only !== undefined)
+    lines.push(
+      `Only patch: ${only}`,
+      `Budget: up to ${budget.steps} steps and ${budget.traces} traces`,
+    );
   if (!patches.length)
     lines.push("", "This lab has no approved patch to compare.");
   for (const { id, traces, complete, divergences } of patches) {
@@ -211,6 +242,7 @@ function whole(name: keyof typeof limits, value: string | undefined) {
 
 export async function run(args: string[], labs = catalog): Promise<string> {
   let id: string;
+  let only: string | undefined;
   let budget: DivergenceReport["limits"];
   let json: boolean | undefined;
   try {
@@ -218,6 +250,7 @@ export async function run(args: string[], labs = catalog): Promise<string> {
       args,
       allowPositionals: true,
       options: {
+        patch: { type: "string" },
         steps: { type: "string" },
         traces: { type: "string" },
         json: { type: "boolean" },
@@ -225,6 +258,7 @@ export async function run(args: string[], labs = catalog): Promise<string> {
     });
     if (positionals.length !== 1) throw new Error("Name one lab.");
     id = positionals[0];
+    only = values.patch;
     json = values.json;
     budget = {
       steps: whole("steps", values.steps),
@@ -238,6 +272,6 @@ export async function run(args: string[], labs = catalog): Promise<string> {
     throw new Error(
       `Unknown lab "${id}". Choose from ${labs.map((entry) => entry.id).join(", ")}.`,
     );
-  const report = await findDivergences(lab, budget);
+  const report = await findDivergences(lab, budget, only);
   return json ? JSON.stringify(report, null, 2) : format(report);
 }
