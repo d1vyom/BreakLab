@@ -186,6 +186,21 @@ export function Steps({
         )
       )}
       {warning && <p role="alert">{warning}</p>}
+      {test.actions.length > 1 && (
+        <label>
+          Event
+          <select
+            value={Math.min(test.event ?? test.actions.length, test.actions.length)}
+            onChange={(e) => edit({ ...test, event: +e.target.value })}
+          >
+            {test.actions.map((_, i) => (
+              <option key={i} value={i + 1}>
+                After step {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Field
         <select

@@ -19,6 +19,8 @@ const assertion = z.strictObject({
   actions: trace,
   field: z.string(),
   value: z.string().max(120),
+  // One-based event to assert on; absent means the final event.
+  event: z.int().min(1).max(20).optional().catch(undefined),
 });
 const decision = z.strictObject({
   approve: z.boolean().nullable(),
