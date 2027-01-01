@@ -479,8 +479,8 @@ function Contribute() {
       </div>
       <h2>Join an existing issue</h2>
       <p>
-        Explore <a href={repo + "/labels/ECWoC%202027"}>ECWoC 2027</a> or{" "}
-        <a href={repo + "/labels/SWoC%202027"}>SWoC 2027</a>. Post{" "}
+        Explore <a href={repo + "/labels/SWoC27"}>SWoC27</a> or{" "}
+        <a href={repo + "/labels/woc-2027"}>woc-2027</a>. Post{" "}
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold three open issues across both

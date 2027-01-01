@@ -10,7 +10,7 @@ To give up an open issue, post `/unassign` on its own and wait for confirmation.
 
 Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull requests](https://github.com/d1vyom/BreakLab/pulls) before starting. On an open, unassigned issue with the [`self-assign` label](https://github.com/d1vyom/BreakLab/labels/self-assign), post `/assign` on its own and wait for confirmation. For other issues, ask a maintainer. Once assigned, share the behavior you want to prove and how you will test it. For a new lesson, [propose a lab](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml) before building it.
 
-If you're contributing through [ECWoC 2027](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) or [SWoC 2027](https://github.com/d1vyom/BreakLab/labels/SWoC%202027), use your program's issue list and mention the program when you share your approach. You can claim up to three open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
+If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to three open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
 These are example scopes. Check availability on GitHub.
 
@@ -61,7 +61,24 @@ include the CI error instead of claiming a reproduction.
 
 ## Author a lesson
 
-Copy [vanishing-cart](labs/vanishing-cart) to a new folder under `labs/`. Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The catalog discovers folders automatically. Keep examples original, fictional and suitable for distribution under the [MIT license](LICENSE). Get permission before including anyone's public name and GitHub profile.
+Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
+
+```sh
+npm run new-lab -- my-lab --from vanishing-cart
+```
+
+Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
+
+The copy has your ID, revision 1 and patches named `patch-1`, `patch-2` and so on. It passes the audit, but it still teaches the bug of the lab you copied. Before you propose it as an original lab:
+
+1. Replace every `TODO` in `manifest.json`: title, report, author and debrief. `npm test` fails while one is left.
+2. Write your own concept, difficulty, hints, causes and reasons there. Point `cause`, `target` and `example` at your bug.
+3. Put your bug in `original.js` and its repair in `reference.js`. Adjust the initial state, fields and controls in `view.json`.
+4. Replace the patch files and describe each patch in `candidates.json`.
+5. Replace the cases in `fixtures.json`, with the full state after every action and an outcome for the original and every patch.
+6. Add the lab to the browser tests that know every lab: `tests/library-links.spec.ts`, `tests/debrief.spec.ts` and the number of labs in `tests/home.spec.ts`.
+
+Keep examples original, fictional and suitable for distribution under the [MIT license](LICENSE). Get permission before including anyone's public name and GitHub profile.
 
 ### Optional additional credits
 

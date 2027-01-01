@@ -19,6 +19,8 @@ const assertion = z.strictObject({
   actions: trace,
   field: z.string(),
   value: z.string().max(120),
+  // One-based event to assert on; absent means the final event.
+  event: z.int().min(1).max(20).optional().catch(undefined),
 });
 const decision = z.strictObject({
   approve: z.boolean().nullable(),
@@ -79,6 +81,24 @@ function read(k: string) {
     return localStorage.getItem(k);
   } catch {
     return null;
+  }
+}
+
+function sameEvidence(before: string | null, after: string | null) {
+  if (before === after) return true;
+  if (before === null || after === null) return false;
+  try {
+    const evidence = (raw: string) => {
+      const record = JSON.parse(raw);
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        throw new Error("Invalid progress record");
+      delete record.lastRole;
+      delete record.visited;
+      return record;
+    };
+    return same(evidence(before), evidence(after));
+  } catch {
+    return false;
   }
 }
 // A tab gets no storage event for its own writes.
@@ -241,10 +261,18 @@ function controller(lab: Lab, role: Role) {
   function flush() {
     clearTimeout(timer);
     if (state.status !== "saving") return;
-    if (read(k) !== baseline) return conflict();
-    save(state.progress);
-    baseline = JSON.stringify(state.progress);
-    publish({ status: fallback.has(k) ? "session-only" : "saved" });
+    const stored = read(k);
+    if (!sameEvidence(baseline, stored)) return conflict();
+    let progress = state.progress;
+    if (stored !== baseline) {
+      const { lastRole, visited } = load(lab);
+      // A delayed draft save can finish after a more recent visit.
+      if (visited > progress.visited)
+        progress = { ...progress, lastRole, visited };
+    }
+    save(progress);
+    baseline = JSON.stringify(progress);
+    publish({ progress, status: fallback.has(k) ? "session-only" : "saved" });
   }
   function update(patch: Partial<Progress>) {
     stop();
@@ -252,8 +280,26 @@ function controller(lab: Lab, role: Role) {
     if (patch.test && !assertion.safeParse(patch.test).success) return;
     const before = state.progress;
     let p = { ...before, ...patch, lastRole: role, visited: Date.now() };
+    if (patch.reviews) {
+      for (const { id } of lab.candidates) {
+        const previous = before.reviews[id];
+        const next = patch.reviews[id];
+        if (
+          previous.passed &&
+          (next.approve !== previous.approve || next.reason !== previous.reason)
+        ) {
+          p.reviews = { ...p.reviews, [id]: { ...next, passed: false } };
+        }
+      }
+    }
     if (p.source !== before.source)
       p = editSource({ ...p, source: before.source }, p.source);
+    if (
+      p.event !== before.event ||
+      p.cause !== before.cause ||
+      !same(p.traces.detective, before.traces.detective)
+    )
+      p.earned = { ...p.earned, detective: false };
     if (!same(p.accepted, before.accepted))
       p.earned = { ...p.earned, developer: false };
     p.earned = {
@@ -275,7 +321,10 @@ function controller(lab: Lab, role: Role) {
     update({ hints: { ...hints, [role]: hints[role] + 1 } });
   }
   function external(event: StorageEvent) {
-    if ((event.key === k || event.key === null) && read(k) !== baseline)
+    if (
+      (event.key === k || event.key === null) &&
+      !sameEvidence(baseline, read(k))
+    )
       conflict();
   }
   function resolve(choice: "reload" | "keep") {

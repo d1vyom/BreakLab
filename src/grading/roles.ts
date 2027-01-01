@@ -8,7 +8,21 @@ import {
 import { run } from "../runner/client";
 import { EngineError, type Action, type State } from "../runner/engine";
 
-export type Assertion = { actions: Action[]; field: string; value: string };
+export type Assertion = {
+  actions: Action[];
+  field: string;
+  value: string;
+  /** One-based event to assert on; defaults to the final event. */
+  event?: number;
+};
+
+// Clamp a one-based event selection to the replayed trace, defaulting to the
+// last event so existing assertions keep grading the final snapshot.
+export function eventOffset(actions: Action[], event?: number) {
+  const last = actions.length;
+  const picked = event === undefined ? last : Math.min(Math.max(event, 1), last);
+  return Math.max(picked - 1, 0);
+}
 
 export async function replay(
   lab: Lab,
@@ -131,10 +145,11 @@ export async function checkTest(
       passed: false,
       message: "Add steps and enter a valid expected value for this field.",
     };
+  const offset = eventOffset(test.actions, test.event);
   const read = async (source: string) =>
     observe(
       lab,
-      (await replay(lab, source, test.actions, signal, runner)).at(-1)!,
+      (await replay(lab, source, test.actions, signal, runner))[offset]!,
     )[test.field];
   const original = await read(lab.original);
   const reference = await read(lab.reference);

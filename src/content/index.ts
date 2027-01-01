@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Action, State, Json } from "../runner/engine";
 
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
+export const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
 const label = z.string().trim().min(1).max(120);
 const prose = z.string().trim().min(1).max(600);
 const source = z

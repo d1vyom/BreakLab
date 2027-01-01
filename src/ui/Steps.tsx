@@ -1,10 +1,22 @@
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useEffect,
+  type RefObject,
+} from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
 import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import { actionLabel } from "./Simulation";
 import s from "./App.module.css";
+
+type FocusTarget = {
+  index: number;
+  button: "up" | "down" | "remove" | "picker";
+};
 
 const expectedHints: Partial<
   Record<Lab["view"]["fields"][number]["format"], string>
@@ -34,13 +46,15 @@ export function Steps({
   expectedErrorId?: string;
 }) {
   const [selection, setSelection] = useState(0),
-    [warning, setWarning] = useState("");
-  const picker = useRef<HTMLSelectElement>(null);
+    [insertAt, setInsertAt] = useState<number | null>(null),
+    [warning, setWarning] = useState(""),
+    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
+  const pickerRef = useRef<HTMLSelectElement | null>(null);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
     if (focusAfterClear.current) {
       focusAfterClear.current = false;
-      picker.current?.focus();
+      pickerRef.current?.focus();
     }
   }, [test.actions.length]);
   const hintId = useId();
@@ -52,9 +66,41 @@ export function Steps({
     [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
-  const items = controls(lab, test.actions);
+  const position = Math.min(insertAt ?? test.actions.length, test.actions.length);
+  const atLimit = test.actions.length >= MAX_ACTIONS;
+  const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
-  function replace(actions: Action[]) {
+  const upRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const downRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // After a render triggered by a move or remove, focus the intended target.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    const { index: idx, button } = pendingFocus;
+    if (button === "picker" || idx < 0 || idx >= test.actions.length) {
+      if (pickerRef.current) {
+        pickerRef.current.focus();
+      } else if (addButtonRef.current) {
+        addButtonRef.current.focus();
+      }
+      setPendingFocus(null);
+      return;
+    }
+    let target: HTMLButtonElement | null = null;
+    if (button === "up") target = upRefs.current[idx];
+    else if (button === "down") target = downRefs.current[idx];
+    else if (button === "remove") target = removeRefs.current[idx];
+    if (target) {
+      target.focus();
+    } else if (upRefs.current[idx]) {
+      upRefs.current[idx]!.focus();
+    }
+    setPendingFocus(null);
+  }, [pendingFocus, test.actions.length]);
+
+  function replace(actions: Action[]): boolean {
     try {
       validateActions(lab, actions);
     } catch (e) {
@@ -62,17 +108,47 @@ export function Steps({
         (e as Error).message +
           ". Keep requests in order and deliver each only once after searching.",
       );
-      return;
+      return false;
     }
     edit({ ...test, actions });
     setSelection(0);
+    setInsertAt(null);
     setWarning("");
+    return true;
   }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
     const item = actions.splice(i, 1)[0];
     if (d) actions.splice(i + d, 0, item);
-    replace(actions);
+
+    let focus: FocusTarget;
+    if (d !== 0) {
+      const newIndex = i + d;
+      if (d === -1) {
+        focus =
+          newIndex === 0
+            ? { index: newIndex, button: "down" }
+            : { index: newIndex, button: "up" };
+      } else {
+        focus =
+          newIndex === actions.length - 1
+            ? { index: newIndex, button: "up" }
+            : { index: newIndex, button: "down" };
+      }
+    } else {
+      const targetIndex = i < actions.length ? i : i - 1;
+      if (targetIndex >= 0 && targetIndex < actions.length) {
+        const button: "up" | "down" | "remove" =
+          targetIndex < actions.length - 1 ? "down" : "remove";
+        focus = { index: targetIndex, button };
+      } else {
+        focus = { index: -1, button: "picker" };
+      }
+    }
+
+    if (replace(actions)) {
+      setPendingFocus(focus);
+    }
   }
   return (
     <>
@@ -107,6 +183,9 @@ export function Steps({
             </span>
             <button
               type="button"
+              ref={(el) => {
+                upRefs.current[i] = el;
+              }}
               aria-label={"Move step " + (i + 1) + " up"}
               disabled={!i}
               onClick={() => move(i, -1)}
@@ -115,6 +194,9 @@ export function Steps({
             </button>
             <button
               type="button"
+              ref={(el) => {
+                downRefs.current[i] = el;
+              }}
               aria-label={"Move step " + (i + 1) + " down"}
               disabled={i === test.actions.length - 1}
               onClick={() => move(i, 1)}
@@ -123,6 +205,9 @@ export function Steps({
             </button>
             <button
               type="button"
+              ref={(el) => {
+                removeRefs.current[i] = el;
+              }}
               aria-label={"Remove step " + (i + 1)}
               onClick={() => move(i, 0)}
             >
@@ -134,7 +219,24 @@ export function Steps({
       {items.length > 0 ? (
         <div className={s.actions}>
           <select
-            ref={picker}
+            aria-label="Insert position"
+            value={position}
+            onChange={(e) => {
+              const at = +e.target.value;
+              setInsertAt(at === test.actions.length ? null : at);
+              setSelection(0);
+              setWarning("");
+            }}
+          >
+            <option value={test.actions.length}>Append</option>
+            {test.actions.map((_, i) => (
+              <option key={i} value={i}>
+                Before step {i + 1}
+              </option>
+            ))}
+          </select>
+          <select
+            ref={pickerRef}
             aria-label="Next step"
             value={index}
             onChange={(e) => setSelection(+e.target.value)}
@@ -146,14 +248,19 @@ export function Steps({
             ))}
           </select>
           <button
+            ref={addButtonRef}
             type="button"
-            onClick={() => replace([...test.actions, items[index].action])}
+            onClick={() => {
+              const actions = test.actions.slice();
+              actions.splice(position, 0, items[index].action);
+              replace(actions);
+            }}
           >
             Add step
           </button>
         </div>
       ) : (
-        test.actions.length >= MAX_ACTIONS && (
+        atLimit && (
           <p role="status">
             Step limit reached ({MAX_ACTIONS} actions max). Remove a step or use
             Clear steps to add another.
@@ -161,6 +268,21 @@ export function Steps({
         )
       )}
       {warning && <p role="alert">{warning}</p>}
+      {test.actions.length > 1 && (
+        <label>
+          Event
+          <select
+            value={Math.min(test.event ?? test.actions.length, test.actions.length)}
+            onChange={(e) => edit({ ...test, event: +e.target.value })}
+          >
+            {test.actions.map((_, i) => (
+              <option key={i} value={i + 1}>
+                After step {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Field
         <select

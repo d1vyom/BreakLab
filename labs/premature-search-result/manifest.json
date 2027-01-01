@@ -1,0 +1,52 @@
+{
+  "id": "premature-search-result",
+  "revision": 1,
+  "title": "The result arrived early",
+  "concept": "Pending requests",
+  "difficulty": "Intermediate",
+  "report": "I searched for ca, but ca #1 appeared before I delivered the response.",
+  "author": {
+    "name": "srikar-naidu",
+    "url": "https://github.com/srikar-naidu"
+  },
+  "hints": [
+    "Search ca and inspect the result before selecting Deliver ca #1.",
+    "After Search ca, the request should be pending and First result should still be empty.",
+    "Create the result when the matching delivery arrives, not when the search starts."
+  ],
+  "causes": [
+    {
+      "id": "early",
+      "label": "Search displays a result before its request is delivered."
+    },
+    {
+      "id": "missing",
+      "label": "Search never adds the request to pending."
+    },
+    {
+      "id": "hidden",
+      "label": "Delivery removes the request without showing its result."
+    }
+  ],
+  "cause": "early",
+  "reasons": [
+    {
+      "id": "delivery",
+      "label": "The request stays pending with no result until delivery."
+    },
+    {
+      "id": "empty",
+      "label": "Results remain empty after the matching request is delivered."
+    },
+    {
+      "id": "clear",
+      "label": "Clear keeps the current query and result."
+    }
+  ],
+  "target": {
+    "action": "search",
+    "fields": ["results"]
+  },
+  "example": "delivery",
+  "debrief": "Detective: reproduce Search ca and find the first result appearing before delivery. Tester: assert First result is empty after Search ca and ca #1 after Deliver ca #1. Developer: keep results empty while adding the pending request, then create the result on delivery. Reviewer: reject the hide-results patch because its delivery fixture never displays the response."
+}
