@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const key = "breaklab:v1:vanishing-cart:";
 const section = (page: Page) =>
   page.getByRole("region", { name: "Move your progress" });
 const stored = (page: Page) =>
   page.evaluate(() => JSON.stringify(localStorage));
 
 // Opens the lab so the app writes its own record, then adds a draft to it.
-async function draft(page: Page, text: string) {
-  await page.goto("/#/lab/vanishing-cart/detective");
+async function draft(page: Page, text: string, lab = "vanishing-cart") {
+  const key = `breaklab:v1:${lab}:`;
+  await page.goto(`/#/lab/${lab}/detective`);
   await expect
     .poll(() =>
       page.evaluate((k) => JSON.stringify(localStorage).includes(k), key),
@@ -101,6 +101,38 @@ test("different progress is replaced only when the learner chooses it", async ({
     .press("Enter");
   await expect(section(page).getByRole("status")).toHaveText("Restored 1 lab.");
   expect(await stored(page)).not.toContain("written here");
+});
+
+test("bulk selection applies only to the export list", async ({ page }) => {
+  await draft(page, "another lab", "coupon-boundary");
+  await draft(page, "from the backup");
+  const exports = section(page).getByRole("group", { name: "Labs to back up" });
+  const boxes = exports.getByRole("checkbox");
+  const download = exports.getByRole("button", { name: "Download backup" });
+  await expect(boxes).toHaveCount(2);
+  const file = await backup(page);
+  await draft(page, "written here");
+  await open(page, file);
+  const replace = section(page).getByRole("checkbox", {
+    name: /^Replace Vanishing cart/,
+  });
+  await expect(replace).not.toBeChecked();
+
+  await exports.getByRole("button", { name: "Deselect all" }).press("Enter");
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+  await expect(download).toBeDisabled();
+
+  await boxes.first().check();
+  await expect(boxes.last()).not.toBeChecked();
+  const partial = JSON.parse((await backup(page)).toString());
+  expect(partial.labs).toHaveLength(1);
+
+  await exports
+    .getByRole("button", { name: "Select all", exact: true })
+    .press("Enter");
+  for (const box of await boxes.all()) await expect(box).toBeChecked();
+  await expect(download).toBeEnabled();
+  await expect(replace).not.toBeChecked();
 });
 
 test("an unusable file changes nothing and says why", async ({ page }) => {

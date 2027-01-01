@@ -133,6 +133,17 @@ export function Backup({ labs }: { labs: Lab[] }) {
       {saved.length ? (
         <fieldset>
           <legend>Labs to back up</legend>
+          <div className={s.actions}>
+            <button type="button" onClick={() => setSkipped([])}>
+              Select all
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkipped(saved.map((lab) => lab.id))}
+            >
+              Deselect all
+            </button>
+          </div>
           {saved.map((lab) => (
             <label key={lab.id}>
               <input
