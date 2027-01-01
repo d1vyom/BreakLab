@@ -16,7 +16,14 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
-import { load, onWrite, roles, type Role, type Progress } from "../session";
+import {
+  load,
+  onWrite,
+  roles,
+  useSavedProgress,
+  type Role,
+  type Progress,
+} from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { ExportTest } from "./ExportTest";
@@ -134,6 +141,7 @@ function savedFilters() {
 }
 
 function Library({ directory = false }: { directory?: boolean }) {
+  useSavedProgress(labs);
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
@@ -345,6 +353,7 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   );
 }
 function Debrief({ lab }: { lab: Lab }) {
+  useSavedProgress(labs);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
@@ -571,11 +580,20 @@ function resumeTarget() {
   return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
 }
 
+function onProgress(listener: () => void) {
+  const stop = onWrite(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    stop();
+    window.removeEventListener("storage", listener);
+  };
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const resume = useSyncExternalStore(onWrite, resumeTarget);
+  const resume = useSyncExternalStore(onProgress, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);
