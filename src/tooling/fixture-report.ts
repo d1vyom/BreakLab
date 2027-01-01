@@ -101,9 +101,8 @@ function summarize(lab: Lab, only?: string) {
 
   return {
     variants,
-    fixtures: only === undefined
-      ? fixtures
-      : fixtures.filter(({ id }) => id === only),
+    fixtures:
+      only === undefined ? fixtures : fixtures.filter(({ id }) => id === only),
     distinctions,
     identicalPatternGroups,
     identicalCandidatePatternGroups,
@@ -111,8 +110,13 @@ function summarize(lab: Lab, only?: string) {
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
-  const { variants, fixtures, distinctions, identicalPatternGroups, identicalCandidatePatternGroups} =
-    summarize(lab, only);
+  const {
+    variants,
+    fixtures,
+    distinctions,
+    identicalPatternGroups,
+    identicalCandidatePatternGroups,
+  } = summarize(lab, only);
 
   return {
     labId: lab.id,
@@ -141,8 +145,13 @@ function formatJson(lab: Lab, only?: string): FixtureReportJson {
 }
 
 function format(lab: Lab, only?: string) {
-  const { variants, fixtures, distinctions, identicalPatternGroups, identicalCandidatePatternGroups } =
-    summarize(lab, only);
+  const {
+    variants,
+    fixtures,
+    distinctions,
+    identicalPatternGroups,
+    identicalCandidatePatternGroups,
+  } = summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
     id,
     ...entries.map(({ result }) =>
@@ -188,7 +197,6 @@ export async function report(
   labs = catalog,
   options: ReportOptions = {},
   labsRoot = "labs",
-
 ) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
@@ -197,7 +205,10 @@ export async function report(
   }
   // A filter that names no fixture is a typo, not an empty table.
   const only = options.fixture;
-  if (only !== undefined && !lab.fixtures.some(({ id: fixture }) => fixture === only)) {
+  if (
+    only !== undefined &&
+    !lab.fixtures.some(({ id: fixture }) => fixture === only)
+  ) {
     const ids = lab.fixtures.map(({ id: fixture }) => fixture).join(", ");
     return {
       status: 1,
