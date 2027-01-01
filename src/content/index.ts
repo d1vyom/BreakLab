@@ -359,14 +359,18 @@ export function validateLab(input: unknown): Lab {
   fixtures.forEach((f, i) => {
     for (let j = 0; j < i; j++) {
       const other = fixtures[j];
-      if (!same(other.actions, f.actions)) continue;
-      const conflict = f.expected.findIndex(
-        (state, k) => !same(state, other.expected[k]),
-      );
+      let conflict = -1;
+      for (let k = 0; k < Math.min(f.actions.length, other.actions.length); k++) {
+        if (!same(f.actions[k], other.actions[k])) break;
+        if (!same(f.expected[k], other.expected[k])) {
+          conflict = k;
+          break;
+        }
+      }
       if (conflict !== -1) {
         within(["fixtures", i, "expected", conflict], () => {
           throw new Error(
-            `Contradicts fixture "${other.id}" on identical actions at event ${conflict + 1} (fixture "${f.id}")`,
+            `Contradicts fixture "${other.id}" on shared actions at event ${conflict + 1} (fixture "${f.id}")`,
           );
         });
       }

@@ -468,6 +468,50 @@ test("rejects contradictory expected snapshots for identical fixture sequences r
   );
 });
 
+test.each(["branch", "shorter", "longer"])(
+  "rejects the earliest conflicting shared prefix (%s)",
+  async (shape) => {
+    const lab = structuredClone(cart);
+    const base = lab.fixtures.find((f) => f.id === lab.example)!;
+    const clone = structuredClone(base);
+    clone.id = "prefix-conflict";
+    clone.title = "Prefix conflict";
+    if (shape === "branch") clone.actions[2] = { type: "clear" };
+    if (shape === "shorter") {
+      clone.actions.pop();
+      clone.expected.pop();
+      clone.outcomes = { original: "pass", seed: "pass" };
+    }
+    if (shape === "longer") {
+      clone.actions.push({ type: "reload" });
+      clone.expected.push(structuredClone(clone.expected[2]));
+    }
+    clone.actions = clone.actions.map((action) =>
+      Object.fromEntries(Object.entries(action).reverse()),
+    );
+    for (const state of clone.expected)
+      (state.cart as { notebook: number }).notebook += 1;
+    lab.fixtures.push(clone);
+    const message = new RegExp(`${base.id}.*event 1.*${clone.id}`);
+    expect(() => validateLab(lab)).toThrow(message);
+    await expect(audit(lab)).rejects.toThrow(message);
+  },
+);
+
+test("allows matching prefixes and stops comparing after actions diverge", () => {
+  const lab = structuredClone(cart);
+  const base = lab.fixtures.find((f) => f.id === lab.example)!;
+  const clone = structuredClone(base);
+  clone.id = "prefix-compatible";
+  clone.title = "Prefix compatible";
+  clone.actions[1] = { type: "clear" };
+  // The next reload reconverges, but its history is now different.
+  for (const state of clone.expected.slice(1))
+    (state.cart as { notebook: number }).notebook = 0;
+  lab.fixtures.push(clone);
+  expect(() => validateLab(lab)).not.toThrow();
+});
+
 test("allows compatible duplicate fixture sequences with reordered JSON keys", () => {
   const lab = structuredClone(cart);
   const base = lab.fixtures.find((f) => f.id === lab.example)!;
