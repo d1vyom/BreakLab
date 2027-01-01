@@ -278,6 +278,44 @@ test("the command reports a mistake on stderr", () => {
   expect(result.stderr).toContain('Unknown lab "missing"');
 });
 
+test.each([["--help"], ["-h"], [id, "--from", "vanishing-cart", "--help"]])(
+  "%j returns the usage and the list of labs without writing files",
+  async (...args: string[]) => {
+    const before = read(root);
+    const output = await newLab(args, labs);
+    expect(read(root)).toEqual(before);
+    expect(output).toMatch(
+      /^Usage: npm run new-lab -- <id> --from <lab> \[--title <text>\] \[--dry-run\]\n/,
+    );
+    for (const lab of catalog) expect(output).toContain(lab.id);
+  },
+);
+
+test("the command prints help on stdout with exit code 0 and keeps invalid flags nonzero", () => {
+  const help = spawnSync(
+    process.execPath,
+    ["src/tooling/new-lab-cli.ts", "--help"],
+    { encoding: "utf8" },
+  );
+  expect(help.status).toBe(0);
+  expect(help.stderr).toBe("");
+  expect(help.stdout).toMatch(
+    /^Usage: npm run new-lab -- <id> --from <lab> \[--title <text>\] \[--dry-run\]\n/,
+  );
+  for (const lab of catalog) expect(help.stdout).toContain(lab.id);
+
+  for (const args of [["--unknown"], ["--help", "--unknown"]]) {
+    const invalid = spawnSync(
+      process.execPath,
+      ["src/tooling/new-lab-cli.ts", ...args],
+      { encoding: "utf8" },
+    );
+    expect(invalid.status).toBe(1);
+    expect(invalid.stdout).toBe("");
+    expect(invalid.stderr).toContain("Usage: npm run new-lab");
+  }
+});
+
 test.each(catalog)("labs/$id has no TODO left from new-lab", (lab) => {
   const { title, report, author, debrief } = lab;
   const text = JSON.stringify({ title, report, author, debrief });

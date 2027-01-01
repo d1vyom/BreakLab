@@ -20,6 +20,7 @@ const placeholders = {
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 const usage = `Usage: npm run new-lab -- <id> --from <lab> [--title <text>] [--dry-run]
+       npm run new-lab -- --help
 Labs to start from: ${catalog.map((lab) => lab.id).join(", ")}`;
 
 // The manifest's own limit for its title, in src/content/index.ts.
@@ -51,10 +52,16 @@ function parse(args: string[]) {
     const { positionals, values } = parseArgs({
       args: rest,
       allowPositionals: true,
-      options: { from: { type: "string" }, "dry-run": { type: "boolean" } },
+      options: {
+        from: { type: "string" },
+        "dry-run": { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
     });
+    if (values.help) return { help: true as const };
     if (positionals.length === 1 && values.from !== undefined)
       return {
+        help: false as const,
         id: positionals[0],
         from: values.from,
         title,
@@ -126,7 +133,9 @@ export function createFolder(folder: string, files: Record<string, string>) {
 
 /** Copies a shipped lab to a new folder in `labs` and returns the next steps. */
 export async function newLab(args: string[], labs: string) {
-  const { id, from, title, dryRun } = parse(args);
+  const parsed = parse(args);
+  if (parsed.help) return usage;
+  const { id, from, title, dryRun } = parsed;
   // Checked before the template is read, so a bad title writes nothing.
   if (title !== undefined && (title.trim() === "" || title.trim().length > titleLimit))
     throw new Error(
