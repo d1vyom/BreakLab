@@ -70,7 +70,7 @@ Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **M
 | Restore original | In Developer, confirm replacing your draft with the original function. Copy any edits you need first. | Saved action sequences and other roles. Restoring a changed draft clears Developer credit. |
 | Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs. |
 
-Your bookmarks and **Plain text** editor preference stay in this browser when you restart a simulation, restore the original code, or clear lab data. Progress backups can include drafts, but they don’t include these preferences. Restoring a backup keeps the bookmarks and editor setting already in the destination browser.
+All three actions keep your bookmarks and **Plain text** editor setting in this browser profile. When you [move progress to another browser](#move-progress-to-another-browser), the backup can carry your drafts, but it leaves out bookmarks and editor settings. Even if you replace a lab’s progress, the receiving browser keeps its own preferences.
 
 ## Run locally
 
