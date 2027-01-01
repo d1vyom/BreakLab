@@ -25,6 +25,7 @@ export interface ReportOptions {
   format?: ReportFormat;
   details?: boolean;
   fixture?: string;
+  summary?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -37,6 +38,8 @@ export interface FixtureReportJson {
   }[];
   distinguishingFixtures: Record<string, string[]>;
   identicalPatternGroups: string[][];
+  fixtureLengths?: Record<string, number>;
+  totalActions?: number;
 }
 
 function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
@@ -93,7 +96,24 @@ function summarize(lab: Lab, only?: string) {
   };
 }
 
-function formatJson(lab: Lab, only?: string): FixtureReportJson {
+function fixtureLengths(lab: Lab): {
+  fixtureLengths: Record<string, number>;
+  totalActions: number;
+} {
+  const lengths = lab.fixtures.map(
+    ({ id, actions }) => [id, actions.length] as const,
+  );
+  return {
+    fixtureLengths: Object.fromEntries(lengths),
+    totalActions: lengths.reduce((total, [, length]) => total + length, 0),
+  };
+}
+
+function formatJson(
+  lab: Lab,
+  only?: string,
+  summary = false,
+): FixtureReportJson {
   const { variants, fixtures, distinctions, identicalPatternGroups } =
     summarize(lab, only);
 
@@ -119,10 +139,11 @@ function formatJson(lab: Lab, only?: string): FixtureReportJson {
       distinctions.map(({ patch, ids }) => [patch, ids]),
     ),
     identicalPatternGroups,
+    ...(summary ? fixtureLengths(lab) : {}),
   };
 }
 
-function format(lab: Lab, only?: string) {
+function format(lab: Lab, only?: string, summary = false) {
   const { variants, fixtures, distinctions, identicalPatternGroups } =
     summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
@@ -137,7 +158,7 @@ function format(lab: Lab, only?: string) {
       `- ${list.format(ids)} share the same pattern across all variants.`,
   );
 
-  return [
+  const lines = [
     `Lab: ${lab.id}`,
     "",
     "Expected verdicts:",
@@ -155,7 +176,19 @@ function format(lab: Lab, only?: string) {
     "",
     "Informational (identical pass/fail patterns):",
     ...(notes.length ? notes : ["- none"]),
-  ].join("\n");
+  ];
+
+  if (summary) {
+    const { fixtureLengths: lengths, totalActions } = fixtureLengths(lab);
+    lines.push(
+      "",
+      "Fixture lengths (actions):",
+      ...lab.fixtures.map(({ id }) => `- ${id}: ${lengths[id]}`),
+      `- Total: ${totalActions}`,
+    );
+  }
+
+  return lines.join("\n");
 }
 
 export async function report(
@@ -186,7 +219,11 @@ export async function report(
     if (options.format === "json") {
       return {
         status: 0,
-        output: JSON.stringify(formatJson(lab, only), null, 2),
+        output: JSON.stringify(
+          formatJson(lab, only, options.summary),
+          null,
+          2,
+        ),
       };
     }
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
@@ -197,7 +234,10 @@ export async function report(
           ...unreferenced.map((file) => `- ${file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only)}${diagnostic}` };
+    return {
+      status: 0,
+      output: `${format(lab, only, options.summary)}${diagnostic}`,
+    };
   } catch (error) {
     return {
       status: 1,

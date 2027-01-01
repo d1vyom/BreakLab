@@ -5,14 +5,16 @@ function parseArgs(args: string[]): {
   target: string;
   folder: boolean;
   details: boolean;
+  summary: boolean;
   format: "text" | "json";
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json] [--details] [--fixture <id>] | --folder <path> [--json] [--details]";
+    "Usage: npm run report -- <lab-id> [--json] [--details] [--summary] [--fixture <id>] | --folder <path> [--json] [--details] [--summary]";
   let format: "text" | "json" = "text";
   let folder = false;
   let details = false;
+  let summary = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -20,6 +22,7 @@ function parseArgs(args: string[]): {
     const arg = args[index];
     if (arg === "--json") format = "json";
     else if (arg === "--details") details = true;
+    else if (arg === "--summary") summary = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture") {
       const value = args[index + 1];
@@ -35,19 +38,21 @@ function parseArgs(args: string[]): {
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
     throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
-  return { target: positional[0], folder, format, fixture, details };
+  return { target: positional[0], folder, format, fixture, details, summary };
 }
 
 try {
-  const { target, folder, format, fixture, details } = parseArgs(process.argv.slice(2));
+  const { target, folder, format, fixture, details, summary } = parseArgs(
+    process.argv.slice(2),
+  );
 
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(
     resolve(import.meta.dirname, "fixture-report.ts"),
   );
   const { status, output } = folder
-    ? await module.reportFolder(target, { format, details })
-    : await module.report(target, undefined, { format, fixture, details });
+    ? await module.reportFolder(target, { format, details, summary })
+    : await module.report(target, undefined, { format, fixture, details, summary });
   if (status) console.error(output);
   else console.log(output);
   process.exitCode = status;
