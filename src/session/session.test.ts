@@ -230,6 +230,63 @@ test("debounces draft for 300 ms and flushes on page hide", () => {
   expect(load(cart).source).toBe("second");
   s.unmount();
 });
+test("another role visit keeps a run active until the other session saves a draft", async () => {
+  vi.useFakeTimers();
+  const first = renderHook(() => useSession(cart, "developer"));
+  let run!: Promise<boolean | undefined>;
+  let runSignal!: AbortSignal;
+  let finish!: (value: boolean) => void;
+  act(() => {
+    run = first.result.current.operate((_, signal) => {
+      runSignal = signal;
+      return new Promise<boolean>((resolve) => {
+        finish = resolve;
+      });
+    });
+  });
+  vi.advanceTimersByTime(1);
+  const second = renderHook(() => useSession(cart, "tester"));
+  const storageChanged = () =>
+    window.dispatchEvent(new StorageEvent("storage", { key: localStorage.key(0) }));
+
+  act(storageChanged);
+  expect(first.result.current).toMatchObject({ status: "saved", busy: true });
+  expect(runSignal.aborted).toBe(false);
+  expect(load(cart).lastRole).toBe("tester");
+
+  act(() => {
+    second.result.current.update({ source: "other tab draft" });
+    vi.advanceTimersByTime(300);
+    storageChanged();
+  });
+  expect(first.result.current).toMatchObject({ status: "conflict", busy: false });
+  expect(runSignal.aborted).toBe(true);
+  finish(true);
+  await expect(run).resolves.toBeUndefined();
+});
+
+test("a pending draft save preserves a newer visit and still saves the draft", () => {
+  vi.useFakeTimers();
+  const first = renderHook(() => useSession(cart, "developer"));
+  act(() => first.result.current.update({ source: "pending draft" }));
+  act(() => vi.advanceTimersByTime(1));
+  const second = renderHook(() => useSession(cart, "reviewer"));
+  const { visited } = load(cart);
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+    vi.advanceTimersByTime(299);
+  });
+  expect(first.result.current.status).toBe("saved");
+  expect(load(cart)).toMatchObject({
+    lastRole: "reviewer",
+    visited,
+    source: "pending draft",
+  });
+  second.unmount();
+});
+
 test("another tab cannot overwrite a draft without resolution", () => {
   const s = renderHook(() => useSession(cart, "developer"));
   act(() => s.result.current.update({ source: "mine" }));

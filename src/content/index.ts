@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Action, State, Json } from "../runner/engine";
 
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
+export const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
 const label = z.string().trim().min(1).max(120);
 const prose = z.string().trim().min(1).max(600);
 const source = z
@@ -255,6 +255,14 @@ export function validateLab(input: unknown): Lab {
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
   within(["view", "initial"], () => validateState(lab, view.initial));
+  if (view.kind === "search")
+    within(["view", "initial", "pending"], () =>
+      check(
+        Array.isArray(view.initial.pending) &&
+          view.initial.pending.length === 0,
+        "Initial pending requests cannot be delivered before the first search action",
+      ),
+    );
   view.controls.forEach((c, i) => {
     const previous = view.controls.slice(0, i);
     within(["view", "controls", i, "label"], () =>

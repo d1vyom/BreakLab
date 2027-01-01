@@ -81,6 +81,24 @@ function read(k: string) {
     return null;
   }
 }
+
+function sameEvidence(before: string | null, after: string | null) {
+  if (before === after) return true;
+  if (before === null || after === null) return false;
+  try {
+    const evidence = (raw: string) => {
+      const record = JSON.parse(raw);
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        throw new Error("Invalid progress record");
+      delete record.lastRole;
+      delete record.visited;
+      return record;
+    };
+    return same(evidence(before), evidence(after));
+  } catch {
+    return false;
+  }
+}
 // A tab gets no storage event for its own writes.
 const writeListeners = new Set<() => void>();
 const wrote = () => writeListeners.forEach((listener) => listener());
@@ -184,9 +202,16 @@ function previousDraft(lab: Lab) {
   return null;
 }
 
+export const SOURCE_LIMIT_BYTES = 16384;
+
+export function sourceByteLength(source: string) {
+  return new TextEncoder().encode(source).length;
+}
+
 export function fitsSource(source: string) {
   return (
-    source.length <= 16384 && new TextEncoder().encode(source).length <= 16384
+    source.length <= SOURCE_LIMIT_BYTES &&
+    sourceByteLength(source) <= SOURCE_LIMIT_BYTES
   );
 }
 
@@ -234,10 +259,18 @@ function controller(lab: Lab, role: Role) {
   function flush() {
     clearTimeout(timer);
     if (state.status !== "saving") return;
-    if (read(k) !== baseline) return conflict();
-    save(state.progress);
-    baseline = JSON.stringify(state.progress);
-    publish({ status: fallback.has(k) ? "session-only" : "saved" });
+    const stored = read(k);
+    if (!sameEvidence(baseline, stored)) return conflict();
+    let progress = state.progress;
+    if (stored !== baseline) {
+      const { lastRole, visited } = load(lab);
+      // A delayed draft save can finish after a more recent visit.
+      if (visited > progress.visited)
+        progress = { ...progress, lastRole, visited };
+    }
+    save(progress);
+    baseline = JSON.stringify(progress);
+    publish({ progress, status: fallback.has(k) ? "session-only" : "saved" });
   }
   function update(patch: Partial<Progress>) {
     stop();
@@ -268,7 +301,10 @@ function controller(lab: Lab, role: Role) {
     update({ hints: { ...hints, [role]: hints[role] + 1 } });
   }
   function external(event: StorageEvent) {
-    if ((event.key === k || event.key === null) && read(k) !== baseline)
+    if (
+      (event.key === k || event.key === null) &&
+      !sameEvidence(baseline, read(k))
+    )
       conflict();
   }
   function resolve(choice: "reload" | "keep") {

@@ -1,4 +1,111 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { Lab } from "../src/content";
+import type { Progress } from "../src/session";
+
+async function seedCompletion(page: Page) {
+  await page.goto("/#/contribute");
+  for (const [id, state] of [
+    ["vanishing-cart", "visited"],
+    ["cart-capacity", "partial"],
+    ["coupon-boundary", "complete"],
+  ] as const) {
+    const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
+    const manifest: Lab = JSON.parse(read("manifest.json"));
+    const candidates: Lab["candidates"] = JSON.parse(read("candidates.json"));
+    const complete = state === "complete";
+    const accepted = complete
+      ? {
+          actions: [{ type: "subtotal", value: 50000 }],
+          field: "discount",
+          value: "50",
+        }
+      : null;
+    const progress: Progress = {
+      id,
+      revision: manifest.revision,
+      lastRole: "detective",
+      visited: 1,
+      source: read("original.js"),
+      traces: { detective: [], tester: [], developer: [], reviewer: [] },
+      hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+      earned: {
+        detective: state !== "visited",
+        tester: complete,
+        developer: complete,
+        reviewer: complete,
+      },
+      event: 0,
+      cause: "",
+      test: {
+        actions: [],
+        field: complete ? "discount" : "cart.notebook",
+        value: "",
+      },
+      accepted,
+      candidate: candidates[0].id,
+      reviews: Object.fromEntries(
+        candidates.map((c) => [
+          c.id,
+          { approve: null, reason: "", passed: complete },
+        ]),
+      ),
+    };
+    await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), {
+      key: `breaklab:v1:${id}:${manifest.revision}`,
+      raw: JSON.stringify(progress),
+    });
+  }
+  await page.goto("/#/labs");
+}
+
+for (const width of [1280, 390]) {
+  test(`completion filters combine, reset and restore at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seedCompletion(page);
+    const stored = await page.evaluate(() => JSON.stringify(localStorage));
+    const filter = page.getByRole("combobox", { name: "Completion" });
+    await expect(filter).toHaveValue("All");
+    await filter.selectOption("Not started");
+    await expect(titles(page)).toHaveCount(5);
+    await expect(
+      page.getByRole("heading", { name: "Vanishing cart", exact: true }),
+    ).toBeVisible();
+    await filter.selectOption("Completed");
+    await expect(titles(page)).toHaveText(["Coupon boundary"]);
+    await filter.selectOption("In progress");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
+    await page
+      .getByRole("button", { name: "Intermediate", exact: true })
+      .click();
+    await page.getByRole("searchbox").fill("cart");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
+    await expect
+      .poll(() => page.evaluate(() => history.state?.completion))
+      .toBe("In progress");
+    await page.reload();
+    await expect(filter).toHaveValue("In progress");
+    await expectFilters(page, "cart", "Intermediate");
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
+      stored,
+    );
+    await openCartCapacity(page);
+    await page.goBack();
+    await expect(filter).toHaveValue("In progress");
+    await expectFilters(page, "cart", "Intermediate");
+    await filter.selectOption("Completed");
+    await expect(titles(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    await expect(filter).toHaveValue("All");
+    await expectFilters(page, "", "All");
+    await expect(titles(page)).toHaveCount(7);
+    await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(filter).toBeFocused();
+  });
+}
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -500,11 +607,14 @@ test("the directory ignores unusable history state", async ({ page }) => {
     null,
     "text",
     5,
-    { difficulty: "Retired", search: 5 },
+    { difficulty: "Retired", search: 5, completion: "retired" },
     { difficulty: ["All"], search: null },
   ]) {
     await openWith(state);
     await expectFilters(page, "", "All");
+    await expect(
+      page.getByRole("combobox", { name: "Completion" }),
+    ).toHaveValue("All");
     await expect(titles(page)).toHaveCount(7);
   }
   await openWith({ difficulty: "Retired", search: "cart" });

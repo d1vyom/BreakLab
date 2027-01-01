@@ -1,0 +1,208 @@
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { catalog, decodeCatalog } from "../content";
+import { audit } from "../grading";
+import { createFolder, newLab } from "./new-lab";
+
+// Every path in a folder with its text. An empty folder shows up as well.
+function read(folder: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(folder, { recursive: true, withFileTypes: true }).map(
+      (entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [
+          relative(folder, path).replaceAll("\\", "/"),
+          entry.isFile() ? readFileSync(path, "utf8") : "",
+        ];
+      },
+    ),
+  );
+}
+
+const shipped = read("labs");
+// An ID that is free, whatever labs an author has added.
+const taken = readdirSync("labs");
+let id = "no-such-lab-yet";
+while (taken.includes(id)) id += "-either";
+let root: string;
+let labs: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "new-lab-"));
+  labs = join(root, "labs");
+  cpSync("labs", labs, { recursive: true });
+});
+afterEach(() => {
+  rmSync(root, { recursive: true });
+  expect(read("labs")).toEqual(shipped);
+});
+
+// The reason for a refusal, which must leave every file as it was.
+async function refusal(...args: string[]) {
+  const before = read(root);
+  const reason = await newLab(args, labs).then(
+    () => "Not refused",
+    (error: Error) => error.message,
+  );
+  expect(read(root)).toEqual(before);
+  return reason;
+}
+
+test.each(catalog)("a starter from $id passes the audit", async (lab) => {
+  const output = await newLab([id, "--from", lab.id], labs);
+  const files = read(join(labs, id));
+  const patches = lab.candidates.map((_, i) => `patch-${i + 1}`);
+  expect(Object.keys(files).sort()).toEqual(
+    [
+      ...["manifest.json", "view.json", "candidates.json", "fixtures.json"],
+      ...["original", "reference", ...patches].map((name) => name + ".js"),
+    ].sort(),
+  );
+  for (const name of Object.keys(files)) expect(output).toContain(name);
+  expect(output).toContain(`-t "audit lab ${id}$"`);
+
+  const [starter] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([name, text]) => [`labs/${id}/${name}`, text]),
+    ),
+  );
+  const todo = expect.stringMatching(/^TODO: /);
+  // Every field is compared, so an old ID, credit or patch name shows up here.
+  expect(starter).toEqual({
+    ...lab,
+    id,
+    revision: 1,
+    title: todo,
+    report: todo,
+    author: { name: todo, url: "https://github.com/TODO--your-username" },
+    credits: undefined,
+    debrief: todo,
+    candidates: lab.candidates.map((c, i) => ({ ...c, id: patches[i] })),
+    fixtures: lab.fixtures.map((f) => ({
+      ...f,
+      outcomes: Object.fromEntries([
+        ["original", f.outcomes.original],
+        ...lab.candidates.map((c, i) => [patches[i], f.outcomes[c.id]]),
+      ]),
+    })),
+  });
+  await audit(starter);
+});
+
+test("a starter drops the people and the revision of its template", async () => {
+  const path = join(labs, "vanishing-cart", "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const url = "https://github.com/riya-sen";
+  const credits = [{ name: "Riya Sen", url, role: "Reviewer" }];
+  writeFileSync(path, JSON.stringify({ ...manifest, revision: 4, credits }));
+  await newLab([id, "--from", "vanishing-cart"], labs);
+  const files = read(join(labs, id));
+  expect(JSON.parse(files["manifest.json"]).revision).toBe(1);
+  const text = Object.values(files).join("\n");
+  for (const name of ["vanishing-cart", manifest.author.name, "Riya", url])
+    expect(text).not.toContain(name);
+});
+
+test("a starter keeps the formatting of the shipped files", async () => {
+  await newLab([id, "--from", "stale-search"], labs);
+  const files = read(join(labs, id));
+  for (const name of ["candidates.json", "fixtures.json"])
+    expect(files[name].replaceAll("patch-1", "query")).toBe(
+      shipped["stale-search/" + name].replaceAll("\r\n", "\n"),
+    );
+});
+
+test.each([
+  [[]],
+  [["my-lab"]],
+  [["my-lab", "--from"]],
+  [["--from", "vanishing-cart"]],
+  [["my-lab", "other", "--from", "vanishing-cart"]],
+  [["my-lab", "--form", "vanishing-cart"]],
+])("%j gets the usage and the list of labs", async (args: string[]) => {
+  const reason = await refusal(...args);
+  expect(reason).toMatch(/^Usage: npm run new-lab -- <id> --from <lab>\n/);
+  for (const lab of catalog) expect(reason).toContain(lab.id);
+});
+
+test.each(["missing", "../labs/vanishing-cart"])(
+  "the template %j is refused with the usage",
+  async (from) => {
+    expect(await refusal(id, "--from", from)).toContain(
+      `Unknown lab "${from}".\nUsage: npm run new-lab`,
+    );
+  },
+);
+
+test.each(["", "My-lab", "1-lab", "a".repeat(51), "../x", "a/b", "my-lab\n"])(
+  "the ID %j is refused",
+  async (invalid) => {
+    expect(await refusal(invalid, "--from", "vanishing-cart")).toContain(
+      "Invalid lab ID",
+    );
+  },
+);
+
+test.each(["con", "aux", "nul", "com1", "lpt9"])(
+  "the ID %j is refused, because Windows cannot use it",
+  async (device) => {
+    expect(await refusal(device, "--from", "vanishing-cart")).toContain(
+      "Windows cannot use",
+    );
+  },
+);
+
+test.each(["stale-search", id])(
+  "an existing labs/%s keeps its content",
+  async (taken) => {
+    mkdirSync(join(labs, id));
+    writeFileSync(join(labs, id, "original.js"), "// My draft");
+    expect(await refusal(taken, "--from", "vanishing-cart")).toBe(
+      `labs/${taken} already exists. Choose another ID.`,
+    );
+  },
+);
+
+test("a copy that the catalog would reject is never written", async () => {
+  const path = join(labs, "vanishing-cart", "view.json");
+  const view = readFileSync(path, "utf8").replace('"quantity"', '"euros"');
+  writeFileSync(path, view);
+  expect(await refusal(id, "--from", "vanishing-cart")).toContain(
+    `labs/${id}/view.json: fields[0].format`,
+  );
+});
+
+test("a write that fails halfway removes the new folder", () => {
+  const before = read(root);
+  const files = { "manifest.json": "{}", "missing/view.json": "{}" };
+  expect(() => createFolder(join(labs, id), files)).toThrow("ENOENT");
+  expect(read(root)).toEqual(before);
+});
+
+test("the command reports a mistake on stderr", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/new-lab-cli.ts", "my-lab", "--from", "missing"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain('Unknown lab "missing"');
+});
+
+test.each(catalog)("labs/$id has no TODO left from new-lab", (lab) => {
+  const { title, report, author, debrief } = lab;
+  const text = JSON.stringify({ title, report, author, debrief });
+  expect(text).not.toContain("TODO");
+});

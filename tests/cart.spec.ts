@@ -80,15 +80,33 @@ test("recovery, hints, reveal and clearing lab data", async ({ page }) => {
   await page.getByRole("link", { name: "All labs" }).click();
   await page.goto(cart + "tester");
   await button(page, "Load example").click();
-  await button(page, "Hint 1 of 3").click();
+  const visibleHints = page.getByText(/^Hint \d+ · /);
+  await expect(visibleHints).toHaveCount(0);
+  const firstHint = button(page, "Reveal hint 1 of 3");
+  await expect(firstHint).toHaveText("Hint 1 of 3");
+  await firstHint.click();
   await expect(page.getByText(/Try adding two/)).toBeVisible();
+  await expect(visibleHints).toHaveCount(1);
+  await expect(button(page, "Reveal hint 2 of 3")).toHaveText("Hint 2 of 3");
+  await page.reload();
+  await expect(visibleHints).toHaveCount(1);
+  const secondHint = button(page, "Reveal hint 2 of 3");
+  await expect(secondHint).toHaveText("Hint 2 of 3");
+  await secondHint.click();
+  await expect(visibleHints).toHaveCount(2);
+  const thirdHint = button(page, "Reveal hint 3 of 3");
+  await expect(thirdHint).toHaveText("Hint 3 of 3");
+  await thirdHint.click();
+  await expect(visibleHints).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /hint/i })).toHaveCount(0);
   page.on("dialog", (d) => d.accept());
   await button(page, "Reveal solution").click();
   await expect(
     page.getByText("Removed", { exact: true }).first(),
   ).toBeVisible();
   await button(page, "Clear lab data").click();
-  await expect(button(page, "Hint 1 of 3")).toBeVisible();
+  await expect(button(page, "Reveal hint 1 of 3")).toHaveText("Hint 1 of 3");
+  await expect(visibleHints).toHaveCount(0);
   await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
 });
 test("developer works without prior roles and syncs across tabs", async ({
@@ -137,6 +155,41 @@ test("developer previews return after a refresh with their own source", async ({
   await expect(badge).toHaveText("Draft");
   await expect(quantity).toHaveText("2");
   await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+
+test("visiting another role keeps checks running until another tab edits progress", async ({
+  page,
+  context,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let intercepted = false;
+  await page.route("**/assets/worker-*.js", async (route) => {
+    intercepted = true;
+    await gate;
+    await route.continue();
+  });
+  await page.goto(cart + "developer");
+  const run = button(page, "Run checks");
+  const keep = button(page, "Keep this tab");
+  const other = await context.newPage();
+  try {
+    await run.press("Enter");
+    await expect.poll(() => intercepted).toBe(true);
+    await other.goto(cart + "tester");
+    await expect(other.getByLabel("Expected value")).toBeVisible();
+    await expect(button(page, "Stop")).toBeVisible();
+    await expect(keep).toHaveCount(0);
+    await expect(run).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(run).toBeFocused();
+  await other.getByLabel("Expected value").fill("2");
+  await expect(keep).toBeVisible();
 });
 
 test("editing a previewed draft never relabels its old results", async ({
@@ -328,6 +381,7 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   await page.getByRole("link", { name: "Continue to Developer" }).click();
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
+  await button(other, "Hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await button(page, "Run checks").click();
   await expect(page.getByRole("status")).toHaveText(
@@ -359,8 +413,8 @@ test("completion is announced once, not on rechecks or revisits", async ({
   await diagnoseCart(page);
   await expect(status).toHaveText(announced);
   await expect(status).toHaveCount(1);
-  await button(page, "Hint 1 of 3").click();
-  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await button(page, "Reveal hint 1 of 3").click();
+  await expect(button(page, "Reveal hint 2 of 3")).toBeVisible();
   await expect(status).toHaveText(announced);
   await button(page, "Check diagnosis").click();
   await expect(status).toHaveText(verdict);
@@ -401,6 +455,7 @@ test("completion during a tab conflict announces no hidden destination", async (
   await page.goto(cart + "detective");
   const other = await page.context().newPage();
   await other.goto(cart + "detective");
+  await button(other, "Hint 1 of 3").click();
   await expect(button(page, "Keep this tab")).toBeVisible();
   await diagnoseCart(page);
   await expect(page.getByRole("status")).toHaveText(
@@ -611,7 +666,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   });
   await page.goto(cart + "developer");
   const run = button(page, "Run checks");
-  const hint = button(page, "Hint 1 of 3");
+  const hint = button(page, "Reveal hint 1 of 3");
   const status = page.getByRole("status").filter({
     hasText: /Running JavaScript|Some checks failed/,
   });
@@ -652,7 +707,7 @@ test("a hint does not cancel a running check and works when idle", async ({
   await expect(hint).toBeEnabled();
   await hint.focus();
   await page.keyboard.press("Enter");
-  await expect(button(page, "Hint 2 of 3")).toBeVisible();
+  await expect(button(page, "Reveal hint 2 of 3")).toHaveText("Hint 2 of 3");
   await expect(status).toContainText("Some checks failed.");
 });
 
@@ -965,6 +1020,83 @@ test("simulation enforces the 20-event cap and recovers on restart", async ({
   await expect(entries).toHaveCount(1);
   await expect(entries.first()).toContainText("1. Add notebook");
   await expect(quantity).toHaveText("1");
+});
+
+test("abandoned reveal dialog leaves the answer hidden and hiding preserves evidence", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(cart + "detective");
+  const events = page.locator("ol li");
+  await button(page, "Add notebook").press("Enter");
+  await expect(events).toHaveCount(1);
+  await button(page, "Reload shop").press("Enter");
+  await expect(events).toHaveCount(2);
+  const traceBefore = await events.allTextContents();
+
+  const reveal = button(page, "Reveal solution");
+  const hide = button(page, "Hide solution");
+  const removed = page.getByText("Removed", { exact: true });
+  const credit = page.getByText(/0 of 4 roles/);
+
+  let dismissedMessage = "";
+  page.once("dialog", async (dialog) => {
+    dismissedMessage = dialog.message();
+    await dialog.dismiss();
+  });
+  await reveal.focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => dismissedMessage)
+    .toBe("Reveal the solution? This will not award credit.");
+  await expect(reveal).toBeVisible();
+  await expect(hide).toHaveCount(0);
+  await expect(removed).toHaveCount(0);
+  await expect(events).toHaveText(traceBefore);
+  await expect(events.first()).toBeVisible();
+  await expect(events.nth(1)).toBeVisible();
+  await expect(credit).toBeVisible();
+
+  const freshContext = await browser.newContext();
+  try {
+    const fresh = await freshContext.newPage();
+    await fresh.goto(cart + "detective");
+    const freshEvents = fresh.locator("ol li");
+    await button(fresh, "Add notebook").press("Enter");
+    await expect(freshEvents).toHaveCount(1);
+    await button(fresh, "Reload shop").press("Enter");
+    await expect(freshEvents).toHaveCount(2);
+    const freshTrace = await freshEvents.allTextContents();
+
+    let acceptedMessage = "";
+    fresh.once("dialog", async (dialog) => {
+      acceptedMessage = dialog.message();
+      await dialog.accept();
+    });
+    const freshReveal = button(fresh, "Reveal solution");
+    const freshHide = button(fresh, "Hide solution");
+    await freshReveal.focus();
+    await fresh.keyboard.press("Enter");
+    await expect
+      .poll(() => acceptedMessage)
+      .toBe("Reveal the solution? This will not award credit.");
+    await expect(freshHide).toBeVisible();
+    await expect(
+      fresh.getByText("Removed", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(fresh.getByText(/0 of 4 roles/)).toBeVisible();
+
+    await freshHide.focus();
+    await fresh.keyboard.press("Enter");
+    await expect(freshReveal).toBeVisible();
+    await expect(fresh.getByText("Removed", { exact: true })).toHaveCount(0);
+    await expect(freshEvents).toHaveText(freshTrace);
+    await expect(freshEvents.first()).toBeVisible();
+    await expect(freshEvents.nth(1)).toBeVisible();
+    await expect(fresh.getByText(/0 of 4 roles/)).toBeVisible();
+  } finally {
+    await freshContext.close();
+  }
 });
 
 test("Restore original keeps the draft when dismissed and persists when accepted", async ({
