@@ -7,6 +7,7 @@ import {
   hasProgress,
   readBackup,
   restoreBackup,
+  summarizeBackup,
   type BackupEntry,
 } from "../session/backup";
 import s from "./App.module.css";
@@ -27,6 +28,19 @@ function unavailable(e: BackupEntry) {
   if (e.state === "revision")
     return `Cannot be restored. It was saved for revision ${e.revision}, and this site has revision ${e.lab.revision}.`;
   return "Already the same in this browser.";
+}
+
+function BackupCounts({ entries }: { entries: BackupEntry[] }) {
+  const { usable, unavailable, matching } = summarizeBackup(entries);
+  return (
+    <p className={s.backupSummary}>
+      {labCount(usable)} can be restored, {labCount(unavailable)} cannot be
+      restored, and {labCount(matching)} {matching === 1 ? "is" : "are"} already
+      the same in this browser.
+      {unavailable > 0 &&
+        " The labs that cannot be restored are left out, and each one says why below."}
+    </p>
+  );
 }
 
 export function Backup({ labs }: { labs: Lab[] }) {
@@ -192,6 +206,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
       {entries && (
         <fieldset>
           <legend>Labs in this backup</legend>
+          <BackupCounts entries={entries} />
           {entries.map((e) =>
             "progress" in e && e.state !== "same" ? (
               <label key={e.lab.id}>

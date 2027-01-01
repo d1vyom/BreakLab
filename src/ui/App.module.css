@@ -936,3 +936,8 @@ pre {
     opacity: 0.4;
   }
 }
+
+.backupSummary {
+  margin: 8px 0 4px;
+  font-weight: 600;
+}

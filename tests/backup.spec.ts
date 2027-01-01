@@ -241,3 +241,62 @@ test("the preview is accessible and fits a narrow screen", async ({ page }) => {
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
 });
+
+test("the preview summarizes usable, unavailable and already matching labs", async ({
+  page,
+}) => {
+  const labs = ["vanishing-cart", "coupon-boundary", "mixed-cart", "remove-cart"];
+  for (const lab of labs) await draft(page, "from the backup", lab);
+  const data = JSON.parse((await backup(page)).toString());
+  expect(data.labs).toHaveLength(4);
+
+  // coupon-boundary: different progress here, so it can be replaced.
+  await draft(page, "written here", "coupon-boundary");
+  // mixed-cart: nothing here any more, so it is new.
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((n) =>
+      n.startsWith("breaklab:v1:mixed-cart:"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  // remove-cart: saved for another revision, so it cannot be restored.
+  data.labs.find((l: { id: string }) => l.id === "remove-cart").revision += 1;
+  // A lab this site does not have cannot be restored either.
+  data.labs.push({ ...data.labs[0], id: "future-lab" });
+  await page.reload();
+  const before = await stored(page);
+
+  await open(page, Buffer.from(JSON.stringify(data)));
+  const preview = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  await expect(preview.locator("p").first()).toHaveText(
+    "2 labs can be restored, 2 labs cannot be restored, and 1 lab is already the same in this browser. The labs that cannot be restored are left out, and each one says why below.",
+  );
+  // Individual reasons stay.
+  await expect(preview).toContainText(
+    "Cannot be restored. It was saved for revision",
+  );
+  await expect(preview).toContainText(
+    "Cannot be restored. This site does not have the lab.",
+  );
+  await expect(preview).toContainText("Already the same in this browser.");
+  // Replacement is still an explicit choice, and only new labs start selected.
+  const replace = preview.getByRole("checkbox", { name: /^Replace/ });
+  await expect(replace).toHaveCount(1);
+  await expect(replace).not.toBeChecked();
+  await expect(
+    preview.getByRole("checkbox", { name: /^Restore/ }),
+  ).toBeChecked();
+  await expect(
+    preview.getByRole("button", { name: "Restore 1 lab" }),
+  ).toBeEnabled();
+  expect(await stored(page)).toBe(before);
+
+  await replace.press("Space");
+  await preview.getByRole("button", { name: "Restore 2 labs" }).press("Enter");
+  await expect(section(page).getByRole("status")).toHaveText("Restored 2 labs.");
+  const after = await stored(page);
+  expect(after).toContain("from the backup");
+  expect(after).not.toContain("written here");
+});

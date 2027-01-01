@@ -8,6 +8,7 @@ import {
   hasProgress,
   readBackup,
   restoreBackup,
+  summarizeBackup,
 } from "./backup";
 import { load, save, SOURCE_LIMIT_BYTES, type Progress } from ".";
 
@@ -238,4 +239,44 @@ test("a full browser storage is reported", () => {
   full.mockRestore();
   // A later save reaches storage again.
   expect(save(load(cart))).toBe(true);
+});
+
+test("the preview summary counts usable, unavailable and matching labs", () => {
+  work();
+  save({ ...load(coupon), cause: coupon.causes[0].id });
+  const third = catalog.find(
+    (lab) => lab.id !== cart.id && lab.id !== coupon.id,
+  )!;
+  const file = edit(createBackup([cart, coupon]), (data) => {
+    data.labs[1].revision = coupon.revision + 1;
+    data.labs.push({ id: "future-lab", revision: 1 });
+    data.labs.push({ ...JSON.parse(JSON.stringify(load(third))) });
+  });
+  const entries = readBackup(file, catalog);
+  expect(entries.map((e) => e.state)).toEqual([
+    "same",
+    "revision",
+    "unknown",
+    "new",
+  ]);
+  expect(summarizeBackup(entries)).toEqual({
+    usable: 1,
+    unavailable: 2,
+    matching: 1,
+  });
+  expect(summarizeBackup([])).toEqual({
+    usable: 0,
+    unavailable: 0,
+    matching: 0,
+  });
+
+  // Different progress here makes the cart lab replaceable, so it is usable.
+  save({ ...load(cart), source: draft + "// changed here\n" });
+  const conflict = readBackup(file, catalog);
+  expect(conflict[0].state).toBe("conflict");
+  expect(summarizeBackup(conflict)).toEqual({
+    usable: 2,
+    unavailable: 2,
+    matching: 0,
+  });
 });
