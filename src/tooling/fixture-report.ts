@@ -21,6 +21,7 @@ type ReportFormat = "text" | "json";
 
 export interface ReportOptions {
   format?: ReportFormat;
+  details?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -141,7 +142,7 @@ export async function report(
   }
   try {
     // The audit proves every declared first mismatch and every reference pass.
-    await audit(lab);
+    await audit(lab, { details: options.details });
     if (options.format === "json") {
       return { status: 0, output: JSON.stringify(formatJson(lab), null, 2) };
     }

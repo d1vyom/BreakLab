@@ -348,6 +348,8 @@ The command runs the same bounded QuickJS audit before printing the table. The l
 
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 
+To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
+
 For scripts, pass `--json` (before or after the lab ID) after the same audit:
 
 ```sh
