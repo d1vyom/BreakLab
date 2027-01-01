@@ -75,7 +75,10 @@ export function Steps({
     [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
-  const position = Math.min(insertAt ?? test.actions.length, test.actions.length);
+  const position = Math.min(
+    insertAt ?? test.actions.length,
+    test.actions.length,
+  );
   const atLimit = test.actions.length >= MAX_ACTIONS;
   const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
@@ -126,6 +129,10 @@ export function Steps({
     setImportStatus("");
     return true;
   }
+  const latestTest = useRef(test);
+  useLayoutEffect(() => {
+    latestTest.current = test;
+  }, [test]);
   async function importFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target;
     const file = input.files?.[0];
@@ -139,7 +146,12 @@ export function Steps({
       return;
     }
     try {
-      const actions = parseImportedCase(lab, await file.text());
+      const text = await file.text();
+      if (latestTest.current !== test) {
+        setImportStatus("Import cancelled because the draft changed.");
+        return;
+      }
+      const actions = parseImportedCase(lab, text);
       edit({ ...test, actions, value: "", event: undefined });
       setSelection(0);
       setInsertAt(null);
@@ -321,7 +333,10 @@ export function Steps({
         <label>
           Event
           <select
-            value={Math.min(test.event ?? test.actions.length, test.actions.length)}
+            value={Math.min(
+              test.event ?? test.actions.length,
+              test.actions.length,
+            )}
             onChange={(e) => edit({ ...test, event: +e.target.value })}
           >
             {test.actions.map((_, i) => (

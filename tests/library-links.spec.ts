@@ -1,18 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-
-const labs = {
-  "cart-capacity": "Cart at capacity",
-  "coupon-boundary": "Coupon boundary",
-  "invalid-coupon": "Invalid coupon discount",
-  "mixed-cart": "The half-restored order",
-  "premature-search-result": "The result arrived early",
-  "replace-cart-item": "The replaced cart",
-  "remove-cart": "The returning notebook",
-  "stale-results-on-search": "Lingering search results",
-  "stale-search": "Stale search",
-  "vanishing-cart": "Vanishing cart",
-  "receipt-reset-basket": "Apply resets the basket",
-};
+import { labs, labCount } from "./expected-labs";
 
 for (const width of [1440, 390]) {
   test(`every lab's role strip fits its card at ${width}px`, async ({
@@ -24,7 +11,7 @@ for (const width of [1440, 390]) {
     for (const path of ["/#/", "/#/labs"]) {
       await page.goto(path);
       const cards = page.getByRole("article");
-      await expect(cards).toHaveCount(Object.keys(labs).length);
+      await expect(cards).toHaveCount(labCount);
       for (const card of await cards.all()) {
         const strip = card.getByRole("navigation", { name: / roles$/ });
         const cardBox = (await card.boundingBox())!;
@@ -67,7 +54,7 @@ for (const [view, path] of [
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(path);
     const cards = page.getByRole("article");
-    await expect(cards).toHaveCount(Object.keys(labs).length);
+    await expect(cards).toHaveCount(labCount);
 
     for (const [index, card] of (await cards.all()).entries()) {
       const role = card
@@ -215,6 +202,11 @@ async function completeVisited(page: Page) {
       action: { type: "add", sku: "notebook" },
       value: "1",
     },
+    "pencil-removal": {
+      field: "cart.pencil",
+      action: { type: "remove", sku: "pencil" },
+      value: "0",
+    },
     "remove-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -264,7 +256,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(Object.keys(labs).length);
+  await expect(page.locator("article")).toHaveCount(labCount);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {

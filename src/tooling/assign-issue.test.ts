@@ -20,6 +20,11 @@ const open = {
 const replyFooter =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
   "Also, A star on this repository would be appreciated!";
+const assignFooter =
+  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.\n\n" +
+  replyFooter;
+const confirmedFooter =
+  assignFooter + "\n\n<!-- breaklab-assignment-expiry:v1:learner -->";
 
 function setup() {
   return {
@@ -118,7 +123,7 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
-      expect.stringContaining("\n\n" + replyFooter),
+      expect.stringContaining("\n\n" + assignFooter),
     );
   });
 
@@ -133,7 +138,7 @@ describe("/assign", () => {
       await handleAssignment(event, api);
       expect(api.reply).toHaveBeenCalledExactlyOnceWith(
         23,
-        "You’re already assigned to this issue.\n\n" + replyFooter,
+        "You’re already assigned to this issue.\n\n" + assignFooter,
       );
       expect(api.listAssigned).not.toHaveBeenCalled();
       expect(api.assign).not.toHaveBeenCalled();
@@ -151,15 +156,17 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
-      "This issue already has an assignee.\n\n" + replyFooter,
+      "This issue already has an assignee.\n\n" + assignFooter,
     );
   });
 
-  it("allows a third issue and assigns only the commenter", async () => {
+  it("allows a fifth issue and assigns only the commenter", async () => {
     const api = setup();
     api.listAssigned.mockResolvedValue([
       { number: 10 },
       { number: 11 },
+      { number: 12 },
+      { number: 13 },
       { number: 20, pull_request: {} },
     ]);
     await handleAssignment(event, api);
@@ -168,23 +175,25 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
-        replyFooter,
+        confirmedFooter,
     );
   });
 
-  it("counts all open issues without depending on program labels", async () => {
+  it("refuses a sixth issue even when prior assignments have different labels", async () => {
     const api = setup();
     api.listAssigned.mockResolvedValue([
-      { number: 10, labels: [{ name: "ECWoC 2027" }] },
-      { number: 20, labels: [{ name: "SWoC 2027" }] },
+      { number: 10, labels: [{ name: "woc-2027" }] },
+      { number: 20, labels: [{ name: "SWoC27" }] },
       { number: 30, labels: [] },
+      { number: 40, labels: [{ name: "self-assign" }] },
+      { number: 50, labels: [{ name: "documentation" }] },
     ]);
     await handleAssignment(event, api);
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or use `/unassign` on one of your issues before claiming another.\n\n" +
-        replyFooter,
+      "You’ve reached the limit of 5 open issues per person. Your assigned issues include #10, #20, #30, #40, #50. Wait for a completed issue to close or use `/unassign` to free a slot before claiming another.\n\n" +
+        assignFooter,
     );
   });
 
@@ -197,7 +206,13 @@ describe("/assign", () => {
           pull_request: {},
         })),
       )
-      .mockResolvedValueOnce([{ number: 10 }, { number: 20 }, { number: 30 }]);
+      .mockResolvedValueOnce([
+        { number: 10 },
+        { number: 20 },
+        { number: 30 },
+        { number: 40 },
+        { number: 50 },
+      ]);
     await handleAssignment(event, api);
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.assign).not.toHaveBeenCalled();
@@ -210,7 +225,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "GitHub could not assign you to this issue. Please ask a maintainer for help.\n\n" +
-        replyFooter,
+        assignFooter,
     );
   });
 
@@ -232,7 +247,7 @@ describe("/assign", () => {
 
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
-      "This issue is closed.\n\n" + replyFooter,
+      "This issue is closed.\n\n" + assignFooter,
     );
   });
 
@@ -254,7 +269,7 @@ describe("/assign", () => {
 
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
-      "This issue already has an assignee.\n\n" + replyFooter,
+      "This issue already has an assignee.\n\n" + assignFooter,
     );
   });
 
@@ -277,7 +292,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
       "A maintainer needs to assign this issue. Look for the `self-assign` label to claim another issue.\n\n" +
-        replyFooter,
+        assignFooter,
     );
   });
 });
@@ -434,7 +449,7 @@ describe("GitHub adapter for /assign", () => {
         {
           body:
             "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
-            replyFooter,
+            confirmedFooter,
         },
       ],
     ]);
@@ -457,5 +472,76 @@ describe("GitHub adapter for /assign", () => {
     ).rejects.toThrow("GitHub API returned HTTP 403 for /issues/23/assignees");
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("GitHub adapter for claim expiry", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads connected and cross-referenced PRs across timeline pages", async () => {
+    const pull = {
+      author: { login: "learner" },
+      repository: { nameWithOwner: "d1vyom/BreakLab" },
+      state: "OPEN",
+      createdAt: "2027-01-01T00:00:00Z",
+    };
+    const page = (nodes: unknown[], endCursor: string | null) =>
+      Response.json({
+        data: {
+          repository: {
+            issue: {
+              timelineItems: {
+                nodes,
+                pageInfo: { hasNextPage: endCursor !== null, endCursor },
+              },
+            },
+          },
+        },
+      });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([{ source: {} }, { source: pull }], "next"))
+      .mockResolvedValueOnce(
+        page([{ subject: { ...pull, state: "MERGED" } }], null),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      githubApi("d1vyom/BreakLab", "test-token").listLinkedPulls(23),
+    ).resolves.toEqual([pull, { ...pull, state: "MERGED" }]);
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        url,
+        init.method,
+        JSON.parse(init.body).variables,
+      ]),
+    ).toEqual([
+      [
+        "https://api.github.com/graphql",
+        "POST",
+        { owner: "d1vyom", name: "BreakLab", number: 23, after: null },
+      ],
+      [
+        "https://api.github.com/graphql",
+        "POST",
+        { owner: "d1vyom", name: "BreakLab", number: 23, after: "next" },
+      ],
+    ]);
+  });
+
+  it("treats GraphQL errors as unavailable evidence", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({
+            errors: [{ message: "Some timeline data is unavailable." }],
+          }),
+        ),
+    );
+    await expect(
+      githubApi("d1vyom/BreakLab", "test-token").listLinkedPulls(23),
+    ).rejects.toThrow("Could not verify linked pull requests for #23");
   });
 });
