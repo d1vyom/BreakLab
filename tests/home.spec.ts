@@ -1,5 +1,5 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -143,7 +143,7 @@ test("the header resumes the role saved by the current visit", async ({
   page,
 }) => {
   const { id, revision } = JSON.parse(
-    readFileSync("labs/coupon-boundary/manifest.json", "utf8"),
+    await readFile("labs/coupon-boundary/manifest.json", "utf8"),
   );
   await page.goto("/#/lab/coupon-boundary/tester");
   await page.waitForFunction(
