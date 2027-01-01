@@ -17,6 +17,55 @@ function readCodeMirrorText(page: Page) {
   );
 }
 
+function expectedDraftSize(source: string) {
+  const byteCount = new TextEncoder().encode(source).length;
+  return `Draft size: ${byteCount} / 16384 bytes (16 KiB limit).`;
+}
+
+test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
+  page,
+}) => {
+  const asciiDraft = "// ASCII comment";
+  const multibyteDraft = "// 🧪 café ₹500";
+  const oversizedDraft = "x".repeat(16385);
+  const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
+
+  await page.goto(devUrl);
+  const size = (source: string) =>
+    page.getByText(expectedDraftSize(source));
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  await button(page, "Plain text").click();
+  await textarea.fill(asciiDraft);
+  await expect(size(asciiDraft)).toBeVisible();
+
+  await textarea.fill(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+  await button(page, "Code editor").click();
+  await expect(cm).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(oversizedDraft);
+  await expect.poll(() => readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await textarea.fill(oversizedDraft);
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+  const restored = await textarea.inputValue();
+  expect(restored).toBe(original.replaceAll("\r", ""));
+  await expect(size(original)).toBeVisible();
+});
+
 async function selectSubstringInCodeMirror(page: Page, target: string) {
   const offsets = await page.evaluate((needle) => {
     const root = document.querySelector(".cm-content");
@@ -391,4 +440,56 @@ test("keeps the editor usable when preference storage is blocked", async ({
   await expect(cm).toBeVisible();
   await expect(textarea).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("clearing one lab preserves the editor preference and other lab drafts", async ({
+  page,
+}) => {
+  const cartOriginal = readFileSync(
+    "labs/vanishing-cart/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const couponOriginal = readFileSync(
+    "labs/coupon-boundary/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const cartDraft = `${cartOriginal}\n// Custom vanishing-cart draft`;
+  const couponDraft = `${couponOriginal}\n// Custom coupon-boundary draft`;
+
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  // Save a custom draft in Vanishing cart with the browser-wide Plain text mode.
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(textarea).toBeVisible();
+  await textarea.fill(cartDraft);
+
+  // Save a separate draft in another lab.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await textarea.fill(couponDraft);
+
+  // Return to Vanishing cart and clear only that lab's data.
+  await page.goto(devUrl);
+  await expect(textarea).toHaveValue(cartDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Clear lab data").click();
+
+  // The current lab's draft resets to its original source.
+  await expect(textarea).toHaveValue(cartOriginal);
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+
+  // Reopen Developer to verify the browser-wide Plain text preference survived.
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await page.goto(devUrl);
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(cartOriginal);
+
+  // Clearing Vanishing cart must not remove another lab's saved draft.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(couponDraft);
 });

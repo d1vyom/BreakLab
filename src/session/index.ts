@@ -184,9 +184,16 @@ function previousDraft(lab: Lab) {
   return null;
 }
 
+export const SOURCE_LIMIT_BYTES = 16384;
+
+export function sourceByteLength(source: string) {
+  return new TextEncoder().encode(source).length;
+}
+
 export function fitsSource(source: string) {
   return (
-    source.length <= 16384 && new TextEncoder().encode(source).length <= 16384
+    source.length <= SOURCE_LIMIT_BYTES &&
+    sourceByteLength(source) <= SOURCE_LIMIT_BYTES
   );
 }
 

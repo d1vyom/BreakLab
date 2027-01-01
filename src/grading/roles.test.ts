@@ -1,8 +1,14 @@
 
 import { expect, test } from "vitest";
-import { cart } from "../content";
+import { catalog, cart } from "../content";
 import { execute } from "../runner/engine";
-import { firstDiff, formatAtPath, formatDiffValue, suite } from "./roles";
+import {
+  checkTest,
+  firstDiff,
+  formatAtPath,
+  formatDiffValue,
+  suite,
+} from "./roles";
 
 test("suite stops immediately when execution is aborted", async () => {
   const controller = new AbortController();
@@ -109,4 +115,74 @@ test("formatDiffValue and formatAtPath distinguish zero, empty string, null, mis
   expect(formatAtPath({ nested: { x: 1, y: [2, 3] } }, "nested")).toBe(
     '{"x":1,"y":[2,3]}',
   );
+});
+
+test("checkTest returns labeled comparison values for receipt and search labs and omits it for invalid input", async () => {
+  const signal = new AbortController().signal;
+  const coupon = catalog.find((l) => l.id === "coupon-boundary")!;
+  const boundary = coupon.fixtures.find((f) => f.id === "boundary")!;
+
+  const invalid = await checkTest(
+    coupon,
+    { actions: boundary.actions, field: "discount", value: "abc" },
+    signal,
+    execute,
+  );
+  expect(invalid.passed).toBe(false);
+  expect(invalid.comparison).toBeUndefined();
+
+  const wrongReceipt = await checkTest(
+    coupon,
+    { actions: boundary.actions, field: "discount", value: "0" },
+    signal,
+    execute,
+  );
+  expect(wrongReceipt.passed).toBe(false);
+  expect(wrongReceipt.comparison).toEqual({
+    expected: "₹0",
+    original: "₹0",
+    reference: "₹50",
+  });
+
+  const caughtReceipt = await checkTest(
+    coupon,
+    { actions: boundary.actions, field: "discount", value: "50" },
+    signal,
+    execute,
+  );
+  expect(caughtReceipt.passed).toBe(true);
+  expect(caughtReceipt.comparison).toEqual({
+    expected: "₹50",
+    original: "₹0",
+    reference: "₹50",
+  });
+
+  const search = catalog.find((l) => l.id === "stale-search")!;
+  const waiting = search.fixtures.find((f) => f.id === "waiting")!;
+  const staleAtDelivery = waiting.actions.slice(0, 3);
+  const wrongSearch = await checkTest(
+    search,
+    { actions: staleAtDelivery, field: "results", value: "ca #1" },
+    signal,
+    execute,
+  );
+  expect(wrongSearch.passed).toBe(false);
+  expect(wrongSearch.comparison).toEqual({
+    expected: '"ca #1"',
+    original: '"ca #1"',
+    reference: "No results",
+  });
+
+  const caughtSearch = await checkTest(
+    search,
+    { actions: staleAtDelivery, field: "results", value: "" },
+    signal,
+    execute,
+  );
+  expect(caughtSearch.passed).toBe(true);
+  expect(caughtSearch.comparison).toEqual({
+    expected: "No results",
+    original: '"ca #1"',
+    reference: "No results",
+  });
 });

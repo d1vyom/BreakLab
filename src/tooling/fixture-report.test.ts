@@ -194,3 +194,131 @@ test("an invalid reference state points to the event and schema field", async ()
   expect(output).toContain("coupon-boundary/boundary/reference at event 1");
   expect(output).toContain("subtotal");
 });
+
+test("json format returns structured lab, variant, and fixture outcomes", async () => {
+  const { status, output } = await report(coupon.id, undefined, {
+    format: "json",
+  });
+  expect(status).toBe(0);
+  expect(JSON.parse(output)).toEqual({
+    labId: "coupon-boundary",
+    variants: ["original", "reference", "lower", "strict"],
+    expectedVerdicts: {
+      lower: "request-changes",
+      strict: "approve",
+    },
+    fixtures: [
+      {
+        id: "boundary",
+        results: {
+          original: { failStep: 3 },
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+      {
+        id: "below",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: { failStep: 2 },
+          strict: "pass",
+        },
+      },
+      {
+        id: "twice",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+      {
+        id: "invalid",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+      {
+        id: "change",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: { failStep: 5 },
+          strict: "pass",
+        },
+      },
+      {
+        id: "empty",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+    ],
+    distinguishingFixtures: {
+      lower: ["below", "change"],
+      strict: [],
+    },
+    identicalPatternGroups: [
+      ["below", "change"],
+      ["twice", "invalid", "empty"],
+    ],
+  });
+});
+
+test("json format audits before emitting and keeps failures out of stdout", async () => {
+  const lab = structuredClone(coupon);
+  lab.candidates[0].source = lab.reference;
+  const result = await report(lab.id, [lab], { format: "json" });
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(
+    "coupon-boundary/below/lower did not reproduce the declared failure",
+  );
+  expect(() => JSON.parse(result.output)).toThrow();
+});
+
+test("the CLI supports --json in either position and rejects unknown flags", () => {
+  const after = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--json"],
+    { encoding: "utf8" },
+  );
+  expect(after.status).toBe(0);
+  expect(after.stderr).toBe("");
+  expect(JSON.parse(after.stdout).labId).toBe(coupon.id);
+
+  const before = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--json", coupon.id],
+    { encoding: "utf8" },
+  );
+  expect(before.status).toBe(0);
+  expect(before.stderr).toBe("");
+  expect(JSON.parse(before.stdout)).toEqual(JSON.parse(after.stdout));
+
+  const missing = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "missing", "--json"],
+    { encoding: "utf8" },
+  );
+  expect(missing.status).toBe(1);
+  expect(missing.stdout).toBe("");
+  expect(missing.stderr).toContain('Unknown lab "missing"');
+
+  const badFlag = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--yaml"],
+    { encoding: "utf8" },
+  );
+  expect(badFlag.status).toBe(1);
+  expect(badFlag.stdout).toBe("");
+  expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
+});

@@ -57,6 +57,14 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
+## Which reset should I use?
+
+| Action | When to use it | What stays |
+| --- | --- | --- |
+| Restart simulation | Clear the current role’s events and evidence to replay from scratch. Detective also returns to the first event. | Your draft, earned roles and other roles’ traces. |
+| Restore original | In Developer, confirm replacing your draft with the original function. Copy any edits you need first. | Saved action sequences and other roles. Restoring a changed draft clears Developer credit. |
+| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs and the browser-wide Plain text editor preference. |
+
 ## Run locally
 
 Use Git, Node.js **24.18.1** (see [.nvmrc](.nvmrc)) and npm **12.2.2**. With Node active, use `npm install -g npm@12.2.2` if your npm version differs.
@@ -87,6 +95,7 @@ Playwright starts a development server on port `5317` and a fresh production pre
 
 ### Troubleshooting
 
+- **The release-guard preflight cannot run Bash.** Run `bash --version` in the same terminal as `npm test`. On Windows, run `where.exe bash` or `Get-Command bash -All | Format-Table Name,Source,CommandType` to identify the resolved executable. Install Git for Windows or enable WSL, add the working Bash executable to `PATH`, open a new terminal and repeat the check.
 - **A browser executable is missing.** Run `npx playwright install` again after dependency updates. On Linux use `npx playwright install --with-deps` for required system libraries.
 - **A test sees old content.** Stop other servers on 5317 and 5318 before running the browser suite.
 - **The JavaScript engine won't load.** Serve the app over HTTP locally or HTTPS in production. Check that the worker and WASM files load from the same origin. Opening `dist/index.html` directly will fail.
