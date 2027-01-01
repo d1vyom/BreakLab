@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
     const filter = page.getByRole("combobox", { name: "Completion" });
     await expect(filter).toHaveValue("All");
     await filter.selectOption("Not started");
-    await expect(titles(page)).toHaveCount(5);
+    await expect(titles(page)).toHaveCount(6);
     await expect(
       page.getByRole("heading", { name: "Vanishing cart", exact: true }),
     ).toBeVisible();
@@ -100,7 +100,7 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: "Reset filters" }).click();
     await expect(filter).toHaveValue("All");
     await expectFilters(page, "", "All");
-    await expect(titles(page)).toHaveCount(7);
+    await expect(titles(page)).toHaveCount(8);
     await expect(page.getByRole("searchbox")).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(filter).toBeFocused();
