@@ -1,0 +1,90 @@
+[
+  {
+    "id": "replace",
+    "title": "Add notebook, then pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 0
+      },
+      "one-each": "pass"
+    }
+  },
+  {
+    "id": "repeat",
+    "title": "Add the same product twice",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "one-each": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 1
+      }
+    }
+  }
+]

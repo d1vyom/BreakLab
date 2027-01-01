@@ -19,6 +19,8 @@ const assertion = z.strictObject({
   actions: trace,
   field: z.string(),
   value: z.string().max(120),
+  // One-based event to assert on; absent means the final event.
+  event: z.int().min(1).max(20).optional().catch(undefined),
 });
 const decision = z.strictObject({
   approve: z.boolean().nullable(),
@@ -46,7 +48,7 @@ const schema = z.strictObject({
 export type Progress = z.infer<typeof schema>;
 type Status = "saved" | "saving" | "session-only" | "conflict";
 
-function fresh(lab: Lab): Progress {
+export function fresh(lab: Lab): Progress {
   return {
     id: lab.id,
     revision: lab.revision,
@@ -70,15 +72,33 @@ function fresh(lab: Lab): Progress {
   };
 }
 
-const key = (p: Pick<Progress, "id" | "revision">) =>
+export const key = (p: Pick<Progress, "id" | "revision">) =>
   "breaklab:v1:" + p.id + ":" + p.revision;
 const fallback = new Map<string, string>();
-function read(k: string) {
+export function read(k: string) {
   if (fallback.has(k)) return fallback.get(k)!;
   try {
     return localStorage.getItem(k);
   } catch {
     return null;
+  }
+}
+
+export function sameEvidence(before: string | null, after: string | null) {
+  if (before === after) return true;
+  if (before === null || after === null) return false;
+  try {
+    const evidence = (raw: string) => {
+      const record = JSON.parse(raw);
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        throw new Error("Invalid progress record");
+      delete record.lastRole;
+      delete record.visited;
+      return record;
+    };
+    return same(evidence(before), evidence(after));
+  } catch {
+    return false;
   }
 }
 // A tab gets no storage event for its own writes.
@@ -96,9 +116,12 @@ function write(k: string, raw: string) {
     fallback.set(k, raw);
   }
 }
-export function save(progress: Progress): void {
-  write(key(progress), JSON.stringify(progress));
+/** Returns whether the browser stored it, and not only this tab. */
+export function save(progress: Progress): boolean {
+  const k = key(progress);
+  write(k, JSON.stringify(progress));
   wrote();
+  return !fallback.has(k);
 }
 // Outside every lab's prefix, so clearing lab data keeps the preference.
 const editorKey = "breaklab:editor";
@@ -106,42 +129,60 @@ export const prefersPlainText = () => read(editorKey) === "plain";
 export function savePlainText(plain: boolean): void {
   write(editorKey, plain ? "plain" : "code");
 }
+/** Throws when a record does not belong to this lab and revision. */
+export function decode(lab: Lab, record: unknown): Progress {
+  const p = schema.parse(record);
+  if (
+    key(p) !== key(lab) ||
+    !lab.candidates.some((c) => c.id === p.candidate) ||
+    Object.keys(p.reviews).length !== lab.candidates.length ||
+    (p.cause && !lab.causes.some((c) => c.id === p.cause))
+  )
+    throw new Error("Progress does not match the lab");
+  if (!lab.view.fields.some((f) => f.path === p.test.field))
+    p.test = fresh(lab).test;
+  for (const actions of Object.values(p.traces)) validateActions(lab, actions);
+  try {
+    validateActions(lab, p.test.actions);
+  } catch {
+    p.test.actions = [];
+  }
+  if (p.accepted) {
+    validateActions(lab, p.accepted.actions);
+    if (expectation(lab, p.accepted) === undefined)
+      throw new Error("Invalid accepted test");
+  }
+  for (const c of lab.candidates) {
+    const d = p.reviews[c.id];
+    if (!d || (d.reason && !lab.reasons.some((r) => r.id === d.reason)))
+      throw new Error("Invalid review");
+  }
+  p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
+  p.earned.tester = !!p.accepted;
+  return p;
+}
 export function load(lab: Lab): Progress {
   try {
     const raw = read(key(lab));
-    if (!raw) return fresh(lab);
-    const p = schema.parse(JSON.parse(raw));
-    if (
-      key(p) !== key(lab) ||
-      !lab.candidates.some((c) => c.id === p.candidate) ||
-      Object.keys(p.reviews).length !== lab.candidates.length ||
-      (p.cause && !lab.causes.some((c) => c.id === p.cause))
-    )
-      return fresh(lab);
-    if (!lab.view.fields.some((f) => f.path === p.test.field))
-      p.test = fresh(lab).test;
-    for (const actions of Object.values(p.traces))
-      validateActions(lab, actions);
-    try {
-      validateActions(lab, p.test.actions);
-    } catch {
-      p.test.actions = [];
-    }
-    if (p.accepted) {
-      validateActions(lab, p.accepted.actions);
-      if (expectation(lab, p.accepted) === undefined) return fresh(lab);
-    }
-    for (const c of lab.candidates) {
-      const d = p.reviews[c.id];
-      if (!d || (d.reason && !lab.reasons.some((r) => r.id === d.reason)))
-        return fresh(lab);
-    }
-    p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
-    p.earned.tester = !!p.accepted;
-    return p;
+    return raw ? decode(lab, JSON.parse(raw)) : fresh(lab);
   } catch {
     return fresh(lab);
   }
+}
+
+function onStorage(change: () => void) {
+  const stop = onWrite(change);
+  window.addEventListener("storage", change);
+  return () => {
+    stop();
+    window.removeEventListener("storage", change);
+  };
+}
+// Comparing the saved text skips renders for unrelated keys.
+export function useSavedProgress(labs: Lab[]) {
+  useSyncExternalStore(onStorage, () =>
+    labs.map((lab) => read(key(lab))).join("\n"),
+  );
 }
 
 function previousDraft(lab: Lab) {
@@ -173,9 +214,16 @@ function previousDraft(lab: Lab) {
   return null;
 }
 
+export const SOURCE_LIMIT_BYTES = 16384;
+
+export function sourceByteLength(source: string) {
+  return new TextEncoder().encode(source).length;
+}
+
 export function fitsSource(source: string) {
   return (
-    source.length <= 16384 && new TextEncoder().encode(source).length <= 16384
+    source.length <= SOURCE_LIMIT_BYTES &&
+    sourceByteLength(source) <= SOURCE_LIMIT_BYTES
   );
 }
 
@@ -223,10 +271,18 @@ function controller(lab: Lab, role: Role) {
   function flush() {
     clearTimeout(timer);
     if (state.status !== "saving") return;
-    if (read(k) !== baseline) return conflict();
-    save(state.progress);
-    baseline = JSON.stringify(state.progress);
-    publish({ status: fallback.has(k) ? "session-only" : "saved" });
+    const stored = read(k);
+    if (!sameEvidence(baseline, stored)) return conflict();
+    let progress = state.progress;
+    if (stored !== baseline) {
+      const { lastRole, visited } = load(lab);
+      // A delayed draft save can finish after a more recent visit.
+      if (visited > progress.visited)
+        progress = { ...progress, lastRole, visited };
+    }
+    save(progress);
+    baseline = JSON.stringify(progress);
+    publish({ progress, status: fallback.has(k) ? "session-only" : "saved" });
   }
   function update(patch: Partial<Progress>) {
     stop();
@@ -234,8 +290,26 @@ function controller(lab: Lab, role: Role) {
     if (patch.test && !assertion.safeParse(patch.test).success) return;
     const before = state.progress;
     let p = { ...before, ...patch, lastRole: role, visited: Date.now() };
+    if (patch.reviews) {
+      for (const { id } of lab.candidates) {
+        const previous = before.reviews[id];
+        const next = patch.reviews[id];
+        if (
+          previous.passed &&
+          (next.approve !== previous.approve || next.reason !== previous.reason)
+        ) {
+          p.reviews = { ...p.reviews, [id]: { ...next, passed: false } };
+        }
+      }
+    }
     if (p.source !== before.source)
       p = editSource({ ...p, source: before.source }, p.source);
+    if (
+      p.event !== before.event ||
+      p.cause !== before.cause ||
+      !same(p.traces.detective, before.traces.detective)
+    )
+      p.earned = { ...p.earned, detective: false };
     if (!same(p.accepted, before.accepted))
       p.earned = { ...p.earned, developer: false };
     p.earned = {
@@ -257,7 +331,10 @@ function controller(lab: Lab, role: Role) {
     update({ hints: { ...hints, [role]: hints[role] + 1 } });
   }
   function external(event: StorageEvent) {
-    if ((event.key === k || event.key === null) && read(k) !== baseline)
+    if (
+      (event.key === k || event.key === null) &&
+      !sameEvidence(baseline, read(k))
+    )
       conflict();
   }
   function resolve(choice: "reload" | "keep") {
