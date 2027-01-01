@@ -62,11 +62,12 @@ export async function replay(
     try {
       validateState(lab, row);
     } catch (error) {
-      if (!(error instanceof z.ZodError)) throw error;
       throw new EngineError(
         "invalid-state",
         i + 1,
-        stateMessage(row, error.issues[0]),
+        error instanceof z.ZodError
+          ? stateMessage(row, error.issues[0])
+          : "Return a state that matches this lab's rules.",
       );
     }
   });

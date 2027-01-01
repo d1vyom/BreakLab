@@ -50,6 +50,22 @@ test("replay limits unexpected field names and omits their values", async () => 
   ).rejects.toMatchObject({ message: `Unexpected field ${"x".repeat(39)}….` });
 });
 
+test("replay reports the step without exposing a disallowed search query", async () => {
+  const search = catalog.find((lab) => lab.id === "stale-search")!;
+  const actions = search.fixtures[0].actions.slice(0, 2);
+  const initial = search.view.initial;
+  await expect(
+    replay(search, "", actions, new AbortController().signal, async () => [
+      initial,
+      { ...initial, query: "privatedraft" },
+    ]),
+  ).rejects.toMatchObject({
+    kind: "invalid-state",
+    step: 2,
+    message: "Return a state that matches this lab's rules.",
+  });
+});
+
 test("replay preserves interpreter errors", async () => {
   const error = new EngineError("invalid-state", 1);
   await expect(
