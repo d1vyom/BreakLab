@@ -26,6 +26,7 @@ import {
 } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { Backup } from "./Backup";
 import { ExportTest } from "./ExportTest";
 import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
@@ -344,6 +345,7 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
+      {directory && <Backup labs={labs} />}
     </section>
   );
 }
