@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
 import { cart, catalog } from "../content";
-import { createBackup, hasProgress, readBackup, restoreBackup } from "./backup";
-import { load, save, type Progress } from ".";
+import {
+  BACKUP_LIMIT_BYTES,
+  createBackup,
+  fitsBackupLimit,
+  hasProgress,
+  readBackup,
+  restoreBackup,
+} from "./backup";
+import { load, save, SOURCE_LIMIT_BYTES, type Progress } from ".";
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 const labs = [cart, coupon];
@@ -63,6 +70,29 @@ test("a round trip brings back exactly the same progress", () => {
 test("only the chosen labs are in the file", () => {
   work();
   expect(JSON.parse(createBackup([cart])).labs).toHaveLength(1);
+});
+
+test("the limit counts bytes and includes the last one", () => {
+  const fits = (text: string) => fitsBackupLimit(new Blob([text]));
+  expect(fits("x".repeat(BACKUP_LIMIT_BYTES))).toBe(true);
+  expect(fits("x".repeat(BACKUP_LIMIT_BYTES + 1))).toBe(false);
+  // Three bytes each, so far under the limit in characters.
+  const letters = Math.floor(BACKUP_LIMIT_BYTES / 3);
+  expect(fits("ह".repeat(letters))).toBe(true);
+  expect(fits("ह".repeat(letters + 1))).toBe(false);
+});
+
+test("a selection over the limit fits again with fewer labs", () => {
+  const source = "x".repeat(SOURCE_LIMIT_BYTES);
+  const many = Array.from({ length: 140 }, (_, i) => {
+    const lab = { ...cart, id: "copy-" + i };
+    save({ ...load(lab), source });
+    return lab;
+  });
+  const file = (chosen: typeof many) => new Blob([createBackup(chosen)]);
+  expect(fitsBackupLimit(file(many))).toBe(false);
+  expect(fitsBackupLimit(file(many.slice(0, 70)))).toBe(true);
+  expect(readBackup(createBackup(many.slice(0, 70)), many)).toHaveLength(70);
 });
 
 test("opening a lab without doing anything is not progress", () => {

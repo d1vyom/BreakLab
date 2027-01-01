@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
-  BACKUP_LIMIT_BYTES,
   createBackup,
+  fitsBackupLimit,
   hasProgress,
   readBackup,
   restoreBackup,
@@ -44,9 +44,17 @@ export function Backup({ labs }: { labs: Lab[] }) {
     ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
   function download() {
-    const url = URL.createObjectURL(
-      new Blob([createBackup(selected)], { type: "application/json" }),
-    );
+    const backup = new Blob([createBackup(selected)], {
+      type: "application/json",
+    });
+    if (!fitsBackupLimit(backup)) {
+      setMessage("");
+      setError(
+        "This backup would be too large to open again, so nothing was downloaded. Select fewer labs, then save the others in a second backup.",
+      );
+      return;
+    }
+    const url = URL.createObjectURL(backup);
     const link = document.createElement("a");
     link.href = url;
     link.download = "breaklab-backup.json";
@@ -72,7 +80,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
     setMessage("");
     setError("");
     try {
-      if (picked.size > BACKUP_LIMIT_BYTES)
+      if (!fitsBackupLimit(picked))
         throw new Error("The file is too large to be a BreakLab backup.");
       const text = await picked.text();
       if (turn !== opening.current) return;

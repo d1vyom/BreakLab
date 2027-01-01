@@ -74,6 +74,26 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("a backup too large to open again is not downloaded", async ({ page }) => {
+  await draft(page, "here");
+  const before = await stored(page);
+  // The shipped labs cannot fill a backup, so this one only reports its size.
+  await page.evaluate(() =>
+    Object.defineProperty(Blob.prototype, "size", {
+      get: () => 2 * 1024 * 1024 + 1,
+    }),
+  );
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await section(page).getByRole("button", { name: "Download backup" }).click();
+  await expect(section(page).getByRole("alert")).toContainText(
+    "Select fewer labs",
+  );
+  await expect(section(page).getByRole("status")).toHaveText("");
+  expect(downloads).toBe(0);
+  expect(await stored(page)).toBe(before);
+});
+
 test("different progress is replaced only when the learner chooses it", async ({
   page,
 }) => {
