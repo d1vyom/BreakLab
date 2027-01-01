@@ -7,10 +7,10 @@ const button = (page: Page, name: string) =>
 
 test("the built-in cart stays first", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("article h2 a").first()).toHaveAttribute(
-    "href",
-    "#/lab/vanishing-cart/detective",
-  );
+  const firstLab = page.getByRole("article").first();
+  await expect(
+    firstLab.getByRole("heading", { level: 3 }).getByRole("link"),
+  ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
 });
 
 test("mixed cart: all four roles unlock the debrief", async ({ page }) => {

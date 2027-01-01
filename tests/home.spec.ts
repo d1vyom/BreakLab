@@ -3,6 +3,28 @@ import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
 
+test("lab card headings follow the Home and directory heading levels", async ({
+  page,
+}) => {
+  const library = page.getByRole("region", { name: "Lab library" });
+
+  await page.goto("/");
+  await expect(
+    library.getByRole("heading", { name: "Choose your next lab.", level: 2 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 3 }),
+  ).toBeVisible();
+
+  await page.goto("/#/labs");
+  await expect(
+    library.getByRole("heading", { name: "Debugging labs", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 2 }),
+  ).toBeVisible();
+});
+
 async function seedCompletion(page: Page) {
   await page.goto("/#/contribute");
   for (const [id, state] of [

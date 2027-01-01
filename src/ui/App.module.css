@@ -147,12 +147,14 @@ small,
 }
 h1,
 h2,
+.card h3,
 p {
   margin: 0;
   overflow-wrap: anywhere;
 }
 h1,
-h2 {
+h2,
+.card h3 {
   line-height: 1.25;
   letter-spacing: -0.035em;
 }
@@ -642,12 +644,12 @@ pre {
 .gallery .card {
   background: #1f2325;
 }
-.card h2 {
+.card :is(h2, h3) {
   margin: 10px 0 5px;
   font-size: clamp(20px, 2vw, 25px);
   max-width: 72%;
 }
-.card h2 a {
+.card :is(h2, h3) a {
   color: inherit;
   text-decoration: none;
 }
