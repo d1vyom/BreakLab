@@ -1,15 +1,16 @@
 import { resolve } from "node:path";
 import { runnerImport } from "vite";
+import type { ReportFormat } from "./fixture-report";
 
 function parseArgs(args: string[]): {
   target: string;
   folder: boolean;
-  format: "text" | "json";
+  format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json] [--fixture <id>] | --folder <path> [--json]";
-  let format: "text" | "json" = "text";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--fixture <id>] | --folder <path> [--json | --format markdown]";
+  let format: ReportFormat = "text";
   let folder = false;
   let fixture: string | undefined;
   const positional: string[] = [];
@@ -17,7 +18,13 @@ function parseArgs(args: string[]): {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--json") format = "json";
-    else if (arg === "--folder") folder = true;
+    else if (arg === "--format" || arg.startsWith("--format=")) {
+      const value =
+        arg === "--format" ? args[++index] : arg.slice("--format=".length);
+      if (value !== "markdown")
+        throw new Error(`--format requires markdown. ${usage}`);
+      format = "markdown";
+    } else if (arg === "--folder") folder = true;
     else if (arg === "--fixture") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("-"))

@@ -383,6 +383,19 @@ JSON fields:
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
 
+For Markdown evidence in GitHub reviews, pass `--format markdown` (or
+`--format=markdown`). This prints the same audited matrix as a Markdown table
+with stable fixture and variant IDs and escaped cells. Use `--silent` to avoid
+npm's command banner when copying the output:
+
+```sh
+npm run --silent report -- coupon-boundary --format markdown
+npm run --silent report -- coupon-boundary --format markdown --fixture below
+```
+
+The Markdown format also works with `--folder <path>`, which audits the whole
+external lab.
+
 On an unknown ID, unknown flag, or failed audit, the CLI writes the error message to stderr, emits nothing to stdout, and exits nonzero.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
