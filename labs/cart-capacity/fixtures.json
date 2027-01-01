@@ -316,6 +316,71 @@
       "original": "pass",
       "shared": "pass"
     }
+  },
+  {
+    "id": "clear-add",
+    "title": "Clear seeded cart, add both, and reload",
+    "actions": [
+      {
+        "type": "clear"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "shared": "pass"
+    }
   }
-
 ]
