@@ -1,5 +1,6 @@
-import { catalog, decodeCatalog, type Lab } from "../content";
+import { catalog, decodeCatalog, same, type Lab } from "../content";
 import { audit } from "../grading";
+import type { Action } from "../runner/engine";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 
@@ -48,6 +49,7 @@ export interface ReportOptions {
   details?: boolean;
   fixture?: string;
   summary?: boolean;
+  controls?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -62,6 +64,23 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
   fixtureLengths?: Record<string, number>;
   totalActions?: number;
+  /** Only with the controls option. */
+  unusedControls?: string[];
+}
+
+// Labels of the controls in view.json that no fixture of the lab uses. A search
+// control gets a new ID on every use, so only its type and query are compared.
+// Deliver buttons come from those searches and are not declared, so not listed.
+function findUnusedControls(lab: Lab): string[] {
+  const withoutId = (action: Action): Action => {
+    if (action.type !== "search") return action;
+    const { type, query } = action;
+    return { type, query };
+  };
+  const used = lab.fixtures.flatMap(({ actions }) => actions.map(withoutId));
+  return lab.view.controls
+    .filter(({ action }) => !used.some((a) => same(a, withoutId(action))))
+    .map(({ label }) => label);
 }
 
 function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
@@ -248,13 +267,27 @@ export async function report(
       return {
         status: 0,
         output: JSON.stringify(
-          formatJson(lab, only, options.summary),
+          {
+            ...formatJson(lab, only, options.summary),
+            ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
+          },
           null,
           2,
         ),
       };
     }
     const markdown = options.format === "markdown";
+    const unused = options.controls ? findUnusedControls(lab) : undefined;
+    const unusedSection = unused
+      ? [
+          "",
+          "",
+          "Informational (controls that no fixture uses):",
+          ...(unused.length
+            ? unused.map((label) => `- ${markdown ? escapeMarkdownListItem(label) : label}`)
+            : ["- none"]),
+        ].join("\n")
+      : "";
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
     const diagnostic = unreferenced.length
       ? [
@@ -266,7 +299,7 @@ export async function report(
       : "";
     return {
       status: 0,
-      output: `${format(lab, only, markdown, options.summary)}${diagnostic}`,
+      output: `${format(lab, only, markdown, options.summary)}${unusedSection}${diagnostic}`,
     };
   } catch (error) {
     return {

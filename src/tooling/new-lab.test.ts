@@ -360,3 +360,44 @@ test.each(catalog)("labs/$id has no TODO left from new-lab", (lab) => {
   const text = JSON.stringify({ title, report, author, debrief });
   expect(text).not.toContain("TODO");
 });
+
+test("--list groups every lab under its view kind and writes nothing", async () => {
+  const before = read(root);
+  const output = (await newLab(["--list"], labs)) as string;
+  expect(read(root)).toEqual(before);
+
+  const listed: Record<string, string[]> = {};
+  let kind = "";
+  for (const line of output.split("\n")) {
+    if (line.endsWith(":")) listed[(kind = line.slice(0, -1))] = [];
+    else listed[kind].push(line.trim());
+  }
+  expect(Object.keys(listed)).toEqual(["shop", "receipt", "search"]);
+  expect(listed.shop).toContain("vanishing-cart");
+  expect(listed.receipt).toContain("coupon-boundary");
+  expect(listed.search).toContain("stale-search");
+  for (const lab of catalog) expect(listed[lab.view.kind]).toContain(lab.id);
+  expect(Object.values(listed).flat()).toHaveLength(catalog.length);
+});
+
+test.each(["shop", "receipt", "search"])("--list %s shows only that kind", async (kind) => {
+  const before = read(root);
+  const ids = catalog.filter((lab) => lab.view.kind === kind).map((lab) => `  ${lab.id}`);
+  expect(await newLab(["--list", kind], labs)).toBe([`${kind}:`, ...ids].join("\n"));
+  expect(read(root)).toEqual(before);
+});
+
+test("--list refuses an unknown kind and names the supported ones", async () => {
+  expect(await refusal("--list", "cart")).toBe(
+    'Unknown view kind "cart". Choose from shop, receipt, search.',
+  );
+});
+
+test.each([
+  [["--list", "shop", "search"]],
+  [["--list", "--from", "vanishing-cart"]],
+  [["--list", "--dry-run"]],
+  [["--list", "--title", "My lab"]],
+])("%j gets the usage instead of a list", async (args: string[]) => {
+  expect(await refusal(...args)).toMatch(/^Usage: npm run new-lab/);
+});

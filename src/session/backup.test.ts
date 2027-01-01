@@ -196,6 +196,33 @@ test("a change after the preview stops every write", () => {
   expect(stored()).toBe(before);
 });
 
+test("both labs stay readable when only the first restore write fits", () => {
+  work();
+  const cartOnly = stored();
+  save({ ...load(coupon), cause: coupon.causes[0].id });
+  const before = labs.map(load);
+  const file = createBackup(labs);
+  localStorage.clear();
+  const entries = open(file);
+
+  const write = localStorage.setItem.bind(localStorage);
+  const storage = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementationOnce(write)
+    .mockImplementationOnce(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+  try {
+    expect(restoreBackup(entries)).toBe("session-only");
+    expect(labs.map(load)).toEqual(before);
+    expect(stored()).toBe(cartOnly);
+  } finally {
+    storage.mockRestore();
+    // A successful write clears the tab fallback that localStorage.clear() misses.
+    save(load(coupon));
+  }
+});
+
 test("a full browser storage is reported", () => {
   work();
   const entries = (() => {
