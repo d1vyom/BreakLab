@@ -16,7 +16,7 @@ import {
   type Lab,
 } from "../content";
 import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
-import type { Assertion } from "../grading/roles";
+import { eventOffset, type Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import s from "./App.module.css";
 
@@ -80,6 +80,8 @@ export function Steps({
     insertAt ?? test.actions.length,
     test.actions.length,
   );
+  // The step the grader reads, also when the chosen one no longer exists.
+  const observed = eventOffset(test.actions, test.event) + 1;
   const atLimit = test.actions.length >= MAX_ACTIONS;
   // Search steps carry request numbers, and each request arrives only once.
   const canDuplicate = lab.view.kind !== "search";
@@ -399,6 +401,15 @@ export function Steps({
         />
       </label>
       {hint && <small id={hintId}>{hint}</small>}
+      {test.actions.length > 0 && (
+        <p>
+          <small>
+            Checked after{" "}
+            {test.event === undefined ? "the last step, " : "step "}
+            {observed}: {actionLabel(lab, test.actions, observed - 1)}
+          </small>
+        </p>
+      )}
     </>
   );
 }

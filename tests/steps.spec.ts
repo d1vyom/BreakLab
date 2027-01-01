@@ -208,3 +208,31 @@ test.describe("duplicate a step", () => {
     await expect(page.getByRole("button", { name: /^Duplicate step/ })).toHaveCount(0);
   });
 });
+
+test("Tester names the step that the expected value is checked after", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const note = page.getByText(/^Checked after/);
+  const event = page.getByRole("combobox", { name: /^Event/ });
+  await expect(note).toHaveCount(0);
+  for (const label of ["Add notebook", "Add pencil", "Clear cart"]) {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  }
+  await expect(note).toHaveText("Checked after the last step, 3: Clear cart");
+
+  // Without a choice, it follows the last step.
+  await button(page, "Remove step 3").click();
+  await expect(note).toHaveText("Checked after the last step, 2: Add pencil");
+
+  await event.selectOption({ label: "After step 1" });
+  await expect(note).toHaveText("Checked after step 1: Add notebook");
+  await button(page, "Move step 2 up").click();
+  await expect(note).toHaveText("Checked after step 1: Add pencil");
+
+  // A chosen step that is gone is graded as the last one that is left.
+  await event.selectOption({ label: "After step 2" });
+  await button(page, "Remove step 2").click();
+  await expect(note).toHaveText("Checked after step 1: Add pencil");
+});
