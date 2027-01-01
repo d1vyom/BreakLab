@@ -115,6 +115,9 @@ for (const lab of [
 
 
           await runEvidence(page);
+          const results = page.locator("details summary");
+          await expect(results).toHaveCount(1);
+          await expect(results).toContainText(/^Pass/);
           await button(page, "Submit review").click();
 
           await expect(
