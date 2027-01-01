@@ -2,6 +2,12 @@
 
 Describe the problem and the smallest change that addresses it.
 
+<!--
+Add one line below this comment and replace <issue-number> (links inside comments are ignored):
+- Complete work (auto-closes on merge): Closes #<issue-number>
+- Partial work (references without closing): Refs #<issue-number>
+-->
+
 ## Verification
 
 List commands, results, skipped checks and any remaining risks. Include the reproduction or failing test from before the fix.

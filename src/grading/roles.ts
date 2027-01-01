@@ -9,7 +9,21 @@ import {
 import { run } from "../runner/client";
 import { EngineError, type Action, type State } from "../runner/engine";
 
-export type Assertion = { actions: Action[]; field: string; value: string };
+export type Assertion = {
+  actions: Action[];
+  field: string;
+  value: string;
+  /** One-based event to assert on; defaults to the final event. */
+  event?: number;
+};
+
+// Clamp a one-based event selection to the replayed trace, defaulting to the
+// last event so existing assertions keep grading the final snapshot.
+export function eventOffset(actions: Action[], event?: number) {
+  const last = actions.length;
+  const picked = event === undefined ? last : Math.min(Math.max(event, 1), last);
+  return Math.max(picked - 1, 0);
+}
 
 function stateMessage(row: State, issue: z.core.$ZodIssue) {
   if (issue.code === "unrecognized_keys") {
@@ -100,8 +114,10 @@ export function expectation(lab: Lab, test: Assertion) {
   const field = lab.view.fields.find((f) => f.path === test.field);
   if (!field || !test.actions.length || test.value.length > 120) return;
   if (field.format === "first") return test.value;
+  // A count is a whole number; other numeric fields may have decimals.
+  const pattern = field.format === "count" ? /^\d+$/ : /^\d+(\.\d+)?$/;
   if (
-    /^\d+(\.\d+)?$/.test(test.value.trim()) &&
+    pattern.test(test.value.trim()) &&
     Number.isFinite(Number(test.value))
   )
     return Number(test.value);
@@ -118,40 +134,70 @@ export function hasInvalidExpected(lab: Lab, test: Assertion) {
     return false;
   return expectation(lab, test) === undefined;
 }
+export type TestComparison = {
+  expected: string;
+  original: string;
+  reference: string;
+};
+
+export type TestCheckVerdict = {
+  passed: boolean;
+  message: string;
+  original?: string | number;
+  reference?: string | number;
+  expected?: string | number;
+  comparison?: TestComparison;
+};
+
+export function formatTesterValue(
+  lab: Lab,
+  fieldPath: string,
+  result: string | number,
+) {
+  const format = lab.view.fields.find((f) => f.path === fieldPath)?.format;
+  if (format === "rupees") return "₹" + result;
+  return result === "" ? "No results" : JSON.stringify(result);
+}
+
 export async function checkTest(
   lab: Lab,
   test: Assertion,
   signal: AbortSignal,
   runner = run,
-) {
+): Promise<TestCheckVerdict> {
   const value = expectation(lab, test);
   if (value === undefined)
     return {
       passed: false,
       message: "Add steps and enter a valid expected value for this field.",
     };
+  const offset = eventOffset(test.actions, test.event);
   const read = async (source: string) =>
     observe(
       lab,
-      (await replay(lab, source, test.actions, signal, runner)).at(-1)!,
+      (await replay(lab, source, test.actions, signal, runner))[offset]!,
     )[test.field];
   const original = await read(lab.original);
   const reference = await read(lab.reference);
   const passed = original !== value && reference === value;
-  const format = lab.view.fields.find((f) => f.path === test.field)?.format;
-  function display(result: string | number) {
-    if (format === "rupees") return "₹" + result;
-    return result === "" ? "No results" : JSON.stringify(result);
-  }
+  const expectedText = formatTesterValue(lab, test.field, value);
+  const originalText = formatTesterValue(lab, test.field, original);
+  const referenceText = formatTesterValue(lab, test.field, reference);
   return {
     passed,
     original,
     reference,
+    expected: value,
+    comparison: {
+      expected: expectedText,
+      original: originalText,
+      reference: referenceText,
+    },
     message:
       "Original " +
-      display(original) +
+      originalText +
       ", reference " +
-      display(reference) +
+      referenceText +
       ". " +
       (passed
         ? "Regression caught."

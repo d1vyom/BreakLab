@@ -224,3 +224,95 @@ test("a broken lesson is not skipped when others are valid", () => {
   delete map[cart + "seed.js"];
   expect(() => decodeCatalog(map)).toThrow("labs/vanishing-cart/seed.js");
 });
+
+function clonedLab() {
+  const prefix = "../../labs/cart-copy/";
+  const map = files(cart, prefix);
+  const manifest = JSON.parse(map[prefix + "manifest.json"]);
+  map[prefix + "manifest.json"] = JSON.stringify({
+    ...manifest,
+    id: "cart-copy",
+  });
+  return { prefix, map };
+}
+
+function clonedSearchLab() {
+  const source = "../../labs/stale-search/";
+  const prefix = "../../labs/search-copy/";
+  const map = files(source, prefix);
+  const manifest = JSON.parse(map[prefix + "manifest.json"]);
+  map[prefix + "manifest.json"] = JSON.stringify({
+    ...manifest,
+    id: "search-copy",
+  });
+  return { prefix, map };
+}
+
+test("a cloned search lab accepts an empty initial pending list", () => {
+  const { map } = clonedSearchLab();
+  expect(decodeCatalog(map)).toHaveLength(1);
+});
+
+test("a cloned search lab rejects initial pending requests at that field", () => {
+  const { prefix, map } = clonedSearchLab();
+  const view = JSON.parse(map[prefix + "view.json"]);
+  view.initial.pending = [{ id: 1, query: "ca" }];
+  map[prefix + "view.json"] = JSON.stringify(view);
+
+  expect(message(map)).toBe(
+    "labs/search-copy/view.json: initial.pending: Initial pending requests cannot be delivered before the first search action",
+  );
+});
+
+test("a cloned lab rejects repeated candidate titles regardless of case or whitespace", () => {
+  const { prefix, map } = clonedLab();
+  const candidates = JSON.parse(map[prefix + "candidates.json"]);
+  const fixtures = JSON.parse(map[prefix + "fixtures.json"]);
+  candidates.push({
+    ...candidates[0],
+    id: "seed-alt",
+    title: " restore  a default cart ",
+  });
+  for (const fixture of fixtures) {
+    fixture.outcomes["seed-alt"] = fixture.outcomes.seed;
+  }
+  map[prefix + "candidates.json"] = JSON.stringify(candidates);
+  map[prefix + "fixtures.json"] = JSON.stringify(fixtures);
+  map[prefix + "seed-alt.js"] = map[prefix + "seed.js"];
+  expect(message(map)).toBe(
+    'labs/cart-copy/candidates.json: [1].title: Duplicate candidate title "restore  a default cart" (matches "seed")',
+  );
+});
+
+test("a cloned lab rejects a candidate title ending with the Reviewed suffix", () => {
+  const { prefix, map } = clonedLab();
+  const candidates = JSON.parse(map[prefix + "candidates.json"]);
+  candidates[0].title = "Restore a default cart ·  reviewed ";
+  map[prefix + "candidates.json"] = JSON.stringify(candidates);
+  expect(message(map)).toBe(
+    'labs/cart-copy/candidates.json: [0].title: Reserved candidate title suffix "Restore a default cart ·  reviewed" (conflicts with " · Reviewed")',
+  );
+});
+
+test("a cloned lab rejects repeated fixture titles regardless of case or whitespace", () => {
+  const { prefix, map } = clonedLab();
+  const fixtures = JSON.parse(map[prefix + "fixtures.json"]);
+  fixtures[1].title = " two  notebooks ";
+  map[prefix + "fixtures.json"] = JSON.stringify(fixtures);
+  expect(message(map)).toBe(
+    'labs/cart-copy/fixtures.json: [1].title: Duplicate fixture title "two  notebooks" (matches "twice")',
+  );
+});
+
+test.each([" full suite ", "Full  suite"])(
+  "a cloned lab rejects a fixture title matching Full suite (%j)",
+  (title) => {
+    const { prefix, map } = clonedLab();
+    const fixtures = JSON.parse(map[prefix + "fixtures.json"]);
+    fixtures[0].title = title;
+    map[prefix + "fixtures.json"] = JSON.stringify(fixtures);
+    expect(message(map)).toBe(
+      `labs/cart-copy/fixtures.json: [0].title: Reserved fixture title "${title.trim()}" (conflicts with "Full suite")`,
+    );
+  },
+);

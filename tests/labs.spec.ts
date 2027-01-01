@@ -41,6 +41,111 @@ test.beforeEach(({ baseURL }) => {
   expect(baseURL).toBe("http://127.0.0.1:5318");
 });
 
+async function failNextReplay(page: Page) {
+  await page.evaluate(() => {
+    const Worker = window.Worker;
+    window.Worker = new Proxy(Worker, {
+      construct() {
+        window.Worker = Worker;
+        throw new Error("Worker unavailable for one replay");
+      },
+    });
+  });
+}
+
+test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/reviewer");
+  await button(page, "Search ca").click();
+  const pending = page.getByText("Pending requests ca #1");
+  const deliver = button(page, "Deliver ca #1");
+  await expect(pending).toBeVisible();
+  await expect(deliver).toBeEnabled();
+
+  // This lab has one patch. Exercise the selection handler with the same candidate.
+  await failNextReplay(page);
+  await page.getByRole("combobox", { name: "Patch" }).dispatchEvent("change");
+  await expect(button(page, "Replay steps")).toBeVisible();
+  await expect(deliver).toHaveCount(0);
+  await expect(page.getByText("Pending requests None")).toHaveCount(0);
+  await expect(page.locator("#App")).toContainText("Replay steps to restore");
+  await button(page, "Replay steps").press("Enter");
+  await expect(pending).toBeVisible();
+  await expect(deliver).toBeEnabled();
+  await expect(page.locator("#Evidence li")).toContainText(["Search ca"]);
+});
+
+test("Reviewer retries the selected patch rather than the previous one", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/reviewer");
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  await patch.selectOption("lower");
+  await button(page, "SAVE10").click();
+  await button(page, "Apply").click();
+  await expect(page.locator("#Evidence li")).toHaveCount(2);
+  await expect(page.locator("#App")).toContainText("Discount ₹49.9");
+  await failNextReplay(page);
+  await patch.selectOption("strict");
+  await expect(page.locator("#App")).not.toContainText("Discount");
+  await button(page, "Replay steps").click();
+  await expect(patch).toHaveValue("strict");
+  await expect(page.locator("#Evidence li")).toContainText(["SAVE10", "Apply"]);
+  await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
+});
+
+async function addStep(page: Page, label: string) {
+  await page.getByLabel("Next step").selectOption({ label });
+  await button(page, "Add step").press("Enter");
+}
+
+test("Tester inserts a cart step and resumes appending at narrow width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/remove-cart/tester");
+  await addStep(page, "Add notebook");
+  await addStep(page, "Remove notebook");
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Add pencil");
+  await addStep(page, "Reload shop");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Add notebook",
+    "2. Add pencil",
+    "3. Remove notebook",
+    "4. Reload shop",
+  ]);
+  await page.getByLabel("Expected value").fill("0");
+  await button(page, "Check test").click();
+  await expect(
+    page.getByText(/Original 1, reference 0. Regression caught/),
+  ).toBeVisible();
+});
+
+test("Tester rejects an insertion that would deliver a request twice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/tester");
+  await addStep(page, "Search ca");
+  await addStep(page, "Deliver ca #1");
+  const next = page.getByLabel("Next step");
+  await expect(next.locator("option")).not.toContainText(["Deliver ca #1"]);
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await addStep(page, "Deliver ca #1");
+  await expect(page.getByRole("alert")).toContainText("Invalid event 3");
+  await expect(page.locator("#Task ol li span")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+  ]);
+});
+
 for (const lab of [
   {
     id: "remove-cart",
@@ -65,6 +170,20 @@ for (const lab of [
     cause: "stale",
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
+  },
+  {
+    id: "replace-cart-item",
+    steps: ["Add notebook", "Add pencil"],
+    cause: "replace",
+    value: "1",
+    reviews: [["one-each", "reject", "one"]],
+  },
+  {
+    id: "premature-search-result",
+    steps: ["Search ca"],
+    cause: "early",
+    value: "",
+    reviews: [["hide", "reject", "empty"]],
   },
 ]) {
   test(
@@ -108,8 +227,27 @@ for (const lab of [
         await page
           .getByRole("combobox", { name: "Reason" })
           .selectOption(reason);
+
+        if (lab.id === coupon && patch === "strict") {
+          await page.getByLabel("Test case").selectOption("boundary");
+
+          await runEvidence(page);
+          const results = page.locator("details summary");
+          await expect(results).toHaveCount(1);
+          await expect(results).toContainText(/^Pass/);
+          await button(page, "Submit review").click();
+
+          await expect(
+            page.getByText("Approval needs a passing full suite."),
+          ).toBeVisible();
+          await expect(page).not.toHaveURL(/debrief$/);
+
+          await page.getByLabel("Test case").selectOption("");
+        }
+
         await runEvidence(page);
         await button(page, "Submit review").click();
+
         if (patch === "lower")
           await expect(page.getByText(/Select another patch/)).toBeVisible();
       }
@@ -167,13 +305,25 @@ test("Clear keeps the pending request deliverable and the empty result testable"
   await page.goto("/#/lab/vanishing-cart/tester");
   const quantity = page.getByLabel("Expected value");
   await expect(quantity).toHaveAttribute("required", "");
-  await expect(quantity).not.toHaveAttribute("aria-describedby");
+  await expect(quantity).toHaveAccessibleDescription(
+    "Enter the number of items.",
+  );
+  await expect(
+    page.getByText("Enter the number of items.", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 
   await page.goto("/#/lab/" + coupon + "/tester");
   const discount = page.getByLabel("Expected value");
   await expect(discount).toHaveAttribute("required", "");
-  await expect(discount).not.toHaveAttribute("aria-describedby");
+  await expect(discount).toHaveAccessibleDescription(
+    "Enter an amount in rupees, without the ₹ sign.",
+  );
+  await expect(
+    page.getByText("Enter an amount in rupees, without the ₹ sign.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 });
 
@@ -281,3 +431,81 @@ for (const count of [2, 20]) {
     await expect(button(page, "Clear steps")).toHaveCount(0);
   });
 }
+
+test("copies a receipt replay from Detective into a fresh Tester form", async ({
+  page,
+}) => {
+  const expectedLabels = ["1. ₹500", "2. SAVE10", "3. Apply"];
+
+  await page.goto("/#/lab/" + coupon + "/detective");
+  for (const name of ["₹500", "SAVE10", "Apply"])
+    await button(page, name).click();
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 3 events" }),
+  ).toBeVisible();
+  await expect(page.locator("#Evidence ol li b")).toHaveText(expectedLabels);
+
+  await page.goto("/#/lab/" + coupon + "/tester");
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 0 events" }),
+  ).toBeVisible();
+  await expect(page.locator("#Task ol li")).toHaveCount(0);
+  await button(page, "Use replay").click();
+  await expect(page.locator("#Task ol li span")).toHaveText(expectedLabels);
+
+  await page.getByLabel("Expected value").fill("50");
+  await passRole(page, "Check test", "Detective");
+  await expect(
+    page.getByText(/Original ₹0, reference ₹50. Regression caught/),
+  ).toBeVisible();
+
+  await page.goto("/#/lab/" + coupon + "/detective");
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 3 events" }),
+  ).toBeVisible();
+  await expect(page.locator("#Evidence ol li b")).toHaveText(expectedLabels);
+});
+test("reviewer displays reviewed and remaining patch counts and persists them", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+
+  // 0 of 2 initially
+  await expect(
+    page.getByText("0 of 2 patches reviewed · 2 remaining"),
+  ).toBeVisible();
+
+  // Review first patch (lower)
+  await page.getByRole("combobox", { name: "Patch" }).selectOption("lower");
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("early");
+  await runEvidence(page);
+  await button(page, "Submit review").click();
+
+  await expect(
+    page.getByText("1 of 2 patches reviewed · 1 remaining"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: /· Reviewed/ }),
+  ).toHaveCount(1);
+
+  // Reload to confirm persistence
+  await page.reload();
+  await expect(
+    page.getByText("1 of 2 patches reviewed · 1 remaining"),
+  ).toBeVisible();
+
+  // Review second patch (strict)
+  await page.getByRole("combobox", { name: "Patch" }).selectOption("strict");
+  await page.getByLabel("Verdict").selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await runEvidence(page);
+  await button(page, "Submit review").click();
+
+  await expect(
+    page.getByText("2 of 2 patches reviewed · 0 remaining"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: /· Reviewed/ }),
+  ).toHaveCount(2);
+});

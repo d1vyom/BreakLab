@@ -38,7 +38,10 @@ test("earlier shop folder preserves the built-in library order", async ({
     });
   });
   await page.goto("/");
-  const cards = page.locator("article h2 a");
+  const cards = page
+    .getByRole("article")
+    .getByRole("heading", { level: 3 })
+    .getByRole("link");
   await expect(cards.first()).toBeVisible();
   const ids = await cards.evaluateAll((links) =>
     links.map((a) => a.getAttribute("href")?.split("/")[2]),

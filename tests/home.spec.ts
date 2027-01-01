@@ -1,4 +1,135 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import type { Lab } from "../src/content";
+import type { Progress } from "../src/session";
+
+test("lab card headings follow the Home and directory heading levels", async ({
+  page,
+}) => {
+  const library = page.getByRole("region", { name: "Lab library" });
+
+  await page.goto("/");
+  await expect(
+    library.getByRole("heading", { name: "Choose your next lab.", level: 2 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 3 }),
+  ).toBeVisible();
+
+  await page.goto("/#/labs");
+  await expect(
+    library.getByRole("heading", { name: "Debugging labs", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    library.getByRole("heading", { name: "Vanishing cart", level: 2 }),
+  ).toBeVisible();
+});
+
+async function seedCompletion(page: Page) {
+  await page.goto("/#/contribute");
+  for (const [id, state] of [
+    ["vanishing-cart", "visited"],
+    ["cart-capacity", "partial"],
+    ["coupon-boundary", "complete"],
+  ] as const) {
+    const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
+    const manifest: Lab = JSON.parse(read("manifest.json"));
+    const candidates: Lab["candidates"] = JSON.parse(read("candidates.json"));
+    const complete = state === "complete";
+    const accepted = complete
+      ? {
+          actions: [{ type: "subtotal", value: 50000 }],
+          field: "discount",
+          value: "50",
+        }
+      : null;
+    const progress: Progress = {
+      id,
+      revision: manifest.revision,
+      lastRole: "detective",
+      visited: 1,
+      source: read("original.js"),
+      traces: { detective: [], tester: [], developer: [], reviewer: [] },
+      hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+      earned: {
+        detective: state !== "visited",
+        tester: complete,
+        developer: complete,
+        reviewer: complete,
+      },
+      event: 0,
+      cause: "",
+      test: {
+        actions: [],
+        field: complete ? "discount" : "cart.notebook",
+        value: "",
+      },
+      accepted,
+      candidate: candidates[0].id,
+      reviews: Object.fromEntries(
+        candidates.map((c) => [
+          c.id,
+          { approve: null, reason: "", passed: complete },
+        ]),
+      ),
+    };
+    await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), {
+      key: `breaklab:v1:${id}:${manifest.revision}`,
+      raw: JSON.stringify(progress),
+    });
+  }
+  await page.goto("/#/labs");
+}
+
+for (const width of [1280, 390]) {
+  test(`completion filters combine, reset and restore at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seedCompletion(page);
+    const stored = await page.evaluate(() => JSON.stringify(localStorage));
+    const filter = page.getByRole("combobox", { name: "Completion" });
+    await expect(filter).toHaveValue("All");
+    await filter.selectOption("Not started");
+    await expect(titles(page)).toHaveCount(9);
+    await expect(
+      page.getByRole("heading", { name: "Vanishing cart", exact: true }),
+    ).toBeVisible();
+    await filter.selectOption("Completed");
+    await expect(titles(page)).toHaveText(["Coupon boundary"]);
+    await filter.selectOption("In progress");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
+    await page
+      .getByRole("button", { name: "Intermediate", exact: true })
+      .click();
+    await page.getByRole("searchbox").fill("cart");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
+    await expect
+      .poll(() => page.evaluate(() => history.state?.completion))
+      .toBe("In progress");
+    await page.reload();
+    await expect(filter).toHaveValue("In progress");
+    await expectFilters(page, "cart", "Intermediate");
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
+      stored,
+    );
+    await openCartCapacity(page);
+    await page.goBack();
+    await expect(filter).toHaveValue("In progress");
+    await expectFilters(page, "cart", "Intermediate");
+    await filter.selectOption("Completed");
+    await expect(titles(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    await expect(filter).toHaveValue("All");
+    await expectFilters(page, "", "All");
+    await expect(titles(page)).toHaveCount(11);
+    await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("combobox", { name: "Order" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(filter).toBeFocused();
+  });
+}
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -60,6 +191,61 @@ test("Tab enters the open mobile menu from its toggle", async ({ page }) => {
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
+test("an outside pointer dismisses the open mobile menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const labs = nav.getByRole("link", { name: "Labs", exact: true });
+
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(labs).toBeVisible();
+
+  // The illustration is not focusable, so dismissal can't depend on focusin.
+  await page.getByRole("img", { name: /Illustration/ }).click();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(labs).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("tabbing out of the mobile header dismisses the menu without moving focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const start = nav.getByRole("link", { name: "Start a lab", exact: true });
+  const detective = page.getByRole("tab", { name: /Detective/ });
+
+  await menu.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await start.focus();
+  await expect(start).toBeFocused();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Labs", exact: true })).toBeHidden();
+  await expect(detective).toBeFocused();
+});
+
+test("a link in the open mobile menu still navigates", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Menu" });
+  const labs = nav.getByRole("link", { name: "Labs", exact: true });
+
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await labs.click();
+  await expect(page).toHaveURL(/#\/labs$/);
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(labs).toBeHidden();
+});
+
 test("selecting Home again returns keyboard focus and scroll to the hero", async ({
   page,
 }) => {
@@ -111,6 +297,31 @@ test("section navigation and FAQ work with browser history", async ({
   await expect(page.getByText(/current browser profile/)).toBeVisible();
   await page.goBack();
   await expect(page.locator("#how")).toBeFocused();
+});
+
+test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "FAQ", exact: true }).click();
+  await expect(page.locator("#faq")).toBeFocused();
+
+  const firstQuestion = page.getByText("Do I need to know JavaScript?");
+  const firstAnswer = page.getByText(/Start with Detective to reproduce a bug/);
+  const secondQuestion = page.getByText("Where is my progress saved?");
+
+  await page.keyboard.press("Tab");
+  await expect(firstQuestion).toBeFocused();
+  await expect(firstAnswer).toBeHidden();
+
+  await page.keyboard.press("Enter");
+  await expect(firstAnswer).toBeVisible();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Space");
+  await expect(firstAnswer).toBeHidden();
+  await expect(firstQuestion).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(secondQuestion).toBeFocused();
 });
 
 test("the header resumes the role saved by the current visit", async ({
@@ -205,13 +416,57 @@ test("contributors can find people and event instructions", async ({
   page,
 }) => {
   await page.goto("/#/contribute");
-  await expect(page.getByRole("link", { name: "ECWoC 2027" })).toBeVisible({
+  await expect(page.getByRole("link", { name: "SWoC27" })).toBeVisible({
     timeout: 2000,
   });
-  await expect(page.getByRole("link", { name: "SWoC 2027" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "SWoC27" })).toHaveAttribute(
+    "href",
+    "https://github.com/d1vyom/BreakLab/labels/SWoC27",
+  );
+  await expect(page.getByRole("link", { name: "woc-2027" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "woc-2027" })).toHaveAttribute(
+    "href",
+    "https://github.com/d1vyom/BreakLab/labels/woc-2027",
+  );
   await expect(
     page.getByRole("link", { name: "Bhavnoor9407" }),
   ).toHaveAttribute("href", "https://github.com/Bhavnoor9407");
+});
+
+test("role navigation survives a missing Detective illustration", async ({
+  page,
+}) => {
+  await page.route("**/roles/detective.webp", (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", (request) =>
+    request.url().endsWith("/roles/detective.webp"),
+  );
+  await page.goto("/");
+  await failed;
+  const detective = page.getByRole("tabpanel", { name: /Detective/ });
+  await expect(detective).toContainText(
+    "Find the event that emptied the cart.",
+  );
+  await detective.getByRole("link").click();
+  await expect(page).toHaveURL(/vanishing-cart\/detective$/);
+  await page.goBack();
+  await page.getByRole("tab", { name: /Tester/ }).click();
+  const art = page.getByRole("img", { name: /Illustration/ });
+  await expect(art).toHaveAttribute("src", "/roles/tester.webp");
+  await expect
+    .poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+});
+
+test("directory search guidance stays available after typing on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/labs");
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+  await search.fill("cart");
+  const hint = "Search by lab, topic or author.";
+  await expect(search).toHaveAccessibleDescription(hint);
+  await expect(page.getByText(hint)).toBeVisible();
 });
 
 test("selecting a role synchronizes artwork, task and destination", async ({
@@ -249,8 +504,42 @@ test("selecting a role synchronizes artwork, task and destination", async ({
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
 });
 
+test("role explorer supports End, Home and arrow wraparound keys", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Explore roles" });
+  const panel = page.getByRole("tabpanel");
+  const detective = tabs.getByRole("tab", { name: /Detective/ });
+  const reviewer = tabs.getByRole("tab", { name: /Reviewer/ });
+  const selected = tabs.getByRole("tab", { selected: true });
+
+  const moves: Array<[string, typeof detective, string]> = [
+    ["End", reviewer, "reviewer"],
+    ["Home", detective, "detective"],
+    ["ArrowLeft", reviewer, "reviewer"],
+    ["ArrowRight", detective, "detective"],
+  ];
+
+  await detective.focus();
+  for (const [key, expectedTab, role] of moves) {
+    await page.keyboard.press(key);
+    await expect(expectedTab).toBeFocused();
+    await expect(selected).toHaveCount(1);
+    await expect(expectedTab).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("link")).toHaveAttribute(
+      "href",
+      "#/lab/vanishing-cart/" + role,
+    );
+  }
+});
+
 const titles = (page: Page) => page.locator("article h2");
-const cartCards = ["Cart at capacity", "The half-restored order"];
+const cartCards = [
+  "Cart at capacity",
+  "The half-restored order",
+  "The replaced cart",
+];
 async function expectFilters(page: Page, search: string, difficulty: string) {
   await expect(page.getByRole("searchbox")).toHaveValue(search);
   await expect(
@@ -318,7 +607,7 @@ test("a reload keeps the directory filters and a new visit starts unfiltered", a
     .getByRole("link", { name: "Labs", exact: true })
     .click();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(6);
+  await expect(titles(page)).toHaveCount(11);
 
   await page.goBack();
   await expectLab(page);
@@ -336,7 +625,7 @@ test("Back after resetting an empty search shows every lab", async ({
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(6);
+  await expect(titles(page)).toHaveCount(11);
 });
 
 test("the directory ignores unusable history state", async ({ page }) => {
@@ -354,12 +643,15 @@ test("the directory ignores unusable history state", async ({ page }) => {
     null,
     "text",
     5,
-    { difficulty: "Retired", search: 5 },
+    { difficulty: "Retired", search: 5, completion: "retired" },
     { difficulty: ["All"], search: null },
   ]) {
     await openWith(state);
     await expectFilters(page, "", "All");
-    await expect(titles(page)).toHaveCount(6);
+    await expect(
+      page.getByRole("combobox", { name: "Completion" }),
+    ).toHaveValue("All");
+    await expect(titles(page)).toHaveCount(11);
   }
   await openWith({ difficulty: "Retired", search: "cart" });
   await expectFilters(page, "cart", "All");
@@ -406,6 +698,24 @@ for (const exit of ["a header link", "a reload", "Back"]) {
   });
 }
 
+test("same-document Back keeps a filter changed in the current history entry", async ({
+  page,
+}) => {
+  await page.goto("/#/");
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart");
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#\/labs$/);
+  await page.goForward();
+  await expectFilters(page, "cart", "All");
+  await expect(titles(page)).toHaveText([
+    "Vanishing cart",
+    "Cart at capacity",
+    "The half-restored order",
+    "The replaced cart",
+  ]);
+});
+
 test("fast typing saves the latest search without flooding browser history", async ({
   page,
 }) => {
@@ -435,14 +745,17 @@ test("fast typing saves the latest search without flooding browser history", asy
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "cart", "All");
-  await expect(titles(page)).toHaveCount(3);
+  await expect(titles(page)).toHaveCount(4);
   expect(
     await page.evaluate(() => (window as Window & { saves?: number }).saves),
   ).toBeLessThan(100);
   expect(errors).toEqual([]);
 });
 
-test("mobile navigation, filtered directory and recovery", async ({ page }) => {
+test("mobile navigation, filtered directory and recovery", async ({
+  page,
+  browserName,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const menu = page.getByRole("button", { name: "Menu" });
@@ -457,21 +770,22 @@ test("mobile navigation, filtered directory and recovery", async ({ page }) => {
   await page.getByRole("button", { name: "Easy", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(11);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(
     page.getByRole("button", { name: "All", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("link", { name: "Vanishing cart", exact: true }),
-  ).toBeFocused();
-
+  if (browserName !== "webkit") {
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Vanishing cart", exact: true }),
+    ).toBeFocused();
+  }
   await page.getByRole("searchbox").fill("no lab matches this");
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(11);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
 });

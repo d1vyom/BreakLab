@@ -1,0 +1,9 @@
+[
+  {
+    "id": "one-each",
+    "title": "Preserve both products",
+    "approve": false,
+    "reason": "one",
+    "pitfall": "Both products remain in the cart, but adding the notebook a second time resets its quantity to one."
+  }
+]
