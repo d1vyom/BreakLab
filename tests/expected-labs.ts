@@ -4,9 +4,13 @@ export const labs = {
   "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
   "pencil-removal": "The misplaced removal",
+  "premature-search-result": "The result arrived early",
+  "replace-cart-item": "The replaced cart",
   "remove-cart": "The returning notebook",
+  "stale-results-on-search": "Lingering search results",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
+  "receipt-reset-basket": "Apply resets the basket",
 };
 
 export const labCount = Object.keys(labs).length;

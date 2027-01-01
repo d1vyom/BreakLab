@@ -838,5 +838,103 @@
         "value": 0
       }
     }
+  },
+  {
+    "id": "reload-zero",
+    "title": "Remove the absent notebook after reloading a pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "remove",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      },
+      {
+        "type": "remove",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "saved.notebook",
+        "value": 1
+      },
+      "discard": "pass"
+    }
   }
 ]

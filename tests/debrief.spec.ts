@@ -31,7 +31,7 @@ async function runEvidence(page: Page) {
       )
       .toBe(true);
     if ((await summaries.count()) > 0) {
-      await expect(summaries.first()).toContainText(/^(Pass|Fail) �/);
+      await expect(summaries.first()).toContainText(/^(Pass|Fail) ·/);
       return;
     }
   }
@@ -86,7 +86,7 @@ async function completeCart(page: Page) {
 
 async function diagnoseCoupon(page: Page) {
   await page.goto(coupon + "detective");
-  await button(page, "?500").click();
+  await button(page, "₹500").click();
   await button(page, "SAVE10").click();
   await button(page, "Apply").click();
   await page.getByLabel("First unexpected event").selectOption("3");
@@ -98,7 +98,7 @@ async function completeCoupon(page: Page) {
   await diagnoseCoupon(page);
   await page.getByRole("link", { name: "Continue to Tester" }).click();
 
-  for (const step of ["?500", "SAVE10", "Apply"]) {
+  for (const step of ["₹500", "SAVE10", "Apply"]) {
     await page.getByLabel("Next step").selectOption({ label: step });
     await button(page, "Add step").click();
   }
@@ -181,7 +181,7 @@ async function expectAcceptedCart(page: Page) {
 async function expectCartDebrief(page: Page) {
   const debrief = page.getByRole("article");
   await expect(
-    debrief.getByRole("heading", { name: "Vanishing cart � Debrief" }),
+    debrief.getByRole("heading", { name: "Vanishing cart · Debrief" }),
   ).toBeVisible();
   await expect(
     debrief.getByText(cartManifest.debrief, { exact: true }),
@@ -197,7 +197,7 @@ test("completed cart hands off to the first unfinished role in the next lab", as
   await completeCart(page);
   const debrief = await expectCartDebrief(page);
   const next = debrief.getByRole("link", {
-    name: "Next lab � Coupon boundary",
+    name: "Next lab · Coupon boundary",
   });
   await expect(next).toHaveAttribute("href", "#/lab/coupon-boundary/tester");
   await expect(debrief.getByRole("link", { name: "Contribute" })).toHaveCount(
@@ -218,10 +218,14 @@ async function completeOtherLabs(page: Page) {
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
     ["invalid-coupon", "discount", "0"],
+    ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
     ["mixed-cart", "cart.pencil", "1"],
     ["pencil-removal", "cart.pencil", "0"],
     ["remove-cart", "cart.notebook", "0"],
+    ["replace-cart-item", "cart.notebook", "1"],
+    ["premature-search-result", "results", ""],
+    ["receipt-reset-basket", "discount", "5010"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
@@ -296,6 +300,18 @@ test("completed debrief keeps the accepted cart case across reload and later dra
   await expectAcceptedCart(page);
 
   await page.goto(cart + "tester");
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await page.getByLabel("Next step").selectOption({ label: "Add pencil" });
+  await button(page, "Add step").click();
+  await expect(page.locator("#Task ol li span").nth(1)).toHaveText(
+    "2. Add pencil",
+  );
+  await page.goto(cart + "debrief");
+  await expectAcceptedCart(page);
+
+  await page.goto(cart + "tester");
   await button(page, "Clear steps").press("Enter");
   await expect(page.getByLabel("Next step")).toBeFocused();
   await page.goto(cart + "debrief");
@@ -338,8 +354,8 @@ test("empty search results and accepted no-result cases are explicit", async ({
   const checkout = page
     .getByText("Checkout", { exact: true })
     .locator("xpath=..");
-  await expect(checkout.getByText("?499", { exact: true })).toHaveCount(2);
-  await expect(checkout.getByText("?0", { exact: true })).toBeVisible();
+  await expect(checkout.getByText("₹499", { exact: true })).toHaveCount(2);
+  await expect(checkout.getByText("₹0", { exact: true })).toBeVisible();
 
   await completeSearch(page);
   const steps = page.getByRole("list", {
@@ -364,15 +380,15 @@ test("completed coupon debrief displays the accepted rupee expectation", async (
     name: "Accepted regression test steps",
   });
   await expect(steps.getByRole("listitem")).toHaveText([
-    "1. ?500",
+    "1. ₹500",
     "2. SAVE10",
     "3. Apply",
   ]);
   await expect(page.getByText("Selected field: Discount")).toBeVisible();
-  await expect(page.getByText("Expected value: ?50")).toBeVisible();
+  await expect(page.getByText("Expected value: ₹50")).toBeVisible();
 });
 
-test("returning to Detective preserves the trace and earned roles", async ({
+test("returning preserves progress until restarting clears only Detective credit", async ({
   page,
 }) => {
   await completeCart(page);
@@ -380,10 +396,49 @@ test("returning to Detective preserves the trace and earned roles", async ({
   await expect(page.getByText(/Choose Restart simulation/)).toBeVisible();
   await page.getByRole("link", { name: "Return to Detective" }).press("Enter");
   await expect(page).toHaveURL(/vanishing-cart\/detective$/);
-  await expect(page.getByText("Evidence � 3 events")).toBeVisible();
+  await expect(page.getByText("Evidence · 3 events")).toBeVisible();
   await expect(page.getByLabel("First unexpected event")).toHaveValue("3");
   await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
-  await button(page, "Restart simulation").click();
-  await expect(page.getByText("Evidence � 0 events")).toBeVisible();
-  await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
+  const debrief = page.getByRole("link", { name: "View debrief" });
+  await expect(debrief).toBeVisible();
+  await button(page, "Restart simulation").press("Enter");
+  await expect(page.getByText("Evidence · 0 events")).toBeVisible();
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+  await expect(debrief).toBeHidden();
+  await expect(page.getByRole("link", { name: /completed/ })).toHaveText([
+    "Tester completed",
+    "Developer completed",
+    "Reviewer completed",
+  ]);
+  await page.goto(cart + "debrief");
+  await expect(
+    page.getByRole("link", { name: "Resume Detective" }),
+  ).toBeVisible();
+});
+
+test("the accepted test can be exported, and a failed replay says so", async ({
+  page,
+}) => {
+  await completeCart(page);
+  const exportButton = button(page, "Export test case");
+  const stored = () => page.evaluate(() => JSON.stringify(localStorage));
+  const before = await stored();
+
+  const downloading = page.waitForEvent("download");
+  await exportButton.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  const data = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(Object.keys(data)).toEqual(["id", "actions", "expected"]);
+  expect(data.expected).toHaveLength(data.actions.length);
+
+  // Without its worker the reference cannot run.
+  await page.route(/worker/i, (route) => route.abort());
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await exportButton.click();
+  await expect(page.getByRole("alert")).toContainText("nothing was downloaded");
+  await expect(exportButton).toBeEnabled();
+  expect(downloads).toBe(0);
+  expect(await stored()).toBe(before);
 });

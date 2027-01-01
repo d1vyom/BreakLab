@@ -180,41 +180,70 @@ async function completeVisited(page: Page) {
     "cart-capacity": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "20",
     },
     "coupon-boundary": {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
+      value: "50",
     },
     "invalid-coupon": {
       field: "discount",
       action: { type: "subtotal", value: 50100 },
+      value: "0",
     },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "1",
+    },
+    "replace-cart-item": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+      value: "1",
     },
     "pencil-removal": {
       field: "cart.pencil",
       action: { type: "remove", sku: "pencil" },
+      value: "0",
     },
     "remove-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "0",
+    },
+    "premature-search-result": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+      value: "",
+    },
+    "stale-results-on-search": {
+      field: "results",
+      action: { type: "search", id: 1, query: "ca" },
+      value: "",
     },
     "stale-search": {
       field: "results",
       action: { type: "search", id: 1, query: "ca" },
+      value: "0",
     },
     "vanishing-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
+      value: "0",
+    },
+    "receipt-reset-basket": {
+      field: "discount",
+      action: { type: "subtotal", value: 50100 },
+      value: "5010",
     },
   };
   await page.evaluate((saved) => {
     for (const key of Object.keys(localStorage)) {
       const progress = JSON.parse(localStorage.getItem(key)!);
-      const { field, action } = saved[progress.id as keyof typeof saved];
-      progress.accepted = { actions: [action], field, value: "0" };
+      const { field, action, value } =
+        saved[progress.id as keyof typeof saved];
+      progress.accepted = { actions: [action], field, value };
       for (const role of Object.keys(progress.earned))
         progress.earned[role] = true;
       for (const review of Object.values<{ passed: boolean }>(progress.reviews))

@@ -1,0 +1,53 @@
+[
+  {
+    "id": "save10-at-501",
+    "title": "Apply SAVE10 at ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 0 },
+      "default-calc": { "step": 3, "path": "discount", "value": 0 }
+    }
+  },
+  {
+    "id": "apply-without-code",
+    "title": "Apply without code at default ₹499",
+    "actions": [
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 49900, "code": "", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "default-calc": "pass"
+    }
+  },
+  {
+    "id": "save10-at-500",
+    "title": "Apply SAVE10 at ₹500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 0 },
+      "default-calc": { "step": 3, "path": "discount", "value": 0 }
+    }
+  }
+]
+
