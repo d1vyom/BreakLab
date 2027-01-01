@@ -24,6 +24,20 @@ Hard refresh the page, check the browser console for errors, and try a current v
 
 Yes. Check CONTRIBUTING.md first, then look at the labs folder for the structure of an existing lab. A good lab has a clear bug, a failing test, and a small fix.
 
+## How do I move my progress to another browser?
+
+1. In your first browser, open the [Labs page](https://breaklab-three.vercel.app/#/labs) and scroll to **Move your progress** at the bottom.
+2. Choose the labs you want and press **Download backup**. The button only appears once you have some progress in a lab.
+3. In the other browser, open the same page. Under **Open a backup**, choose the `breaklab-backup.json` file.
+4. Check the preview. Nothing has changed yet.
+5. Press **Restore** to finish.
+
+If the other browser already has different progress for a lab, you'll see **Replace** and the box won't be ticked. Tick it only if you're happy to delete the progress in that browser.
+
+A lab can't be restored if the backup was saved for a different revision of it.
+
+The backup file can contain your drafts, so check it before you share it.
+
 ## Where can I get help?
 
 Search existing issues first. Include your browser, operating system, the lab name, and the steps that trigger the problem.

@@ -1,17 +1,18 @@
 import { resolve } from "node:path";
 import { runnerImport } from "vite";
+import type { ReportFormat } from "./fixture-report";
 
 function parseArgs(args: string[]): {
   target: string;
   folder: boolean;
   details: boolean;
   summary: boolean;
-  format: "text" | "json";
+  format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json] [--details] [--summary] [--fixture <id>] | --folder <path> [--json] [--details] [--summary]";
-  let format: "text" | "json" = "text";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--summary] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--summary]";
+  let format: ReportFormat = "text";
   let folder = false;
   let details = false;
   let summary = false;
@@ -21,7 +22,13 @@ function parseArgs(args: string[]): {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--json") format = "json";
-    else if (arg === "--details") details = true;
+    else if (arg === "--format" || arg.startsWith("--format=")) {
+      const value =
+        arg === "--format" ? args[++index] : arg.slice("--format=".length);
+      if (value !== "markdown")
+        throw new Error(`--format requires markdown. ${usage}`);
+      format = "markdown";
+    } else if (arg === "--details") details = true;
     else if (arg === "--summary") summary = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture") {

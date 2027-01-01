@@ -100,6 +100,45 @@ test.each(catalog)("a starter from $id passes the audit", async (lab) => {
   await audit(starter);
 });
 
+test("a starter preserves an exactly 50-character lesson ID", async () => {
+  const maxId = "boundary-" + "a".repeat(41);
+  expect(maxId).toHaveLength(50);
+
+  const before = readdirSync(labs).sort();
+  const output = await newLab([maxId, "--from", "vanishing-cart"], labs);
+
+  expect(readdirSync(labs).sort()).toEqual([...before, maxId].sort());
+
+  const files = read(join(labs, maxId));
+  const manifest = JSON.parse(files["manifest.json"]);
+  expect(manifest.id).toBe(maxId);
+
+  expect(output.split("\n")[0]).toBe(
+    `Created labs/${maxId} from vanishing-cart:`,
+  );
+  expect(output).toContain(`-t "audit lab ${maxId}$"`);
+  expect(output).toContain(`npm run report -- ${maxId}`);
+
+  const [starter] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([name, text]) => [`labs/${maxId}/${name}`, text]),
+    ),
+  );
+
+  expect(starter.id).toBe(maxId);
+  await audit(starter);
+});
+
+test("a 51-character lesson ID is refused without writing any files", async () => {
+  const invalidId = "boundary-" + "a".repeat(42);
+  expect(invalidId).toHaveLength(51);
+
+  const reason = await refusal(invalidId, "--from", "vanishing-cart");
+
+  expect(reason).toContain(`Invalid lab ID "${invalidId}"`);
+  expect(reason).toContain("at most 50 characters");
+});
+
 test("a starter drops the people and the revision of its template", async () => {
   const path = join(labs, "vanishing-cart", "manifest.json");
   const manifest = JSON.parse(readFileSync(path, "utf8"));
@@ -147,7 +186,7 @@ test.each(["missing", "../labs/vanishing-cart"])(
   },
 );
 
-test.each(["", "My-lab", "1-lab", "a".repeat(51), "../x", "a/b", "my-lab\n"])(
+test.each(["", "My-lab", "1-lab", "../x", "a/b", "my-lab\n"])(
   "the ID %j is refused",
   async (invalid) => {
     expect(await refusal(invalid, "--from", "vanishing-cart")).toContain(

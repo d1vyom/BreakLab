@@ -135,7 +135,8 @@ async function checkConflict(
       await commentOnce(
         api,
         pr,
-        "Please resolve the merge conflicts!",
+        "Please resolve the merge conflicts!\n\n" +
+          "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).",
         `conflict:${pr.head.sha}:${pr.base.sha}`,
       );
       return;

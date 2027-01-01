@@ -145,11 +145,12 @@ describe("pull request conflicts", () => {
       .mockResolvedValueOnce({ ...pr, mergeable: null })
       .mockResolvedValueOnce({ ...pr, mergeable: false });
     await notify("pull_request_target", { number: 42 }, api, merged);
+    expect(comment).toHaveBeenCalledOnce();
     expect(comment).toHaveBeenCalledWith(
       42,
-      expect.stringMatching(
-        /^@learner Please resolve the merge conflicts!\n\n<!--/,
-      ),
+      "@learner Please resolve the merge conflicts!\n\n" +
+        "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).\n\n" +
+        "<!-- breaklab-pr-notification:conflict:head-1:base-1 -->",
     );
   });
 

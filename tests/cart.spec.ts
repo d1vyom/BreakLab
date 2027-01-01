@@ -1104,6 +1104,8 @@ test("abandoned reveal dialog leaves the answer hidden and hiding preserves evid
     .poll(() => dismissedMessage)
     .toBe("Reveal the solution? This will not award credit.");
   await expect(reveal).toBeVisible();
+  await expect(reveal).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("region", { name: "Solution" })).toHaveCount(0);
   await expect(hide).toHaveCount(0);
   await expect(removed).toHaveCount(0);
   await expect(events).toHaveText(traceBefore);
@@ -1135,6 +1137,13 @@ test("abandoned reveal dialog leaves the answer hidden and hiding preserves evid
       .poll(() => acceptedMessage)
       .toBe("Reveal the solution? This will not award credit.");
     await expect(freshHide).toBeVisible();
+    await expect(freshHide).toHaveAttribute("aria-expanded", "true");
+    const solution = fresh.getByRole("region", { name: "Solution" });
+    await expect(solution).toBeVisible();
+    await expect(freshHide).toHaveAttribute(
+      "aria-controls",
+      (await solution.getAttribute("id"))!,
+    );
     await expect(
       fresh.getByText("Removed", { exact: true }).first(),
     ).toBeVisible();
@@ -1143,6 +1152,8 @@ test("abandoned reveal dialog leaves the answer hidden and hiding preserves evid
     await freshHide.focus();
     await fresh.keyboard.press("Enter");
     await expect(freshReveal).toBeVisible();
+    await expect(freshReveal).toHaveAttribute("aria-expanded", "false");
+    await expect(solution).toHaveCount(0);
     await expect(fresh.getByText("Removed", { exact: true })).toHaveCount(0);
     await expect(freshEvents).toHaveText(freshTrace);
     await expect(freshEvents.first()).toBeVisible();

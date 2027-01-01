@@ -678,6 +678,17 @@ pre {
 .gallery .card {
   background: #1f2325;
 }
+.bookmark {
+  margin-left: auto;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 30px;
+}
+.bookmark[aria-pressed="true"] {
+  background: #ffebbc;
+  color: #734100;
+  border-color: #e2c98a;
+}
 .card :is(h2, h3) {
   margin: 10px 0 5px;
   font-size: clamp(20px, 2vw, 25px);
@@ -695,6 +706,9 @@ pre {
 }
 .cardAction {
   margin-top: auto;
+}
+.cardAction .bookmark + a {
+  margin-left: 4px;
 }
 .card .paths {
   display: grid;

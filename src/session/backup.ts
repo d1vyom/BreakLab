@@ -38,6 +38,9 @@ export function createBackup(labs: Lab[]) {
   );
 }
 
+/** The picker refuses anything larger. Bytes, as `File.size` counts them. */
+export const fitsBackupLimit = (file: Blob) => file.size <= BACKUP_LIMIT_BYTES;
+
 export type BackupEntry =
   | {
       lab: Lab;

@@ -19,7 +19,29 @@ function table(header: string[], rows: string[][]) {
   ];
 }
 
-type ReportFormat = "text" | "json";
+// Character references are decoded after GFM splits table rows/cells. Unlike
+// backslash-escaping pipes inside inline code, this also handles literal
+// backslashes, newlines and markup without creating Markdown structure.
+function escapeMarkdown(value: string) {
+  return value.replace(/[\r\n\t\\|&<>`*_[\]~!@#+]/g, (character) =>
+    `&#${character.charCodeAt(0)};`,
+  );
+}
+
+// List content also needs to protect leading indentation and list markers.
+function escapeMarkdownListItem(value: string) {
+  return escapeMarkdown(value).replace(
+    /^ *(?:-|\d{1,9}[.)])(?= )|^ +/,
+    (prefix) => prefix.replace(/[ .)-]/g, (character) => `&#${character.charCodeAt(0)};`),
+  );
+}
+
+export function markdownTable(header: string[], rows: string[][]) {
+  const line = (cells: string[]) => `| ${cells.map(escapeMarkdown).join(" | ")} |`;
+  return [line(header), line(header.map(() => "---")), ...rows.map(line)];
+}
+
+export type ReportFormat = "text" | "json" | "markdown";
 
 export interface ReportOptions {
   format?: ReportFormat;
@@ -143,7 +165,13 @@ function formatJson(
   };
 }
 
-function format(lab: Lab, only?: string, summary = false) {
+function format(
+  lab: Lab,
+  only?: string,
+  markdown = false,
+  summary = false,
+) {
+  const escape = markdown ? escapeMarkdown : (value: string) => value;
   const { variants, fixtures, distinctions, identicalPatternGroups } =
     summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
@@ -155,23 +183,23 @@ function format(lab: Lab, only?: string, summary = false) {
   const list = new Intl.ListFormat("en-GB");
   const notes = identicalPatternGroups.map(
     (ids) =>
-      `- ${list.format(ids)} share the same pattern across all variants.`,
+      `- ${list.format(ids.map(escape))} share the same pattern across all variants.`,
   );
 
   const lines = [
-    `Lab: ${lab.id}`,
+    `Lab: ${escape(lab.id)}`,
     "",
     "Expected verdicts:",
     ...lab.candidates.map(
       ({ id, approve }) =>
-        `- ${id}: ${approve ? "Approve" : "Request changes"}`,
+        `- ${escape(id)}: ${approve ? "Approve" : "Request changes"}`,
     ),
     "",
-    ...table(["Fixture", ...variants], rows),
+    ...(markdown ? markdownTable : table)(["Fixture", ...variants], rows),
     "",
     "Distinguishing fixtures (vs. reference):",
     ...distinctions.map(
-      ({ patch, ids }) => `- ${patch}: ${ids.join(", ") || "none"}`,
+      ({ patch, ids }) => `- ${escape(patch)}: ${ids.map(escape).join(", ") || "none"}`,
     ),
     "",
     "Informational (identical pass/fail patterns):",
@@ -183,7 +211,7 @@ function format(lab: Lab, only?: string, summary = false) {
     lines.push(
       "",
       "Fixture lengths (actions):",
-      ...lab.fixtures.map(({ id }) => `- ${id}: ${lengths[id]}`),
+      ...lab.fixtures.map(({ id }) => `- ${escape(id)}: ${lengths[id]}`),
       `- Total: ${totalActions}`,
     );
   }
@@ -226,17 +254,19 @@ export async function report(
         ),
       };
     }
+    const markdown = options.format === "markdown";
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
     const diagnostic = unreferenced.length
       ? [
           "",
+          ...(markdown ? [""] : []),
           "Unreferenced JavaScript files:",
-          ...unreferenced.map((file) => `- ${file}`),
+          ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
     return {
       status: 0,
-      output: `${format(lab, only, options.summary)}${diagnostic}`,
+      output: `${format(lab, only, markdown, options.summary)}${diagnostic}`,
     };
   } catch (error) {
     return {
