@@ -264,6 +264,16 @@ Traces run from short to long, in the order of your controls, so the same lab al
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
+### Count all items in a shop cart
+
+A shop view can also show the number of items in the whole cart. Add this field when the lesson is about a combined limit, which neither quantity shows alone:
+
+```json
+{ "path": "cart.count", "label": "Items in cart", "format": "count" }
+```
+
+It is `cart.notebook + cart.pencil`, computed from the state. Don't add a `count` key to `cart` or `saved`, and keep using a stored path such as `cart.pencil` in fixture `outcomes`. `target.fields` in `manifest.json` can name `cart.count`, and Testers enter a non-negative whole number for it.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
