@@ -38,6 +38,29 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
 }
 
+export interface AggregateLabSummary {
+  labId: string;
+  status: "pass" | "fail";
+  fixtures: number;
+  candidates: number;
+  variants: number;
+  unreferencedFiles: number;
+  error?: string;
+}
+
+export interface CatalogReportJson {
+  overall: "pass" | "fail";
+  summary: {
+    totalLabs: number;
+    passedLabs: number;
+    failedLabs: number;
+    totalFixtures: number;
+    totalCandidates: number;
+    totalUnreferencedFiles: number;
+  };
+  labs: AggregateLabSummary[];
+}
+
 function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
   const labDir = join(labsRoot, lab.id);
   if (!existsSync(labDir)) return [];
@@ -245,4 +268,84 @@ export async function reportFolder(
       output: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+export async function reportAll(
+  labs = catalog,
+  options: Pick<ReportOptions, "format"> = {},
+  labsRoot = "labs",
+) {
+  if (!labs.length) {
+    return { status: 1, output: "No labs found in catalog." };
+  }
+
+  const summaries: AggregateLabSummary[] = [];
+  for (const lab of labs) {
+    const unreferencedFiles = findUnreferencedJsFiles(lab, labsRoot).length;
+    try {
+      await audit(lab);
+      summaries.push({
+        labId: lab.id,
+        status: "pass",
+        fixtures: lab.fixtures.length,
+        candidates: lab.candidates.length,
+        variants: 2 + lab.candidates.length,
+        unreferencedFiles,
+      });
+    } catch (error) {
+      summaries.push({
+        labId: lab.id,
+        status: "fail",
+        fixtures: lab.fixtures.length,
+        candidates: lab.candidates.length,
+        variants: 2 + lab.candidates.length,
+        unreferencedFiles,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  const passedLabs = summaries.filter((entry) => entry.status === "pass").length;
+  const failedLabs = summaries.length - passedLabs;
+  const totalFixtures = summaries.reduce((sum, entry) => sum + entry.fixtures, 0);
+  const totalCandidates = summaries.reduce((sum, entry) => sum + entry.candidates, 0);
+  const totalUnreferencedFiles = summaries.reduce(
+    (sum, entry) => sum + entry.unreferencedFiles,
+    0,
+  );
+  const overall = failedLabs === 0 ? "pass" : "fail";
+  const status = failedLabs === 0 ? 0 : 1;
+
+  if (options.format === "json") {
+    const json: CatalogReportJson = {
+      overall,
+      summary: {
+        totalLabs: summaries.length,
+        passedLabs,
+        failedLabs,
+        totalFixtures,
+        totalCandidates,
+        totalUnreferencedFiles,
+      },
+      labs: summaries,
+    };
+    return { status, output: JSON.stringify(json, null, 2) };
+  }
+
+  const rows = summaries.map((entry) => [
+    entry.labId,
+    entry.status,
+    String(entry.fixtures),
+    String(entry.candidates),
+    String(entry.unreferencedFiles),
+    entry.error ?? "ok",
+  ]);
+  const output = [
+    `Catalog audit: ${summaries.length} labs (${passedLabs} passed, ${failedLabs} failed)`,
+    "",
+    ...table(["Lab", "Status", "Fixtures", "Patches", "Unreferenced", "Notes"], rows),
+    "",
+    `Overall: ${overall.toUpperCase()} (${passedLabs}/${summaries.length} labs, ${totalFixtures} fixtures, ${totalCandidates} patches)`,
+  ].join("\n");
+  return { status, output };
 }

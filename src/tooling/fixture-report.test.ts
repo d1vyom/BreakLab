@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { report } from "./fixture-report";
+import { report, reportAll } from "./fixture-report";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -485,6 +485,95 @@ test("audits an external lab folder via --folder without changing tracked labs",
     expect(missing.stderr).toContain("Folder not found");
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("reportAll summarizes synthetic passing and failing labs and matches individual audits", async () => {
+  const passingLab = structuredClone(coupon);
+  const failingLab = structuredClone(coupon);
+  failingLab.id = "broken-coupon";
+  failingLab.candidates[0].source = failingLab.reference;
+
+  const singlePass = await report(passingLab.id, [passingLab]);
+  const singleFail = await report(failingLab.id, [failingLab]);
+  expect(singlePass.status).toBe(0);
+  expect(singleFail.status).toBe(1);
+
+  const allPass = await reportAll([passingLab], { format: "json" });
+  expect(allPass.status).toBe(0);
+  expect(JSON.parse(allPass.output)).toEqual({
+    overall: "pass",
+    summary: {
+      totalLabs: 1,
+      passedLabs: 1,
+      failedLabs: 0,
+      totalFixtures: passingLab.fixtures.length,
+      totalCandidates: passingLab.candidates.length,
+      totalUnreferencedFiles: 0,
+    },
+    labs: [
+      {
+        labId: passingLab.id,
+        status: "pass",
+        fixtures: passingLab.fixtures.length,
+        candidates: passingLab.candidates.length,
+        variants: 2 + passingLab.candidates.length,
+        unreferencedFiles: 0,
+      },
+    ],
+  });
+
+  const mixedText = await reportAll([passingLab, failingLab]);
+  expect(mixedText.status).toBe(1);
+  expect(mixedText.output).toContain("Catalog audit: 2 labs (1 passed, 1 failed)");
+  expect(mixedText.output).toContain("Overall: FAIL (1/2 labs,");
+  expect(mixedText.output).toContain(singleFail.output);
+
+  const mixedJson = await reportAll([passingLab, failingLab], { format: "json" });
+  expect(mixedJson.status).toBe(1);
+  const parsed = JSON.parse(mixedJson.output);
+  expect(parsed.overall).toBe("fail");
+  expect(parsed.summary.passedLabs).toBe(1);
+  expect(parsed.summary.failedLabs).toBe(1);
+  expect(parsed.labs[1]).toMatchObject({
+    labId: "broken-coupon",
+    status: "fail",
+    error: singleFail.output,
+  });
+});
+
+test("the CLI supports --all in text and json modes and rejects incompatible combinations", () => {
+  const text = spawnSync(process.execPath, ["src/tooling/cli.ts", "--all"], {
+    encoding: "utf8",
+  });
+  expect(text.status).toBe(0);
+  expect(text.stderr).toBe("");
+  expect(text.stdout).toContain(`Catalog audit: ${catalog.length} labs (${catalog.length} passed, 0 failed)`);
+  expect(text.stdout).toContain("Overall: PASS");
+
+  const json = spawnSync(process.execPath, ["src/tooling/cli.ts", "--all", "--json"], {
+    encoding: "utf8",
+  });
+  expect(json.status).toBe(0);
+  expect(json.stderr).toBe("");
+  const parsed = JSON.parse(json.stdout);
+  expect(parsed.overall).toBe("pass");
+  expect(parsed.summary.totalLabs).toBe(catalog.length);
+  expect(parsed.labs.map((entry: { labId: string }) => entry.labId)).toEqual(
+    catalog.map((lab) => lab.id),
+  );
+
+  for (const badArgs of [
+    ["--all", coupon.id],
+    ["--all", "--folder", "labs/coupon-boundary"],
+    ["--all", "--fixture", "below"],
+  ]) {
+    const res = spawnSync(process.execPath, ["src/tooling/cli.ts", ...badArgs], {
+      encoding: "utf8",
+    });
+    expect(res.status).toBe(1);
+    expect(res.stdout).toBe("");
+    expect(res.stderr).toContain("--all audits the whole catalog");
   }
 });
 
