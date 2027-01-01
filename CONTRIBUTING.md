@@ -429,6 +429,17 @@ JSON fields:
 
 On an unknown ID, unknown flag, or failed audit, the CLI writes the error message to stderr, emits nothing to stdout, and exits nonzero.
 
+To see what changed between two revisions of a lab, give the command both folders, the older one first. They can have any name, so you can export the version on `main` next to your own:
+
+```sh
+git archive --prefix=before/ origin/main:labs/coupon-boundary | tar -x
+npm run compare-labs -- before labs/coupon-boundary
+```
+
+The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
+
+The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
 The production promotion guard tests read and execute the shell steps from `.github/workflows/checks.yml` with mocked `gh`, `curl` and `sleep` commands. They are offline and fast, but require Bash on `PATH` (`Git Bash` supplies it on Windows). They do not use credentials, real branches, or network requests.
