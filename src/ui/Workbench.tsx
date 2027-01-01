@@ -468,7 +468,8 @@ export function Workbench({
               <span className={s.badge}>{variant}</span>
             </div>
             {restoringPreview ? (
-              <p role="status">
+              // The task's persistent status already announces busy and error states.
+              <p>
                 {busy
                   ? "Restoring steps for " + variant + "…"
                   : "Replay steps to restore the simulation for " +

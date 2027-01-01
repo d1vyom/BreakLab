@@ -429,6 +429,9 @@ test("Reload changes hides delivery controls until a failed replay recovers", as
   const replay = button(page, "Replay steps");
   const deliver = button(page, "Deliver ca #1");
   await expect(replay).toBeVisible();
+  const status = page.getByRole("status");
+  await expect(status).toHaveCount(1);
+  await expect(status).toContainText("The JavaScript interpreter could not start.");
   await expect(deliver).toHaveCount(0);
   await expect(page.getByText("Pending requests None")).toHaveCount(0);
   await expect(page.locator("#Evidence li")).toHaveCount(0);
