@@ -82,6 +82,55 @@ async function seedCompletion(page: Page) {
 }
 
 for (const width of [1280, 390]) {
+  test(`a progress refresh only moves focus when the card disappears at ${width}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seedCompletion(page);
+    const other = await context.newPage();
+    await other.goto("/#/contribute");
+    const saveProgress = (complete: boolean) =>
+      other.evaluate((complete) => {
+        const key = Object.keys(localStorage).find((k) =>
+          k.startsWith("breaklab:v1:cart-capacity:"),
+        )!;
+        const progress: Progress = JSON.parse(localStorage.getItem(key)!);
+        progress.accepted = {
+          actions: [
+            { type: "add", sku: "notebook" },
+            { type: "add", sku: "notebook" },
+          ],
+          field: "cart.notebook",
+          value: "20",
+        };
+        for (const review of Object.values(progress.reviews))
+          review.passed = true;
+        progress.earned.developer = complete;
+        localStorage.setItem(key, JSON.stringify(progress));
+      }, complete);
+
+    await page
+      .getByRole("combobox", { name: "Completion" })
+      .selectOption("In progress");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
+    const role = page
+      .getByRole("navigation", { name: "Cart at capacity roles" })
+      .getByRole("link", { name: "Developer" });
+    await role.focus();
+    await expect(role).toBeFocused();
+
+    await saveProgress(false);
+    await expect(page.getByRole("article")).toContainText(
+      "3 of 4 roles complete",
+    );
+    await expect(role).toBeFocused();
+
+    await saveProgress(true);
+    await expect(titles(page)).toHaveCount(0);
+    await expect(page.getByRole("searchbox")).toBeFocused();
+  });
+
   test(`completion filters combine, reset and restore at ${width}px`, async ({
     page,
   }) => {

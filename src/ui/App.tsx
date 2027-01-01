@@ -1,5 +1,6 @@
 import { Guide, Header, Hero } from "./Home";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -195,6 +196,13 @@ function Library({ directory = false }: { directory?: boolean }) {
     };
   }, [directory]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const watchCard = useCallback((card: HTMLElement | null) => {
+    if (!card) return;
+    // Ref cleanup runs before a removed card loses its focused link.
+    return () => {
+      if (card.contains(document.activeElement)) searchRef.current?.focus();
+    };
+  }, []);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
@@ -337,7 +345,11 @@ function Library({ directory = false }: { directory?: boolean }) {
                 ? "Resume"
                 : "Open lab";
           return (
-            <article className={s.card} key={lab.id}>
+            <article
+              className={s.card}
+              key={lab.id}
+              ref={directory ? watchCard : undefined}
+            >
               <div className={s.art}>
                 <Art kind={lab.view.kind} />
               </div>
