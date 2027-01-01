@@ -255,6 +255,14 @@ export function validateLab(input: unknown): Lab {
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
   within(["view", "initial"], () => validateState(lab, view.initial));
+  if (view.kind === "search")
+    within(["view", "initial", "pending"], () =>
+      check(
+        Array.isArray(view.initial.pending) &&
+          view.initial.pending.length === 0,
+        "Initial pending requests cannot be delivered before the first search action",
+      ),
+    );
   view.controls.forEach((c, i) => {
     const previous = view.controls.slice(0, i);
     within(["view", "controls", i, "label"], () =>

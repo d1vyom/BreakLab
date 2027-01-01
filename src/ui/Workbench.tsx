@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Lightbulb,
   RotateCcw,
+  Undo2,
   Play,
   ListOrdered,
 } from "lucide-react";
@@ -19,6 +20,8 @@ import type { Lab } from "../content";
 import {
   useSession,
   fitsSource,
+  sourceByteLength,
+  SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
   roles,
@@ -34,11 +37,13 @@ import {
   review,
   formatAtPath,
   type CaseResult,
+  type TestComparison,
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
 import { Tabs, Count, Diff, next, title, link } from "./App";
 import { Simulation, Evidence, actionLabel } from "./Simulation";
 import { Steps } from "./Steps";
+import { undoLastEvent } from "./undoTrace";
 import type { DraftSelection } from "./Editor";
 import s from "./App.module.css";
 const Editor = lazy(() => import("./Editor"));
@@ -58,7 +63,7 @@ const instructions = {
   reviewer:
     "Run the patch against the test cases. Find a failing case to request changes or pass the full suite to approve.",
 };
-type Verdict = { passed: boolean; message: string };
+type Verdict = { passed: boolean; message: string; comparison?: TestComparison };
 export function Workbench({
   lab,
   role,
@@ -147,6 +152,12 @@ export function Workbench({
     remaining = next(p);
   const patch = lab.candidates.find((c) => c.id === p.candidate)!;
   const decision = p.reviews[p.candidate];
+  const totalPatches = lab.candidates.length;
+  const reviewedCount = lab.candidates.filter(
+    (c) => p.reviews[c.id]?.passed,
+  ).length;
+  const remainingCount = totalPatches - reviewedCount;
+
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
     isDev = role === "developer",
@@ -154,6 +165,7 @@ export function Workbench({
     draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
+  const restoringReview = isReview && trace.length > 0 && !rows.length;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
@@ -181,6 +193,7 @@ export function Workbench({
     useDraft = draft,
     candidate = patch,
     restore = false,
+    afterReplay?: () => void,
   ) {
     const current = isReview
       ? candidate.source
@@ -200,8 +213,39 @@ export function Workbench({
                 : {}),
             }),
       );
-      if (snapshots) setRows(snapshots);
+      if (snapshots) {
+        setRows(snapshots);
+        afterReplay?.();
+      }
     });
+  }
+  function handleUndoLastEvent() {
+    if (busy || role !== "detective" || !trace.length) return;
+    const undone = undoLastEvent(trace, p.event);
+    const notice = undone.trace.length
+      ? undone.clearedEvent
+        ? "Removed the last event and cleared your selected event because it is no longer in the trace."
+        : undefined
+      : undone.clearedEvent
+        ? "Removed the only event and cleared your selected event."
+        : "Removed the only event.";
+    if (!undone.trace.length) {
+      stop();
+      setRows([]);
+      edit({
+        traces: { ...p.traces, detective: [] },
+        ...(undone.clearedEvent ? { event: 0 } : {}),
+      });
+      if (notice) setOutcome({ passed: false, message: notice });
+      return;
+    }
+    void play(
+      undone.trace,
+      false,
+      patch,
+      false,
+      notice ? () => setOutcome({ passed: false, message: notice }) : undefined,
+    );
   }
   // Library and debrief read storage during render, before session cleanup.
   useLayoutEffect(() => {
@@ -414,13 +458,21 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            <Simulation
-              lab={lab}
-              actions={trace}
-              busy={busy}
-              state={rows.at(-1) ?? lab.view.initial}
-              play={(a) => void play(a)}
-            />
+            {restoringReview ? (
+              <p role="status">
+                {busy
+                  ? "Restoring steps for " + variant + "…"
+                  : "Replay steps to restore the simulation for " + variant + "."}
+              </p>
+            ) : (
+              <Simulation
+                lab={lab}
+                actions={trace}
+                busy={busy}
+                state={rows.at(-1) ?? lab.view.initial}
+                play={(a) => void play(a)}
+              />
+            )}
             {(isDev || isReview) && (
               <button disabled={busy} onClick={() => void play(example)}>
                 Load example
@@ -520,6 +572,13 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  <p>
+                    <small>
+                      {reviewedCount} of {totalPatches} patches reviewed ·{" "}
+                      {remainingCount} remaining
+                    </small>
+                  </p>
+
                   <Diff lab={lab} source={source} />
                   <label>
                     Test case
@@ -652,12 +711,35 @@ export function Workbench({
               {busy
                 ? "Running JavaScript in isolation…"
                 : outcome && (
-                    <p
-                      id={expectedInvalid ? expectedErrorId : undefined}
-                      className={outcome.passed ? s.pass : s.error}
-                    >
-                      {outcome.message}
-                    </p>
+                    <>
+                      <p
+                        id={expectedInvalid ? expectedErrorId : undefined}
+                        className={outcome.passed ? s.pass : s.error}
+                      >
+                        {outcome.message}
+                      </p>
+                      {isTest && outcome.comparison && (
+                        <div
+                          className={s.ticket}
+                          role="region"
+                          aria-label="Final value comparison"
+                        >
+                          <strong>Final value comparison</strong>
+                          <div>
+                            <span>Expected</span>
+                            <b>{outcome.comparison.expected}</b>
+                          </div>
+                          <div>
+                            <span>Original</span>
+                            <b>{outcome.comparison.original}</b>
+                          </div>
+                          <div>
+                            <span>Reference</span>
+                            <b>{outcome.comparison.reference}</b>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
               {storageNotice && <p>{storageNotice}</p>}
             </div>
@@ -693,7 +775,11 @@ export function Workbench({
                   stale={results.length > 0 && results[0].source !== p.source}
                 />
                 <div className={s.bar}>
-                  <small>Escape then Tab to leave the editor.</small>
+                  <small>
+                    Escape then Tab to leave the editor. Draft size:{" "}
+                    {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
+                    (16 KiB limit).
+                  </small>
                   <button onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>
@@ -761,21 +847,42 @@ export function Workbench({
               <ListOrdered /> Evidence · {trace.length}{" "}
               {trace.length === 1 ? "event" : "events"}
             </h2>
-            <button
-              onClick={() => {
-                stop();
-                setRows([]);
-                edit({
-                  traces: { ...p.traces, [role]: [] },
-                  ...(role === "detective" ? { event: 0 } : {}),
-                });
-              }}
-            >
-              <RotateCcw />
-              Restart simulation
-            </button>
+            <div className={s.actions}>
+              {role === "detective" && (
+                <button
+                  type="button"
+                  disabled={busy || trace.length === 0}
+                  onClick={handleUndoLastEvent}
+                  title={
+                    p.event > 0 && p.event === trace.length
+                      ? "Removes the last event and clears your selected event"
+                      : "Removes the last event and replays the remaining steps"
+                  }
+                >
+                  <Undo2 />
+                  Undo last event
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  stop();
+                  setRows([]);
+                  edit({
+                    traces: { ...p.traces, [role]: [] },
+                    ...(role === "detective" ? { event: 0 } : {}),
+                  });
+                }}
+              >
+                <RotateCcw />
+                Restart simulation
+              </button>
+            </div>
           </div>
-          <Evidence lab={lab} actions={trace} rows={rows} />
+          {restoringReview ? (
+            <p>Events will appear when the selected patch finishes replaying.</p>
+          ) : (
+            <Evidence lab={lab} actions={trace} rows={rows} />
+          )}
         </section>
       </div>
       <div className={s.bar}>
@@ -814,6 +921,28 @@ export function Workbench({
     </>
   );
 }
+// Only a panel that scrolls sideways needs a tab stop and a name.
+function Snapshots({ label, text }: { label: string; text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => setScrolls(el.scrollWidth > el.clientWidth);
+    measure();
+    // Also reports the first size when the closed result is opened.
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <pre
+      ref={ref}
+      {...(scrolls && { tabIndex: 0, role: "group", "aria-label": label })}
+    >
+      {text}
+    </pre>
+  );
+}
 function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
   return (
     <>
@@ -826,12 +955,15 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
               ? ` · ${c.diff} (actual: ${formatAtPath(c.actual, c.diff)}, expected: ${formatAtPath(c.expected, c.diff)})`
               : ""}
           </summary>
-          <pre>
-            Actual{"\n"}
-            {JSON.stringify(c.actual, null, 2)}
-            {"\n"}Expected{"\n"}
-            {JSON.stringify(c.expected, null, 2)}
-          </pre>
+          <Snapshots
+            label={"Actual and expected state · " + c.title}
+            text={
+              "Actual\n" +
+              JSON.stringify(c.actual, null, 2) +
+              "\nExpected\n" +
+              JSON.stringify(c.expected, null, 2)
+            }
+          />
         </details>
       ))}
     </>

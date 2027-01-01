@@ -58,3 +58,74 @@ test("production headers allow keyboard grading and accessible results at double
   ).toBe(true);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+for (const { name, width, zoom } of [
+  { name: "320px", width: 320, zoom: "1" },
+  { name: "double zoom", width: 1280, zoom: "2" },
+]) {
+  test(`a long result panel scrolls by keyboard at ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/#/lab/stale-search/developer");
+    await page.locator("html").evaluate((el, z) => (el.style.zoom = z), zoom);
+    await page.getByRole("button", { name: "Plain text" }).click();
+    await page
+      .getByLabel("JavaScript draft")
+      .fill(
+        'function step(state) { return { ...state, results: ["x".repeat(100)] }; }',
+      );
+    await page.getByRole("button", { name: "Run checks" }).click();
+    const results = page
+      .locator("details")
+      .filter({ has: page.locator("summary", { hasText: /^Fail ·/ }) });
+    const first = results.nth(0).locator("summary");
+    const next = results.nth(1).locator("summary");
+    await first.focus();
+    await page.keyboard.press("Enter");
+    const panel = results.nth(0).getByRole("group", {
+      name: /^Actual and expected state · /,
+    });
+    await expect(panel).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    await expect(panel).toBeFocused();
+    await expect(panel).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() => panel.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+  });
+}
+
+test("a short result panel adds no tab stop until it overflows", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/#/lab/vanishing-cart/developer");
+  await page.getByRole("button", { name: "Run checks" }).click();
+  const results = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: /^(Pass|Fail) ·/ }) });
+  const panel = results.nth(0).locator("pre");
+  await results.nth(0).locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute("tabindex");
+  await page.keyboard.press("Tab");
+  await expect(results.nth(1).locator("summary")).toBeFocused();
+
+  await panel.evaluate((el) => (el.style.width = "100px"));
+  await expect(panel).toHaveAttribute("tabindex", "0");
+  await panel.evaluate((el) => (el.style.width = ""));
+  await expect(panel).not.toHaveAttribute("tabindex");
+});

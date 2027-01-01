@@ -120,12 +120,23 @@ function recentLab() {
 }
 
 const difficulties = ["All", ...new Set(labs.map((l) => l.difficulty))];
+const completions = ["All", "Not started", "In progress", "Completed"];
+function completion(lab: Lab) {
+  const p = load(lab);
+  const earned = roles.filter((role) => p.earned[role]).length;
+  return earned === 0
+    ? "Not started"
+    : earned === roles.length
+      ? "Completed"
+      : "In progress";
+}
 // Filters stay on the history entry so Back restores them; new visits show all.
 function savedFilters() {
-  const { difficulty, search } = history.state ?? {};
+  const { difficulty, search, completion } = history.state ?? {};
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
+    completion: completions.includes(completion) ? completion : "All",
   };
 }
 
@@ -134,7 +145,14 @@ function Library({ directory = false }: { directory?: boolean }) {
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
-  const pendingSave = useRef<{ difficulty: string; search: string } | null>(
+  const [completionFilter, setCompletionFilter] = useState(
+    saved?.completion ?? "All",
+  );
+  const pendingSave = useRef<{
+    difficulty: string;
+    search: string;
+    completion: string;
+  } | null>(
     null,
   );
   const flushSave = () => {
@@ -142,11 +160,16 @@ function Library({ directory = false }: { directory?: boolean }) {
     history.replaceState(pendingSave.current, "");
     pendingSave.current = null;
   };
-  const saveFilters = (nextDifficulty: string, nextSearch: string) => {
+  const saveFilters = (
+    nextDifficulty: string,
+    nextSearch: string,
+    nextCompletion: string,
+  ) => {
     if (!directory) return;
     pendingSave.current = {
       difficulty: nextDifficulty,
       search: nextSearch,
+      completion: nextCompletion,
     };
     queueMicrotask(flushSave);
   };
@@ -168,6 +191,7 @@ function Library({ directory = false }: { directory?: boolean }) {
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
+      (completionFilter === "All" || completionFilter === completion(l)) &&
       [l.title, l.concept, l.author.name, l.report].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ),
@@ -175,7 +199,8 @@ function Library({ directory = false }: { directory?: boolean }) {
   const resetFilters = () => {
     setSearch("");
     setDifficulty("All");
-    saveFilters("All", "");
+    setCompletionFilter("All");
+    saveFilters("All", "", "All");
     searchRef.current?.focus();
   };
   const resultSummary = resultCountText(filtered.length);
@@ -205,12 +230,26 @@ function Library({ directory = false }: { directory?: boolean }) {
             aria-pressed={d === difficulty}
             onClick={() => {
               setDifficulty(d);
-              saveFilters(d, search);
+              saveFilters(d, search, completionFilter);
             }}
           >
             {d}
           </button>
         ))}
+        {directory && (
+          <label>
+            Completion{" "}
+            <select
+              value={completionFilter}
+              onChange={(e) => setCompletionFilter(e.target.value)}
+              aria-describedby="completion-help"
+            >
+              {completions.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {directory && (
           <input
             ref={searchRef}
@@ -221,11 +260,17 @@ function Library({ directory = false }: { directory?: boolean }) {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              saveFilters(difficulty, e.target.value);
+              saveFilters(difficulty, e.target.value, completionFilter);
             }}
           />
         )}
       </div>
+      {directory && (
+        <p id="completion-help">
+          Not started: no earned roles, including visited labs. In progress: 1–3
+          roles. Completed: all 4 roles.
+        </p>
+      )}
       {directory && <p id="lab-search-help">Search by lab, topic or author.</p>}
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
