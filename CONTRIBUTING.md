@@ -445,6 +445,14 @@ An unknown ID, invalid lesson, reference mismatch or execution error stops the r
 
 To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
 
+To see which buttons in `view.json` no fixture presses, add `--controls`:
+
+```sh
+npm run report -- coupon-boundary --controls
+```
+
+It adds a list of their labels at the end. The list always covers every fixture of the lab, also with `--fixture`. In a search lab, a search control counts as used when a fixture searches for the same query, whatever request ID it got. Deliver buttons come from those searches, so they are not listed. This is only information: an unused control never fails the audit, and some labs leave one untested on purpose. The option also works with `--json` and `--format markdown`.
+
 For scripts, pass `--json` (before or after the lab ID) after the same audit:
 
 ```sh
@@ -459,6 +467,7 @@ JSON fields:
 - `fixtures`: array of `{ id, results }`, where `results` maps each variant name to `"pass"` or `{ "failStep": number }`
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
+- `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
 
 For Markdown evidence in GitHub reviews, pass `--format markdown` (or
 `--format=markdown`). This prints the same audited matrix as a Markdown table

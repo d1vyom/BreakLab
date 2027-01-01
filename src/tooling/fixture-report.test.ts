@@ -643,3 +643,89 @@ test("Markdown folder reports audit before printing a table", () => {
     rmSync(tempRoot, { recursive: true, force: true });
   }
 }, 30_000);
+
+const unusedHeading = "Informational (controls that no fixture uses):";
+const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
+const search = catalog.find((lab) => lab.id === "stale-search")!;
+
+// The same lab with one more button, which no fixture can use yet.
+function withControl(lab: typeof cart, label: string, action: typeof cart.view.controls[number]["action"]) {
+  return {
+    ...lab,
+    id: "synthetic",
+    view: { ...lab.view, controls: [...lab.view.controls, { label, action }] },
+  };
+}
+
+async function unused(lab: typeof cart) {
+  const { status, output } = await report(lab.id, [lab], { format: "json", controls: true });
+  expect(status).toBe(0);
+  return JSON.parse(output).unusedControls;
+}
+
+test("a shop control counts as unused until a fixture presses it", async () => {
+  const pressed = cart.fixtures.flatMap(({ actions }) => actions);
+  expect(pressed).not.toContainEqual({ type: "remove", sku: "pencil" });
+  const before = await unused(cart);
+  const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
+  expect(await unused(lab)).toEqual([...before, "Take out a pencil"]);
+
+  // Every button that a fixture presses leaves the list, and no other does.
+  const expected = lab.view.controls
+    .filter(({ action }) => !pressed.some((a) => JSON.stringify(a) === JSON.stringify(action)))
+    .map(({ label }) => label);
+  expect(await unused(lab)).toEqual(expected);
+});
+
+test("search controls are matched by query, not by the generated request ID", async () => {
+  const searches = search.fixtures
+    .flatMap(({ actions }) => actions)
+    .filter(({ type }) => type === "search");
+  // A later request has an ID that the control in view.json never has.
+  expect(searches.some(({ id }) => id === 2)).toBe(true);
+  const labels = (lab: typeof search) =>
+    lab.view.controls
+      .filter(({ action }) => action.type === "search")
+      .filter(({ action }) => searches.some(({ query }) => query === action.query))
+      .map(({ label }) => label);
+  const list = await unused(search);
+  expect(labels(search).length).toBeGreaterThan(0);
+  for (const label of labels(search)) expect(list).not.toContain(label);
+
+  const lab = withControl(search, "Search cart", { type: "search", query: "cart" });
+  lab.view.queries = [...(search.view.queries ?? ["ca", "cat"]), "cart"];
+  expect(await unused(lab)).toEqual([...list, "Search cart"]);
+  expect(JSON.stringify(await unused(lab))).not.toContain("Deliver");
+});
+
+test("the unused controls are opt-in and only add a section", async () => {
+  const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
+  for (const format of ["text", "markdown"] as const) {
+    const plain = await report(lab.id, [lab], { format });
+    const full = await report(lab.id, [lab], { format, controls: true });
+    expect(plain.status).toBe(0);
+    expect(full.status).toBe(0);
+    expect(plain.output).not.toContain(unusedHeading);
+    expect(full.output.startsWith(`${plain.output}\n\n${unusedHeading}\n`)).toBe(true);
+    expect(full.output).toContain("- Take out a pencil");
+  }
+  const plain = await report(lab.id, [lab], { format: "json" });
+  expect(JSON.parse(plain.output)).not.toHaveProperty("unusedControls");
+});
+
+test("a focused report still checks the controls against every fixture", async () => {
+  const [{ id }] = cart.fixtures;
+  const all = await report(cart.id, [cart], { format: "json", controls: true });
+  const one = await report(cart.id, [cart], { format: "json", controls: true, fixture: id });
+  expect(JSON.parse(one.output).unusedControls).toEqual(JSON.parse(all.output).unusedControls);
+});
+
+test("the CLI accepts --controls", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "coupon-boundary", "--controls"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(unusedHeading);
+});
