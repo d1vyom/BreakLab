@@ -15,6 +15,7 @@
     "test": "vitest run",
     "report": "node src/tooling/cli.ts",
     "new-lab": "node src/tooling/new-lab-cli.ts",
+    "check-policy": "node src/tooling/check-policy-cli.ts",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
