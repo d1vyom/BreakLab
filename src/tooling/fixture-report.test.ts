@@ -31,10 +31,14 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
 });
 
@@ -76,10 +80,20 @@ Fixture  | original | reference | lower | strict  | also-approved
 ---------|----------|-----------|-------|---------|--------------
 boundary | fail: 3  | pass      | pass  | pass    | pass
 below    | pass     | pass      | pass  | fail: 2 | pass`);
+
   expect(output).toContain(`Distinguishing fixtures (vs. reference):
 - lower: none
 - strict: below, change
 - also-approved: none`);
+
+  expect(output).toContain(
+    "Informational (identical candidate pass/fail patterns):\n- lower and also-approved share the same candidate pass/fail pattern across all fixtures.",
+  );
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(JSON.parse(json.output).identicalCandidatePatternGroups).toEqual([
+    ["lower", "also-approved"],
+  ]);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
@@ -305,6 +319,7 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
       ["below", "change"],
       ["twice", "invalid", "empty"],
     ],
+    identicalCandidatePatternGroups: [],
   });
 });
 

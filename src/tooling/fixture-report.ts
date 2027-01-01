@@ -37,6 +37,7 @@ export interface FixtureReportJson {
   }[];
   distinguishingFixtures: Record<string, string[]>;
   identicalPatternGroups: string[][];
+  identicalCandidatePatternGroups: string[][];
 }
 
 function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
@@ -82,6 +83,21 @@ function summarize(lab: Lab, only?: string) {
   const identicalPatternGroups = [...groups.values()].filter(
     (ids) => ids.length > 1 && (only === undefined || ids.includes(only)),
   );
+  const candidateGroups = new Map<string, string[]>();
+
+  for (const patch of patches) {
+    const pattern = lab.fixtures
+      .map(({ outcomes }) => outcomes[patch] === "pass")
+      .join(",");
+
+    const group = candidateGroups.get(pattern) ?? [];
+    group.push(patch);
+    candidateGroups.set(pattern, group);
+  }
+
+  const identicalCandidatePatternGroups = [...candidateGroups.values()].filter(
+    (ids) => ids.length > 1,
+  );
 
   return {
     variants,
@@ -90,11 +106,12 @@ function summarize(lab: Lab, only?: string) {
       : fixtures.filter(({ id }) => id === only),
     distinctions,
     identicalPatternGroups,
+    identicalCandidatePatternGroups,
   };
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
-  const { variants, fixtures, distinctions, identicalPatternGroups } =
+  const { variants, fixtures, distinctions, identicalPatternGroups, identicalCandidatePatternGroups} =
     summarize(lab, only);
 
   return {
@@ -119,11 +136,12 @@ function formatJson(lab: Lab, only?: string): FixtureReportJson {
       distinctions.map(({ patch, ids }) => [patch, ids]),
     ),
     identicalPatternGroups,
+    identicalCandidatePatternGroups,
   };
 }
 
 function format(lab: Lab, only?: string) {
-  const { variants, fixtures, distinctions, identicalPatternGroups } =
+  const { variants, fixtures, distinctions, identicalPatternGroups, identicalCandidatePatternGroups } =
     summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
     id,
@@ -135,6 +153,10 @@ function format(lab: Lab, only?: string) {
   const notes = identicalPatternGroups.map(
     (ids) =>
       `- ${list.format(ids)} share the same pattern across all variants.`,
+  );
+  const candidateNotes = identicalCandidatePatternGroups.map(
+    (ids) =>
+      `- ${list.format(ids)} share the same candidate pass/fail pattern across all fixtures.`,
   );
 
   return [
@@ -153,8 +175,11 @@ function format(lab: Lab, only?: string) {
       ({ patch, ids }) => `- ${patch}: ${ids.join(", ") || "none"}`,
     ),
     "",
-    "Informational (identical pass/fail patterns):",
+    "Informational (identical fixture pass/fail patterns):",
     ...(notes.length ? notes : ["- none"]),
+    "",
+    "Informational (identical candidate pass/fail patterns):",
+    ...(candidateNotes.length ? candidateNotes : ["- none"]),
   ].join("\n");
 }
 
