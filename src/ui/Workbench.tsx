@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -404,6 +405,14 @@ export function Workbench({
         });
       }
     });
+  }
+  // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
+  function runFromEditor(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey === e.metaKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSuite();
   }
   function jump(id: string) {
     document.getElementById(id)?.focus();
@@ -842,7 +851,8 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>
-                    Escape then Tab to leave the editor. Draft size:{" "}
+                    Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
+                    then Tab to leave the editor. Draft size:{" "}
                     {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
                     (16 KiB limit).
                   </small>
@@ -850,7 +860,7 @@ export function Workbench({
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div className={s.editor} onKeyDownCapture={runFromEditor}>
                   {plain ? (
                     <textarea
                       ref={textareaRef}
