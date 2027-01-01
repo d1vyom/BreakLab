@@ -96,6 +96,43 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
 });
 
+test("Coupon boundary Reviewer requires fresh evidence when switching back to a reviewed patch", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  const reviewed = patch.locator('option[value="strict"]');
+  const testCase = page.getByLabel("Test case");
+  const results = page.locator("details summary");
+  const submit = button(page, "Submit review");
+
+  await patch.selectOption("strict");
+  await page.getByLabel("Verdict").selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await runEvidence(page);
+  await submit.click();
+  await expect(reviewed).toContainText(" · Reviewed");
+
+  await patch.selectOption("lower");
+  await expect(results).toHaveCount(0);
+  await testCase.selectOption("below");
+  await runEvidence(page);
+  await expect(results).toHaveText([/^Fail · Below the minimum · Step 2/]);
+
+  await patch.selectOption("strict");
+  await expect(patch).toHaveValue("strict");
+  await expect(reviewed).toContainText(" · Reviewed");
+  await expect(testCase).toHaveValue("below");
+  await expect(results).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Approval needs a passing full suite.",
+  );
+
+  await runEvidence(page);
+  await expect(results).toHaveText(["Pass · Below the minimum · Step 2"]);
+});
+
 async function addStep(page: Page, label: string) {
   await page.getByLabel("Next step").selectOption({ label });
   await button(page, "Add step").press("Enter");
