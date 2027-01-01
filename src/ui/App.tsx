@@ -16,9 +16,17 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
-import { load, onWrite, roles, type Role, type Progress } from "../session";
+import {
+  load,
+  onWrite,
+  roles,
+  useSavedProgress,
+  type Role,
+  type Progress,
+} from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { ExportTest } from "./ExportTest";
 import { actionLabel } from "./Simulation";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
@@ -122,6 +130,7 @@ function savedFilters() {
 }
 
 function Library({ directory = false }: { directory?: boolean }) {
+  useSavedProgress(labs);
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
@@ -199,11 +208,13 @@ function Library({ directory = false }: { directory?: boolean }) {
             type="search"
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
+            aria-describedby="lab-search-help"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         )}
       </div>
+      {directory && <p id="lab-search-help">Search by lab, topic or author.</p>}
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
           {resultSummary}
@@ -304,6 +315,7 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   );
 }
 function Debrief({ lab }: { lab: Lab }) {
+  useSavedProgress(labs);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
@@ -353,6 +365,7 @@ function Debrief({ lab }: { lab: Lab }) {
                       : String(expected ?? "")}
                 </code>
               </p>
+              <ExportTest key={lab.id} lab={lab} accepted={accepted} />
             </>
           )}
           <Diff lab={lab} source={lab.reference} />
@@ -529,11 +542,20 @@ function resumeTarget() {
   return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
 }
 
+function onProgress(listener: () => void) {
+  const stop = onWrite(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    stop();
+    window.removeEventListener("storage", listener);
+  };
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const resume = useSyncExternalStore(onWrite, resumeTarget);
+  const resume = useSyncExternalStore(onProgress, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);

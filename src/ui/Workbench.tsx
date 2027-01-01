@@ -314,7 +314,7 @@ export function Workbench({
     if (isDev && snapshot().status === "saving") update({});
     const code = isDev ? p.source : source;
     void execute(async () => {
-      if (isDev) setResults([]);
+      setResults([]);
       const cases = await operate(
         (_, signal) =>
           suite(
@@ -607,15 +607,26 @@ export function Workbench({
                   <ArrowRight />
                 </button>
                 {isDev && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void play(trace.length ? trace : example, true)
-                    }
-                  >
-                    Try draft
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, true)
+                      }
+                    >
+                      Try draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, false)
+                      }
+                    >
+                      Try original
+                    </button>
+                  </>
                 )}
                 {hints < 3 && (
                   <button
