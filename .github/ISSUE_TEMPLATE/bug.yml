@@ -1,5 +1,5 @@
 name: Bug report
-description: Report unexpected behavior in the workshop or its grading
+description: Report unexpected behavior in the workshop, grading or tooling
 body:
   - type: markdown
     attributes:
@@ -7,7 +7,9 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Lab link, role, browser and operating system
+      label: Lab link or failing command
+      description: For workshop bugs, include the lab link, role, browser and OS. For tooling or CI bugs, include the failing command, tool version (such as Node or npm) and OS.
+      placeholder: "#/lab/vanishing-cart/detective or npm run report -- coupon-boundary"
     validations:
       required: true
   - type: textarea
@@ -23,3 +25,9 @@ body:
       label: Expected and actual results
     validations:
       required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error output
+      description: For tooling or CI bugs, paste only the relevant error lines and tool versions. Omit personal data.
+      render: text

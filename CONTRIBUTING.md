@@ -2,6 +2,8 @@
 
 Start with the [workshop](https://breaklab-three.vercel.app/) and [local setup](README.md#run-locally). Follow our [code of conduct](CODE_OF_CONDUCT.md) and use the [security channel](SECURITY.md) for sensitive reports.
 
+[Join the WhatsApp group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for discussion and guidance.
+
 ## Pick one problem
 
 To give up an open issue, post `/unassign` on its own and wait for confirmation. This frees your slot and leaves any other assignees in place. It also works if a maintainer assigned you or the issue lacks the `self-assign` label.
@@ -36,6 +38,27 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+## Trace a failed browser check
+
+Open the failing job in **Checks** and expand the Playwright step. For example, in
+[the WebKit failure on #188](https://github.com/d1vyom/BreakLab/actions/runs/52475140934/job/162336268146),
+the job was `browser (webkit)`. The failure line started with
+`[webkit] › tests/cart.spec.ts:340:1`. The brackets identify the exact project
+within the job. The line number points to the test declaration, while the stack
+trace points to the failing assertion at line 384.
+
+After [setting up the local checks](README.md#check-your-changes), reproduce
+that case on the failing commit (`bbfb3d4`):
+
+```sh
+npm run test:e2e -- --project=webkit tests/cart.spec.ts:340
+```
+
+In your PR, link the job and include the commit, project, test name, failed
+expectation and local rerun result. Here the running status disappeared after
+the attempted Hint click. If the test passes locally, report that too and
+include the CI error instead of claiming a reproduction.
+
 ## Author a lesson
 
 Copy [vanishing-cart](labs/vanishing-cart) to a new folder under `labs/`. Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The catalog discovers folders automatically. Keep examples original, fictional and suitable for distribution under the [MIT license](LICENSE). Get permission before including anyone's public name and GitHub profile.
@@ -69,8 +92,8 @@ The primary `author` stays separate and remains the only credit on Library cards
 1. [manifest.json](labs/vanishing-cart/manifest.json) names the folder ID, revision, report, difficulty, author, optional additional credits and debrief. Write three hints from symptom to logic and three possible causes with one correct ID. The cart targets `reload` and the visible quantity fields. Its example points to the fixture `twice`. Increment the revision when changes invalidate saved evidence.
 2. [view.json](labs/vanishing-cart/view.json) supplies an initial state, actions and visible fields. Reuse a supported kind (`shop`, `receipt` or `search`) and its [registered shapes](src/content/index.ts). Search deliveries use pending IDs. Keep custom controls out of lesson data.
 3. [original.js](labs/vanishing-cart/original.js) contains a deliberate logic bug. [reference.js](labs/vanishing-cart/reference.js) repairs it. Each file defines a synchronous `function step(state, action)` and returns the complete next JSON state. Use deterministic code without imports, timers, network access or shared state. Keep each source within 16 KiB.
-4. [candidates.json](labs/vanishing-cart/candidates.json) pairs each patch ID with its verdict, reason ID and teaching point. Each of the one to six candidates needs a matching source file, such as [seed.js](labs/vanishing-cart/seed.js). This patch restores one notebook regardless of what was saved.
-5. [fixtures.json](labs/vanishing-cart/fixtures.json) contains 2–15 cases with 1–20 actions each. Hand-write the full expected state after every action. Provide outcomes for the original and every candidate. Use `"pass"` for full agreement or record the first mismatch with its one-based step, field path and actual wrong value.
+4. [candidates.json](labs/vanishing-cart/candidates.json) pairs each patch ID with its verdict, reason ID and teaching point. Each of the one to six candidates needs a matching source file, such as [seed.js](labs/vanishing-cart/seed.js). This patch restores one notebook regardless of what was saved. Give every candidate a unique `title` (case-insensitive after trimming and collapsing repeated whitespace) and do not end it with `" · Reviewed"`, which the Reviewer dropdown appends after a patch is reviewed.
+5. [fixtures.json](labs/vanishing-cart/fixtures.json) contains 2–15 cases with 1–20 actions each. Hand-write the full expected state after every action. Provide outcomes for the original and every candidate. Use `"pass"` for full agreement or record the first mismatch with its one-based step, field path and actual wrong value. Give every fixture a unique `title` (case-insensitive after trimming and collapsing repeated whitespace) and do not name a case `"Full suite"` (same comparison), which is reserved for the Reviewer dropdown option that runs all fixtures.
 
 Shop views can opt into single-unit removal with a control such as `{"label":"Remove pencil","action":{"type":"remove","sku":"pencil"}}`. Use `notebook` or `pencil` and declare each control separately. At zero, leave both cart and saved quantities unchanged. Otherwise decrement only the chosen quantity and save the updated cart. See [remove-cart](labs/remove-cart) for a reload example and a two-unit counterexample.
 
@@ -103,6 +126,44 @@ The shipped `outcomes.original` is:
 Keep a full expected state after **every** action, not just the changed field. The audit finds the first snapshot that differs from the expected state; `step` is its one-based event number (`expected[step - 1]`). The declaration's `value` is the actual incorrect value at that path, not the expected value. Dot-separated paths can address nested properties and zero-based array indices. For example, `results.0` would identify the same mismatch with the scalar value `"ca #1"` instead of the entire array. Choose a path present in both snapshots; if an element exists only on one side, use the containing array instead.
 
 A passing control such as the shipped `normal` case delivers each request before starting the next search. Its original outcome is `"pass"`, which means every snapshot matches, not just the final one.
+
+### Hidden snapshot mismatches versus visible symptoms
+
+The lab audit in [src/grading/index.ts](src/grading/index.ts) compares fixture `outcomes` against full state snapshots, including fields learners do not see directly in the app. For the manifest `target` check on the `example` case and for Detective grading, [src/grading/index.ts](src/grading/index.ts) and [src/grading/roles.ts](src/grading/roles.ts) call `observe(lab, state)` and compare only the fields declared under `fields` in `view.json`.
+
+When a bug writes a wrong hidden value before an observable field changes, record those two moments separately:
+
+- In `fixtures.json`, `outcomes` records the first full-snapshot mismatch, even when it happens in a hidden field such as `saved`.
+- In `manifest.json`, `target.action` and `target.fields` record the action type and the observable field paths where at least one listed field must differ when the `observe(lab, state)` outputs first diverge on the `example` case. Detective expects that visible event (along with the matching `cause`).
+
+In [remove-cart/view.json](labs/remove-cart/view.json), only `cart.notebook` and `cart.pencil` are declared observable fields; `saved` stays hidden from `observe`. The lab's `example` case, `notebook` in [remove-cart/fixtures.json](labs/remove-cart/fixtures.json), runs four actions: add notebook (event 1), add pencil (event 2), remove notebook (event 3), and reload shop (event 4).
+
+| Event | Action | Observable fields (`cart.notebook`, `cart.pencil`) | Full snapshot (`original.js` vs `expected`) |
+| --- | --- | --- | --- |
+| 3 | `remove` (`notebook`) | `0`, `1` (matches expected) | First mismatch: `saved.notebook` is `1`, expected `0` |
+| 4 | `reload` | `1`, `1` (`cart.notebook` differs, expected `0`) | First visible mismatch: `cart.notebook` is `1`, expected `0` |
+
+After event 3 (`remove`), `original.js` returns:
+
+```json
+{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+```
+
+The expected snapshot at `expected[2]` is:
+
+```json
+{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 0, "pencil": 1 } }
+```
+
+Because `saved.notebook` diverges first at event 3, `outcomes.original` records `{ "step": 3, "path": "saved.notebook", "value": 1 }`. Recording event 4 there fails the audit because the full snapshots already differed at event 3.
+
+After event 4 (`reload`), `original.js` copies the stale `saved` state back into `cart`:
+
+```json
+{ "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+```
+
+Because `cart.notebook` first differs from `expected[3]` at event 4, [remove-cart/manifest.json](labs/remove-cart/manifest.json) sets `"target": { "action": "reload", "fields": ["cart.notebook", "cart.pencil"] }`. Detective checks for that first observable difference and accepts event 4 (`reload`). Setting `target.action` to `"remove"` fails the audit on the `example` case because no declared field differs at event 3.
 
 ### Receipt and search authoring shapes
 

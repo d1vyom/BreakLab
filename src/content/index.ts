@@ -296,6 +296,39 @@ export function validateLab(input: unknown): Lab {
   );
   const variants = ["original", ...candidates.map((c) => c.id)];
   unique([...variants, "reference"]);
+  const titleKey = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
+  const candidateTitles = new Map<string, string>();
+  candidates.forEach((c, i) => {
+    const key = titleKey(c.title);
+    const match = candidateTitles.get(key);
+    within(["candidates", i, "title"], () => {
+      check(
+        !key.endsWith(" · reviewed"),
+        `Reserved candidate title suffix "${c.title}" (conflicts with " · Reviewed")`,
+      );
+      check(
+        !match,
+        `Duplicate candidate title "${c.title}" (matches "${match}")`,
+      );
+    });
+    candidateTitles.set(key, c.id);
+  });
+  const fixtureTitles = new Map<string, string>();
+  fixtures.forEach((f, i) => {
+    const key = titleKey(f.title);
+    const match = fixtureTitles.get(key);
+    within(["fixtures", i, "title"], () => {
+      check(
+        key !== "full suite",
+        `Reserved fixture title "${f.title}" (conflicts with "Full suite")`,
+      );
+      check(
+        !match,
+        `Duplicate fixture title "${f.title}" (matches "${match}")`,
+      );
+    });
+    fixtureTitles.set(key, f.id);
+  });
   fixtures.forEach((f, i) =>
     within(["fixtures", i], () => {
       validateActions(lab, f.actions);
@@ -315,6 +348,22 @@ export function validateLab(input: unknown): Lab {
         );
     }),
   );
+  fixtures.forEach((f, i) => {
+    for (let j = 0; j < i; j++) {
+      const other = fixtures[j];
+      if (!same(other.actions, f.actions)) continue;
+      const conflict = f.expected.findIndex(
+        (state, k) => !same(state, other.expected[k]),
+      );
+      if (conflict !== -1) {
+        within(["fixtures", i, "expected", conflict], () => {
+          throw new Error(
+            `Contradicts fixture "${other.id}" on identical actions at event ${conflict + 1} (fixture "${f.id}")`,
+          );
+        });
+      }
+    }
+  });
   check(
     fixtures.some(
       (f) => f.id === lab.example && f.outcomes.original !== "pass",

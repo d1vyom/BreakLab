@@ -6,7 +6,10 @@ const DEV_SPECS = ["**/worker.spec.ts", "**/catalog.dev.spec.ts", "**/credits.de
 
 export default defineConfig({
   testDir: "./tests",
-  use: { baseURL: PREVIEW_SERVER_URL },
+  use: {
+    baseURL: PREVIEW_SERVER_URL,
+    trace: process.env.CI ? "retain-on-failure" : "off",
+  },
   webServer: [
     {
       reuseExistingServer: !process.env.CI,

@@ -158,5 +158,164 @@
       "original": "pass",
       "shared": "pass"
     }
+  },
+
+  {
+    "id": "repeated-adds-at-capacity",
+    "title": "Repeated notebook adds at capacity, then add pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 0
+      },
+      "shared": {
+        "step": 5,
+        "path": "cart.pencil",
+        "value": 1
+      }
+    }
+  },
+  {
+    "id": "remove-add-reload",
+    "title": "Remove, refill to limit, then reload",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "remove",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 19,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 19,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "shared": "pass"
+    }
   }
+
 ]

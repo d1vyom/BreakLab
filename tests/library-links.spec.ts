@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
+  "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
   "remove-cart": "The returning notebook",
   "stale-search": "Stale search",
@@ -193,6 +194,10 @@ async function completeVisited(page: Page) {
       field: "discount",
       action: { type: "subtotal", value: 50000 },
     },
+    "invalid-coupon": {
+      field: "discount",
+      action: { type: "subtotal", value: 50100 },
+    },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -227,7 +232,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.locator("article")).toHaveCount(7);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {
@@ -283,4 +288,11 @@ test("the featured completed lab names its debrief on a narrow screen", async ({
   }
   expect(names.filter((n) => n.startsWith("View debrief"))).toHaveLength(1);
   await expectUniqueNames(page, names);
+
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Resume", exact: true }),
+  ).toHaveAttribute("href", "#/lab/coupon-boundary/debrief");
 });

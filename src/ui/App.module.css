@@ -596,6 +596,11 @@ pre {
   justify-content: start;
   margin: 18px 0;
 }
+.resultStatus {
+  margin: 4px 0 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
 .filters input {
   margin-left: auto;
   width: 320px;

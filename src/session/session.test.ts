@@ -4,7 +4,15 @@ import { afterEach, test, expect, vi } from "vitest";
 import { cart } from "../content";
 import { execute } from "../runner/engine";
 import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
-import { load, save, editSource, useSession, fitsSource } from ".";
+import {
+  load,
+  save,
+  editSource,
+  useSession,
+  fitsSource,
+  prefersPlainText,
+  savePlainText,
+} from ".";
 
 const actions = cart.fixtures.find((f) => f.id === "twice")!.actions;
 const valid = { actions, field: "cart.notebook", value: "2" };
@@ -138,6 +146,73 @@ test("saves independent traces, rejects corrupted records and offers older sourc
   next.unmount();
   localStorage.setItem(localStorage.key(0)!, "{");
   expect(load(cart).source).toBe(cart.original);
+});
+test("records without a draft preview marker load as Original and keep progress", () => {
+  const p = load(cart);
+  const older = {
+    ...p,
+    source: "draft",
+    traces: { ...p.traces, developer: actions },
+    earned: { ...p.earned, developer: true },
+  };
+  save(older);
+  const k = localStorage.key(0)!;
+  expect(JSON.parse(localStorage.getItem(k)!)).not.toHaveProperty(
+    "draftPreview",
+  );
+  expect(load(cart)).toEqual(older);
+  expect(load(cart).draftPreview).toBeUndefined();
+  // An unreadable marker falls back to Original without losing the draft.
+  localStorage.setItem(k, JSON.stringify({ ...older, draftPreview: "yes" }));
+  expect(load(cart)).toEqual(older);
+});
+test("a draft preview lasts until its source changes, whatever the developer credit", () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "first" }));
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: true,
+    }),
+  );
+  expect(load(cart)).toMatchObject({ source: "first", draftPreview: true });
+  expect(load(cart).earned.developer).toBe(false);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  expect(load(cart).draftPreview).toBe(true);
+  act(() => s.result.current.update({ accepted: valid }));
+  expect(load(cart).earned.developer).toBe(false);
+  expect(load(cart).draftPreview).toBe(true);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: undefined,
+    }),
+  );
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  expect(load(cart)).toMatchObject({
+    source: "first",
+    accepted: valid,
+    earned: { developer: true },
+  });
+  expect(
+    JSON.parse(localStorage.getItem(localStorage.key(0)!)!),
+  ).not.toHaveProperty("draftPreview");
+  act(() => s.result.current.update({ draftPreview: true }));
+  act(() => s.result.current.update({ source: "second" }));
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  s.unmount();
+  expect(load(cart).source).toBe("second");
+  expect(load(cart).draftPreview).toBeUndefined();
+  expect(load(cart).traces.developer).toEqual(actions);
 });
 test("debounces draft for 300 ms and flushes on page hide", () => {
   vi.useFakeTimers();
@@ -477,5 +552,43 @@ test("reset cancels active work so late success cannot restore cleared progress"
     k.startsWith("breaklab:v1:" + cart.id + ":"),
   );
   expect(keys).toHaveLength(0);
+  s.unmount();
+});
+
+test("editor preference defaults to code and ignores unknown values", () => {
+  expect(prefersPlainText()).toBe(false);
+  savePlainText(true);
+  expect(prefersPlainText()).toBe(true);
+  savePlainText(false);
+  expect(prefersPlainText()).toBe(false);
+  localStorage.setItem("breaklab:editor", "vim");
+  expect(prefersPlainText()).toBe(false);
+});
+test("blocked storage keeps the newest editor preference over the stored one", () => {
+  savePlainText(true);
+  const blocked = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw new Error("quota");
+    });
+  savePlainText(false);
+  expect(prefersPlainText()).toBe(false);
+  // A successful write drops the in-memory copy, so it cannot leak onward.
+  blocked.mockRestore();
+  savePlainText(false);
+  expect(localStorage.getItem("breaklab:editor")).toBe("code");
+});
+test("editor preference survives reset and never raises a tab conflict", () => {
+  savePlainText(true);
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "breaklab:editor" }),
+    );
+  });
+  expect(s.result.current.status).not.toBe("conflict");
+  act(() => s.result.current.reset());
+  expect(prefersPlainText()).toBe(true);
   s.unmount();
 });

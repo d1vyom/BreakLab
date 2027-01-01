@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
 import { controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
 import type { Assertion } from "../grading/roles";
@@ -27,6 +27,14 @@ export function Steps({
 }) {
   const [selection, setSelection] = useState(0),
     [warning, setWarning] = useState("");
+  const picker = useRef<HTMLSelectElement>(null);
+  const focusAfterClear = useRef(false);
+  useLayoutEffect(() => {
+    if (focusAfterClear.current) {
+      focusAfterClear.current = false;
+      picker.current?.focus();
+    }
+  }, [test.actions.length]);
   const hintId = useId();
   const isSearch = lab.view.kind === "search";
   const describedBy =
@@ -72,7 +80,13 @@ export function Steps({
           Use replay
         </button>
         {test.actions.length > 0 && (
-          <button type="button" onClick={() => replace([])}>
+          <button
+            type="button"
+            onClick={() => {
+              focusAfterClear.current = true;
+              replace([]);
+            }}
+          >
             Clear steps
           </button>
         )}
@@ -112,6 +126,7 @@ export function Steps({
       {items.length > 0 ? (
         <div className={s.actions}>
           <select
+            ref={picker}
             aria-label="Next step"
             value={index}
             onChange={(e) => setSelection(+e.target.value)}

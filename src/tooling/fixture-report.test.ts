@@ -42,7 +42,12 @@ test("expected verdicts follow each patch's approve flag, not its ID", async () 
     candidates: [
       { ...strict, id: "lower" },
       { ...lower, id: "strict" },
-      { ...strict, id: "also-approved" },
+      {
+        ...strict,
+        id: "also-approved",
+        title: "Patch C · Also approved",
+        source: coupon.reference,
+      },
     ],
     fixtures: coupon.fixtures.map((fixture) => ({
       ...fixture,
@@ -67,6 +72,10 @@ Fixture  | original | reference | lower | strict  | also-approved
 ---------|----------|-----------|-------|---------|--------------
 boundary | fail: 3  | pass      | pass  | pass    | pass
 below    | pass     | pass      | pass  | fail: 2 | pass`);
+  expect(output).toContain(`Distinguishing fixtures (vs. reference):
+- lower: none
+- strict: below, change
+- also-approved: none`);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
@@ -74,6 +83,7 @@ test("redundant cases remain evidence even when the first mismatch moves", async
   const later = {
     ...below,
     id: "later",
+    title: "Below the minimum (later)",
     actions: [below.actions[0], ...below.actions],
     expected: [below.expected[0], ...below.expected],
     outcomes: {
