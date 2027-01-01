@@ -296,6 +296,25 @@ describe("/unassign", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("reports a rejected DELETE without commenting that the slot is free", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(shared))
+      .mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      handleAssignment(drop, githubApi("d1vyom/BreakLab", "test-token")),
+    ).rejects.toThrow("GitHub API returned HTTP 403 for /issues/23/assignees");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/23/assignees",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("sends a DELETE request naming only the commenter, even without the label", async () => {
     const fetchMock = vi
       .fn()
