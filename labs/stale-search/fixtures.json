@@ -141,6 +141,53 @@
     }
   },
   {
+    "id" : "completed-clear",
+    "title" : "Clear after completed search",
+    "actions" : [
+      {
+        "type" : "search",
+        "id" : 1,
+        "query" : "cat"
+      },
+      {
+        "type" : "deliver",
+        "id" : 1
+      },
+      {
+        "type" : "clear"
+      }
+    ],
+    "expected" : [
+      {
+        "query" : "cat",
+        "latest" : 1,
+        "pending" : [
+          {
+            "id" : 1,
+            "query" : "cat"
+          }
+        ],
+        "results" : []
+      },
+      {
+        "query" : "cat",
+        "latest" : 1,
+        "pending" : [],
+        "results" : ["cat #1"]
+      },
+      {
+        "query" : "",
+        "latest" : null,
+        "pending" : [],
+        "results" : []
+      }
+    ],
+    "outcomes" : {
+      "original" : "pass",
+      "query" : "pass"
+    }
+  },
+  {
     "id": "waiting",
     "title": "Older response while waiting",
     "actions": [
