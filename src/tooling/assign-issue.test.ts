@@ -155,11 +155,13 @@ describe("/assign", () => {
     );
   });
 
-  it("allows a third issue and assigns only the commenter", async () => {
+  it("allows a fifth issue and assigns only the commenter", async () => {
     const api = setup();
     api.listAssigned.mockResolvedValue([
       { number: 10 },
       { number: 11 },
+      { number: 12 },
+      { number: 13 },
       { number: 20, pull_request: {} },
     ]);
     await handleAssignment(event, api);
@@ -172,18 +174,20 @@ describe("/assign", () => {
     );
   });
 
-  it("counts all open issues without depending on program labels", async () => {
+  it("refuses a sixth issue even when prior assignments have different labels", async () => {
     const api = setup();
     api.listAssigned.mockResolvedValue([
-      { number: 10, labels: [{ name: "ECWoC 2027" }] },
-      { number: 20, labels: [{ name: "SWoC 2027" }] },
+      { number: 10, labels: [{ name: "woc-2027" }] },
+      { number: 20, labels: [{ name: "SWoC27" }] },
       { number: 30, labels: [] },
+      { number: 40, labels: [{ name: "self-assign" }] },
+      { number: 50, labels: [{ name: "documentation" }] },
     ]);
     await handleAssignment(event, api);
     expect(api.assign).not.toHaveBeenCalled();
     expect(api.reply).toHaveBeenCalledWith(
       23,
-      "You already have 3 or more open issues assigned (#10, #20, #30). Finish an issue or use `/unassign` on one of your issues before claiming another.\n\n" +
+      "You’ve reached the limit of 5 open issues per person. Your assigned issues include #10, #20, #30, #40, #50. Wait for a completed issue to close or use `/unassign` to free a slot before claiming another.\n\n" +
         replyFooter,
     );
   });
@@ -197,7 +201,13 @@ describe("/assign", () => {
           pull_request: {},
         })),
       )
-      .mockResolvedValueOnce([{ number: 10 }, { number: 20 }, { number: 30 }]);
+      .mockResolvedValueOnce([
+        { number: 10 },
+        { number: 20 },
+        { number: 30 },
+        { number: 40 },
+        { number: 50 },
+      ]);
     await handleAssignment(event, api);
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.assign).not.toHaveBeenCalled();

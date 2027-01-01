@@ -63,7 +63,11 @@ const instructions = {
   reviewer:
     "Run the patch against the test cases. Find a failing case to request changes or pass the full suite to approve.",
 };
-type Verdict = { passed: boolean; message: string; comparison?: TestComparison };
+type Verdict = {
+  passed: boolean;
+  message: string;
+  comparison?: TestComparison;
+};
 export function Workbench({
   lab,
   role,
@@ -462,7 +466,9 @@ export function Workbench({
               <p role="status">
                 {busy
                   ? "Restoring steps for " + variant + "…"
-                  : "Replay steps to restore the simulation for " + variant + "."}
+                  : "Replay steps to restore the simulation for " +
+                    variant +
+                    "."}
               </p>
             ) : (
               <Simulation
@@ -537,16 +543,39 @@ export function Workbench({
                 </>
               )}
               {isTest && (
-                <Steps
-                  lab={lab}
-                  test={p.test}
-                  edit={(test) => edit({ test })}
-                  copy={trace.length ? trace : p.traces.detective}
-                  example={example}
-                  expectedInputRef={expectedInputRef}
-                  expectedInvalid={expectedInvalid}
-                  expectedErrorId={expectedErrorId}
-                />
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      edit({
+                        test: p.scratch ?? {
+                          actions: [],
+                          field: lab.view.fields[0].path,
+                          value: "",
+                        },
+                        scratch: p.test,
+                      })
+                    }
+                  >
+                    Swap with scratch slot
+                  </button>
+                  <p>
+                    <small>
+                      Scratch slot: {p.scratch?.actions.length ?? 0} actions
+                    </small>
+                  </p>
+                  <Steps
+                    lab={lab}
+                    test={p.test}
+                    edit={(test) => edit({ test })}
+                    copy={trace.length ? trace : p.traces.detective}
+                    example={example}
+                    expectedInputRef={expectedInputRef}
+                    expectedInvalid={expectedInvalid}
+                    expectedErrorId={expectedErrorId}
+                  />
+                </>
               )}
               {isReview && (
                 <>
@@ -880,7 +909,9 @@ export function Workbench({
             </div>
           </div>
           {restoringReview ? (
-            <p>Events will appear when the selected patch finishes replaying.</p>
+            <p>
+              Events will appear when the selected patch finishes replaying.
+            </p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
           )}
@@ -953,9 +984,13 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
     const row = firstFailure.current;
     if (!row) return;
     row.open = true;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")
-      ?.matches;
-    row.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    const reduce = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    )?.matches;
+    row.scrollIntoView({
+      block: "center",
+      behavior: reduce ? "auto" : "smooth",
+    });
   }
   return (
     <>

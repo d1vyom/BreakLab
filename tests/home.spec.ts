@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
+import { labCount } from "./expected-labs";
 
 test("lab card headings follow the Home and directory heading levels", async ({
   page,
@@ -38,7 +39,7 @@ test("a fresh catalog shows no completed or in-progress labs", async ({
   ).toBeVisible();
   await expect(
     library.getByRole("status").filter({ hasText: "labs match your filters" }),
-  ).toHaveText("11 labs match your filters.");
+  ).toHaveText(`${labCount} labs match your filters.`);
   await page.goto("/");
   await expect(
     page.getByRole("region", { name: "Catalog progress" }),
@@ -172,7 +173,7 @@ for (const width of [1280, 390]) {
     await expectCatalogProgress();
     await expect(filter).toHaveValue("All");
     await filter.selectOption("Not started");
-    await expect(titles(page)).toHaveCount(9);
+    await expect(titles(page)).toHaveCount(labCount - 2);
     await expect(
       page.getByRole("heading", { name: "Vanishing cart", exact: true }),
     ).toBeVisible();
@@ -210,12 +211,12 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: "Reset filters" }).click();
     await expect(filter).toHaveValue("All");
     await expectFilters(page, "", "All");
-    await expect(titles(page)).toHaveCount(11);
+    await expect(titles(page)).toHaveCount(labCount);
     await expect(
       library
         .getByRole("status")
         .filter({ hasText: "labs match your filters" }),
-    ).toHaveText("11 labs match your filters.");
+    ).toHaveText(`${labCount} labs match your filters.`);
     await expectCatalogProgress();
     await expect(page.getByRole("searchbox")).toBeFocused();
     await page.keyboard.press("Shift+Tab");
@@ -421,11 +422,13 @@ test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
 test("the header resumes the role saved by the current visit", async ({
   page,
 }) => {
+  const { id, revision }: Lab = JSON.parse(
+    readFileSync("labs/coupon-boundary/manifest.json", "utf8"),
+  );
   await page.goto("/#/lab/coupon-boundary/tester");
   await page.waitForFunction(
-    () =>
-      JSON.parse(localStorage.getItem("breaklab:v1:coupon-boundary:1") ?? "{}")
-        .lastRole === "tester",
+    (key) => JSON.parse(localStorage.getItem(key) ?? "{}").lastRole === "tester",
+    `breaklab:v1:${id}:${revision}`,
   );
   const nav = page.getByRole("navigation", { name: "Main" });
   const resume = nav.getByRole("link", { name: "Resume", exact: true });
@@ -656,6 +659,40 @@ async function openCartCapacity(page: Page) {
   await expectLab(page);
 }
 
+test("active directory filters can be reset while results remain", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+  const reset = page.getByRole("button", { name: "Reset filters" });
+
+  // Initially, no filters are active.
+  await expect(reset).toHaveCount(0);
+
+  // Apply a search that still returns matching labs.
+  await search.fill("cart");
+  await expect(titles(page)).toHaveCount(4);
+  await expect(reset).toBeVisible();
+
+  // Apply another filter while results still exist.
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+
+  await expect(titles(page)).toHaveCount(3);
+  await expect(reset).toBeVisible();
+
+  // Reset all filters.
+  await reset.click();
+
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "All", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveCount(11);
+  await expect(reset).toHaveCount(0);
+});
+
 test("Back from a lab restores the directory filters without extra history entries", async ({
   page,
 }) => {
@@ -701,7 +738,7 @@ test("a reload keeps the directory filters and a new visit starts unfiltered", a
     .getByRole("link", { name: "Labs", exact: true })
     .click();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(11);
+  await expect(titles(page)).toHaveCount(labCount);
 
   await page.goBack();
   await expectLab(page);
@@ -719,7 +756,7 @@ test("Back after resetting an empty search shows every lab", async ({
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "", "All");
-  await expect(titles(page)).toHaveCount(11);
+  await expect(titles(page)).toHaveCount(labCount);
 });
 
 test("the directory ignores unusable history state", async ({ page }) => {
@@ -745,7 +782,7 @@ test("the directory ignores unusable history state", async ({ page }) => {
     await expect(
       page.getByRole("combobox", { name: "Completion" }),
     ).toHaveValue("All");
-    await expect(titles(page)).toHaveCount(11);
+    await expect(titles(page)).toHaveCount(labCount);
   }
   await openWith({ difficulty: "Retired", search: "cart" });
   await expectFilters(page, "cart", "All");
@@ -864,7 +901,7 @@ test("mobile navigation, filtered directory and recovery", async ({
   await page.getByRole("button", { name: "Easy", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(11);
+  await expect(page.locator("article")).toHaveCount(labCount);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(
@@ -879,7 +916,7 @@ test("mobile navigation, filtered directory and recovery", async ({
   await page.getByRole("searchbox").fill("no lab matches this");
   await expect(page.locator("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.locator("article")).toHaveCount(11);
+  await expect(page.locator("article")).toHaveCount(labCount);
   await expect(page.getByRole("searchbox")).toBeFocused();
   await expect(page.getByRole("searchbox")).toHaveValue("");
 });

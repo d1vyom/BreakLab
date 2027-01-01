@@ -26,7 +26,7 @@ test("workbench links to the current lab source folder", async ({ page }) => {
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
   );
-  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Revision 2", { exact: true })).toBeVisible();
 });
 
 test("titles follow keyboard navigation and browser history", async ({ page }) => {

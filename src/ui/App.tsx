@@ -17,7 +17,12 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { actionLabel, catalog, type Lab } from "../content";
-import { libraryOrders, orderLabels, orderLabs, type LibraryOrder } from "./libraryOrder";
+import {
+  libraryOrders,
+  orderLabels,
+  orderLabs,
+  type LibraryOrder,
+} from "./libraryOrder";
 import {
   load,
   onWrite,
@@ -139,7 +144,9 @@ function savedFilters() {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
     completion: completions.includes(completion) ? completion : "All",
-    order: libraryOrders.includes(order) ? (order as LibraryOrder) : "recommended",
+    order: libraryOrders.includes(order)
+      ? (order as LibraryOrder)
+      : "recommended",
   };
 }
 
@@ -159,9 +166,7 @@ function Library({ directory = false }: { directory?: boolean }) {
     search: string;
     completion: string;
     order: LibraryOrder;
-  } | null>(
-    null,
-  );
+  } | null>(null);
   const flushSave = () => {
     if (!directory || !pendingSave.current) return;
     history.replaceState(pendingSave.current, "");
@@ -219,6 +224,9 @@ function Library({ directory = false }: { directory?: boolean }) {
     saveFilters("All", "", "All");
     searchRef.current?.focus();
   };
+  const hasActiveFilters =
+    search.trim() !== "" || difficulty !== "All" || completionFilter !== "All";
+
   // The catalog order is the default; the title order sorts the filtered list.
   const ordered = orderLabs(filtered, order);
   const resultSummary = resultCountText(filtered.length);
@@ -332,7 +340,7 @@ function Library({ directory = false }: { directory?: boolean }) {
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
           {resultSummary}
-          {filtered.length === 0 && (
+          {hasActiveFilters && (
             <>
               {" "}
               <button onClick={resetFilters}>Reset filters</button>
@@ -410,7 +418,7 @@ function Library({ directory = false }: { directory?: boolean }) {
   );
 }
 export function Diff({ lab, source }: { lab: Lab; source: string }) {
-    const old = lab.original.trimEnd().split(/\r?\n/),
+  const old = lab.original.trimEnd().split(/\r?\n/),
     updated = source.trimEnd().split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
@@ -545,7 +553,7 @@ function Contribute() {
         <a href={repo + "/labels/woc-2027"}>woc-2027</a>. Post{" "}
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
-        confirmation before starting. You can hold three open issues across both
+        confirmation before starting. You can hold five open issues across both
         programs. Post <code>/unassign</code> to free a slot.
       </p>
       <h2>Inside a lab folder</h2>

@@ -220,7 +220,17 @@ test.describe("Tester file imports", () => {
     await finish();
     await expect(rows(page)).toHaveText(["1. Add pencil"]);
     await expect(expected).toHaveValue("1");
+    await expect(page.getByText(/Imported 1 step/)).toBeVisible();
     expect(await accepted()).toEqual(saved);
+  });
+
+  test("editing the draft still cancels the current import", async ({ page }) => {
+    await page.goto(tester);
+    const finish = await startSlowImport(page);
+    await button(page, "Add step").click();
+    await finish();
+    await expect(rows(page)).toHaveText(["1. Add notebook"]);
+    await expect(page.getByText("Import cancelled because the draft changed.")).toBeVisible();
   });
 
   test("a stale read error cannot hide the newer import feedback", async ({ page }) => {

@@ -25,12 +25,14 @@ twice    | pass     | pass      | pass    | pass
 invalid  | pass     | pass      | pass    | pass
 change   | pass     | pass      | fail: 5 | pass
 empty    | pass     | pass      | pass    | pass
+recovery | fail: 5  | pass      | pass    | pass
 
 Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
 Informational (identical pass/fail patterns):
+- boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
@@ -265,12 +267,22 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
           strict: "pass",
         },
       },
+      {
+        id: "recovery",
+        results: {
+          original: { failStep: 5 },
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
     ],
     distinguishingFixtures: {
       lower: ["below", "change"],
       strict: [],
     },
     identicalPatternGroups: [
+      ["boundary", "recovery"],
       ["below", "change"],
       ["twice", "invalid", "empty"],
     ],
@@ -326,7 +338,7 @@ test("an unknown fixture ID is refused with the list of IDs", async () => {
   });
   expect(status).toBe(1);
   expect(output).toBe(
-    'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty.',
+    'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty, recovery.',
   );
 });
 

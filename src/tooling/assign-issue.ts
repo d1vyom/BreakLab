@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 const pageSize = 100;
-const maxOpenIssues = 3;
+const maxOpenIssues = 5;
 const whatsAppLine =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.";
 const starLine = "Also, A star on this repository would be appreciated!";
@@ -90,9 +90,8 @@ export async function handleAssignment(
         .map((id) => "#" + id)
         .join(", ");
       return reply(
-        `You already have ${maxOpenIssues} or more open issues assigned (` +
-          examples +
-          "). Finish an issue or use `/unassign` on one of your issues before claiming another.",
+        `You’ve reached the limit of ${maxOpenIssues} open issues per person. Your assigned issues include ${examples}. ` +
+          "Wait for a completed issue to close or use `/unassign` to free a slot before claiming another.",
       );
     }
     if (items.length < pageSize) break;

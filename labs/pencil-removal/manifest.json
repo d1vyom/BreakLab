@@ -1,0 +1,55 @@
+{
+  "id": "pencil-removal",
+  "revision": 1,
+  "title": "The misplaced removal",
+  "concept": "Mapping actions to product keys",
+  "difficulty": "Intermediate",
+  "report": "I added a notebook and a pencil, then pressed Remove pencil. The notebook disappeared instead. Why?",
+  "author": {
+    "name": "Utkarsh Dwivedi",
+    "url": "https://github.com/utkdwivedi"
+  },
+  "hints": [
+    "Build a mixed cart and compare both quantities immediately after removing a pencil.",
+    "Compare the requested product key with the quantity that changed. The notebook control works, so look at how Remove pencil selects its target.",
+    "Use the selected SKU to change exactly one quantity, then save the updated cart. Check the result again after reload."
+  ],
+  "causes": [
+    {
+      "id": "wrong-key",
+      "label": "Remove pencil targets the notebook quantity rather than the selected pencil."
+    },
+    {
+      "id": "reload",
+      "label": "Reload swaps the quantities of both products."
+    },
+    {
+      "id": "underflow",
+      "label": "Remove pencil allows the pencil count to become negative."
+    }
+  ],
+  "cause": "wrong-key",
+  "reasons": [
+    {
+      "id": "unsaved",
+      "label": "It fixes the visible quantity but leaves the saved pencil count stale."
+    },
+    {
+      "id": "wrong-product",
+      "label": "It still decrements the notebook when removing a pencil."
+    },
+    {
+      "id": "sync",
+      "label": "It updates only the selected product and persists the new cart."
+    }
+  ],
+  "target": {
+    "action": "remove",
+    "fields": [
+      "cart.notebook",
+      "cart.pencil"
+    ]
+  },
+  "example": "mixed",
+  "debrief": "The action identifies the requested product with its SKU. Mapping pencil removal to the notebook changes a different cart entry even though neither quantity is negative. Use the selected key, guard against zero, and save the resulting cart. A visible-only fix can look correct until reload restores the stale saved pencil count. Test mixed carts, notebook removal as a control, and an attempted removal at zero."
+}
