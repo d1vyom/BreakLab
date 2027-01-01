@@ -8,6 +8,7 @@ import {
   load,
   save,
   editSource,
+  useSavedProgress,
   useSession,
   fitsSource,
   prefersPlainText,
@@ -186,6 +187,27 @@ test("a draft preview lasts until its source changes, whatever the developer cre
   act(() => s.result.current.update({ accepted: valid }));
   expect(load(cart).earned.developer).toBe(false);
   expect(load(cart).draftPreview).toBe(true);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: undefined,
+    }),
+  );
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  expect(load(cart)).toMatchObject({
+    source: "first",
+    accepted: valid,
+    earned: { developer: true },
+  });
+  expect(
+    JSON.parse(localStorage.getItem(localStorage.key(0)!)!),
+  ).not.toHaveProperty("draftPreview");
+  act(() => s.result.current.update({ draftPreview: true }));
   act(() => s.result.current.update({ source: "second" }));
   expect(s.result.current.progress.draftPreview).toBeUndefined();
   s.unmount();
@@ -322,6 +344,33 @@ test("blocked storage warns and retains in-session edits", () => {
   expect(s.result.current.status).toBe("session-only");
   expect(load(cart).cause).toBe("restore");
   s.unmount();
+});
+test("saved progress re-renders only when its own keys change", () => {
+  let renders = 0;
+  const h = renderHook(() => {
+    renders++;
+    useSavedProgress([cart]);
+  });
+  const fire = (key: string | null) =>
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+  localStorage.setItem("theme", "dark");
+  fire("theme");
+  expect(renders).toBe(1);
+  save({ ...load(cart), visited: 1 });
+  fire(localStorage.key(1));
+  expect(renders).toBe(2);
+  localStorage.clear();
+  fire(null);
+  expect(renders).toBe(3);
+  h.unmount();
+});
+test("saved progress tolerates blocked storage", () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  const h = renderHook(() => useSavedProgress([cart]));
+  act(() => void window.dispatchEvent(new StorageEvent("storage")));
+  h.unmount();
 });
 test("navigation flushes pending source before loading the new role", () => {
   const s = renderHook(
