@@ -669,6 +669,8 @@ test("active directory filters can be reset while results remain", async ({
 
   // Initially, no filters are active.
   await expect(reset).toHaveCount(0);
+  await expect(titles(page).first()).toBeVisible();
+  const unfilteredTitles = await titles(page).allTextContents();
 
   // Apply a search that still returns matching labs.
   await search.fill("cart");
@@ -689,7 +691,7 @@ test("active directory filters can be reset while results remain", async ({
   await expect(
     page.getByRole("button", { name: "All", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(titles(page)).toHaveCount(11);
+  await expect(titles(page)).toHaveText(unfilteredTitles);
   await expect(reset).toHaveCount(0);
 });
 
