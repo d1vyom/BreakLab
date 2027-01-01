@@ -1,4 +1,12 @@
 import { readFileSync } from "node:fs";
+import {
+  claimMarker,
+  expireAssignments,
+  expiryNotice,
+  type ClaimIssue,
+  type ExpiryApi,
+  type LinkedPull,
+} from "./assignment-expiry.ts";
 
 const pageSize = 100;
 const maxOpenIssues = 5;
@@ -59,8 +67,17 @@ export async function handleAssignment(
 
   const { number } = issue;
   const { login } = comment.user;
-  const reply = (body: string) =>
-    api.reply(number, [body, whatsAppLine, starLine].join("\n\n"));
+  const reply = (body: string, claimed = false) =>
+    api.reply(
+      number,
+      [
+        body,
+        ...(command === "/assign" ? [expiryNotice] : []),
+        whatsAppLine,
+        starLine,
+        ...(claimed ? [claimMarker(login)] : []),
+      ].join("\n\n"),
+    );
   const current = await api.getIssue(number);
   if (command === "/unassign") {
     if (current.state !== "open") return reply("This issue is closed.");
@@ -108,17 +125,57 @@ export async function handleAssignment(
           login +
           ". Please share your approach here before opening a PR."
       : "GitHub could not assign you to this issue. Please ask a maintainer for help.",
+    confirmed,
   );
 }
 
-export function githubApi(repository: string, token: string): AssignmentApi {
+type LinkedResponse = {
+  errors?: unknown[];
+  data?: {
+    repository: {
+      issue: {
+        timelineItems: {
+          nodes: ({ source?: LinkedPull; subject?: LinkedPull } | null)[];
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        };
+      } | null;
+    } | null;
+  };
+};
+
+const linkedQuery = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(first: 100, after: $after, itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT]) {
+        nodes {
+          ... on CrossReferencedEvent { source { ...LinkedPull } }
+          ... on ConnectedEvent { subject { ...LinkedPull } }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+fragment LinkedPull on PullRequest {
+  author { login }
+  repository { nameWithOwner }
+  state
+  createdAt
+}`;
+
+export function githubApi(
+  repository: string,
+  token: string,
+): AssignmentApi & ExpiryApi {
   async function request<T>(
     path: string,
     body?: object,
     method = body ? "POST" : "GET",
   ): Promise<T> {
     const response = await fetch(
-      "https://api.github.com/repos/" + repository + path,
+      path === "/graphql"
+        ? "https://api.github.com/graphql"
+        : "https://api.github.com/repos/" + repository + path,
       {
         method,
         headers: {
@@ -137,8 +194,48 @@ export function githubApi(repository: string, token: string): AssignmentApi {
     return (await response.json()) as T;
   }
 
+  async function pages<T>(path: string) {
+    const separator = path.includes("?") ? "&" : "?";
+    const records: T[] = [];
+    for (let page = 1; ; page++) {
+      const items = await request<T[]>(
+        `${path}${separator}per_page=${pageSize}&page=${page}`,
+      );
+      records.push(...items);
+      if (items.length < pageSize) return records;
+    }
+  }
+
   return {
-    getIssue: (number) => request<Issue>("/issues/" + number),
+    getIssue: (number) => request<ClaimIssue>("/issues/" + number),
+    listClaimableIssues: () =>
+      pages<ClaimIssue>("/issues?state=open&labels=self-assign&assignee=%2A"),
+    listComments: (number) => pages(`/issues/${number}/comments`),
+    listEvents: (number) => pages(`/issues/${number}/events`),
+    async listLinkedPulls(number) {
+      const [owner, name] = repository.split("/");
+      const pulls: LinkedPull[] = [];
+      let after: string | null = null;
+      for (;;) {
+        const result: LinkedResponse = await request<LinkedResponse>(
+          "/graphql",
+          {
+            query: linkedQuery,
+            variables: { owner, name, number, after },
+          },
+        );
+        const timeline = result.data?.repository?.issue?.timelineItems;
+        if (result.errors?.length || !timeline)
+          throw Error(`Could not verify linked pull requests for #${number}`);
+        for (const node of timeline.nodes) {
+          const pull = node?.source ?? node?.subject;
+          if (pull?.repository && pull.state) pulls.push(pull);
+        }
+        if (!timeline.pageInfo.hasNextPage) return pulls;
+        after = timeline.pageInfo.endCursor;
+        if (!after) throw Error(`Missing timeline cursor for #${number}`);
+      }
+    },
     listAssigned: (login, page) => {
       const params = new URLSearchParams({
         state: "open",
@@ -169,7 +266,8 @@ export function githubApi(repository: string, token: string): AssignmentApi {
 }
 
 if (import.meta.main) {
-  const { GH_TOKEN, GITHUB_EVENT_PATH, GITHUB_REPOSITORY } = process.env;
+  const { GH_TOKEN, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REPOSITORY } =
+    process.env;
   if (
     !GH_TOKEN ||
     !GITHUB_EVENT_PATH ||
@@ -179,8 +277,14 @@ if (import.meta.main) {
       "GitHub Actions context and repository token are required.",
     );
   }
-  const event = JSON.parse(
-    readFileSync(GITHUB_EVENT_PATH, "utf8"),
-  ) as AssignmentEvent;
-  await handleAssignment(event, githubApi(GITHUB_REPOSITORY, GH_TOKEN));
+  const api = githubApi(GITHUB_REPOSITORY, GH_TOKEN);
+  if (GITHUB_EVENT_NAME === "schedule") {
+    const released = await expireAssignments(api, new Date());
+    console.log(`Released ${released} expired assignment(s).`);
+  } else {
+    const event = JSON.parse(
+      readFileSync(GITHUB_EVENT_PATH, "utf8"),
+    ) as AssignmentEvent;
+    await handleAssignment(event, api);
+  }
 }

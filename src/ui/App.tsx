@@ -554,7 +554,8 @@ function Contribute() {
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold five open issues across both
-        programs. Post <code>/unassign</code> to free a slot.
+        programs. Open a linked pull request within three days to keep a new
+        claim, or post <code>/unassign</code> to free a slot.
       </p>
       <h2>Inside a lab folder</h2>
       <p>
