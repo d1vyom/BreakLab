@@ -4,7 +4,16 @@ import { afterEach, test, expect, vi } from "vitest";
 import { cart } from "../content";
 import { execute } from "../runner/engine";
 import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
-import { load, save, editSource, useSession, fitsSource } from ".";
+import {
+  load,
+  save,
+  editSource,
+  useSavedProgress,
+  useSession,
+  fitsSource,
+  prefersPlainText,
+  savePlainText,
+} from ".";
 
 const actions = cart.fixtures.find((f) => f.id === "twice")!.actions;
 const valid = { actions, field: "cart.notebook", value: "2" };
@@ -178,6 +187,27 @@ test("a draft preview lasts until its source changes, whatever the developer cre
   act(() => s.result.current.update({ accepted: valid }));
   expect(load(cart).earned.developer).toBe(false);
   expect(load(cart).draftPreview).toBe(true);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: undefined,
+    }),
+  );
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  expect(load(cart)).toMatchObject({
+    source: "first",
+    accepted: valid,
+    earned: { developer: true },
+  });
+  expect(
+    JSON.parse(localStorage.getItem(localStorage.key(0)!)!),
+  ).not.toHaveProperty("draftPreview");
+  act(() => s.result.current.update({ draftPreview: true }));
   act(() => s.result.current.update({ source: "second" }));
   expect(s.result.current.progress.draftPreview).toBeUndefined();
   s.unmount();
@@ -314,6 +344,33 @@ test("blocked storage warns and retains in-session edits", () => {
   expect(s.result.current.status).toBe("session-only");
   expect(load(cart).cause).toBe("restore");
   s.unmount();
+});
+test("saved progress re-renders only when its own keys change", () => {
+  let renders = 0;
+  const h = renderHook(() => {
+    renders++;
+    useSavedProgress([cart]);
+  });
+  const fire = (key: string | null) =>
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+  localStorage.setItem("theme", "dark");
+  fire("theme");
+  expect(renders).toBe(1);
+  save({ ...load(cart), visited: 1 });
+  fire(localStorage.key(1));
+  expect(renders).toBe(2);
+  localStorage.clear();
+  fire(null);
+  expect(renders).toBe(3);
+  h.unmount();
+});
+test("saved progress tolerates blocked storage", () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  const h = renderHook(() => useSavedProgress([cart]));
+  act(() => void window.dispatchEvent(new StorageEvent("storage")));
+  h.unmount();
 });
 test("navigation flushes pending source before loading the new role", () => {
   const s = renderHook(
@@ -523,5 +580,43 @@ test("reset cancels active work so late success cannot restore cleared progress"
     k.startsWith("breaklab:v1:" + cart.id + ":"),
   );
   expect(keys).toHaveLength(0);
+  s.unmount();
+});
+
+test("editor preference defaults to code and ignores unknown values", () => {
+  expect(prefersPlainText()).toBe(false);
+  savePlainText(true);
+  expect(prefersPlainText()).toBe(true);
+  savePlainText(false);
+  expect(prefersPlainText()).toBe(false);
+  localStorage.setItem("breaklab:editor", "vim");
+  expect(prefersPlainText()).toBe(false);
+});
+test("blocked storage keeps the newest editor preference over the stored one", () => {
+  savePlainText(true);
+  const blocked = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw new Error("quota");
+    });
+  savePlainText(false);
+  expect(prefersPlainText()).toBe(false);
+  // A successful write drops the in-memory copy, so it cannot leak onward.
+  blocked.mockRestore();
+  savePlainText(false);
+  expect(localStorage.getItem("breaklab:editor")).toBe("code");
+});
+test("editor preference survives reset and never raises a tab conflict", () => {
+  savePlainText(true);
+  const s = renderHook(() => useSession(cart, "developer"));
+  act(() => s.result.current.update({ source: "mine" }));
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "breaklab:editor" }),
+    );
+  });
+  expect(s.result.current.status).not.toBe("conflict");
+  act(() => s.result.current.reset());
+  expect(prefersPlainText()).toBe(true);
   s.unmount();
 });

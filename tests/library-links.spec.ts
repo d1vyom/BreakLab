@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
+  "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
   "premature-search-result": "The result arrived early",
   "remove-cart": "The returning notebook",
@@ -196,6 +197,11 @@ async function completeVisited(page: Page) {
       action: { type: "subtotal", value: 50000 },
       value: "50",
     },
+    "invalid-coupon": {
+      field: "discount",
+      action: { type: "subtotal", value: 50100 },
+      value: "0",
+    },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -296,4 +302,11 @@ test("the featured completed lab names its debrief on a narrow screen", async ({
   }
   expect(names.filter((n) => n.startsWith("View debrief"))).toHaveLength(1);
   await expectUniqueNames(page, names);
+
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Resume", exact: true }),
+  ).toHaveAttribute("href", "#/lab/coupon-boundary/debrief");
 });

@@ -1,0 +1,9 @@
+[
+  {
+    "id": "reject-all",
+    "title": "Patch A · Reject every coupon",
+    "approve": false,
+    "reason": "blocks-valid",
+    "pitfall": "Returning zero for every code stops INVALID from earning a discount, but it also rejects the legitimate SAVE10 coupon."
+  }
+]

@@ -36,10 +36,12 @@ export function Steps({
     }
   }, [test.actions.length]);
   const hintId = useId();
-  const isSearch = lab.view.kind === "search";
+  // Only a first-result field reads a blank answer as "no result".
+  const allowsBlank =
+    lab.view.fields.find((f) => f.path === test.field)?.format === "first";
   const describedBy =
     [
-      isSearch ? hintId : undefined,
+      allowsBlank ? hintId : undefined,
       expectedInvalid ? expectedErrorId : undefined,
     ]
       .filter(Boolean)
@@ -172,14 +174,14 @@ export function Steps({
         <input
           ref={expectedInputRef}
           maxLength={120}
-          required={!isSearch}
+          required={!allowsBlank}
           aria-invalid={expectedInvalid ? "true" : undefined}
           aria-describedby={describedBy}
           value={test.value}
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {isSearch && <small id={hintId}>Leave blank for no result.</small>}
+      {allowsBlank && <small id={hintId}>Leave blank for no result.</small>}
     </>
   );
 }

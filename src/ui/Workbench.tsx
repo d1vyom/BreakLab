@@ -19,6 +19,8 @@ import type { Lab } from "../content";
 import {
   useSession,
   fitsSource,
+  prefersPlainText,
+  savePlainText,
   roles,
   type Role,
   type Progress,
@@ -81,7 +83,7 @@ export function Workbench({
   } = useSession(lab, role);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]);
-  const [plain, setPlain] = useState(false),
+  const [plain, setPlain] = useState(prefersPlainText),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
@@ -127,6 +129,7 @@ export function Workbench({
       }
     }
     setPlain(!plain);
+    savePlainText(!plain);
   }
   useEffect(() => {
     if (status === "session-only") {
@@ -311,7 +314,7 @@ export function Workbench({
     if (isDev && snapshot().status === "saving") update({});
     const code = isDev ? p.source : source;
     void execute(async () => {
-      if (isDev) setResults([]);
+      setResults([]);
       const cases = await operate(
         (_, signal) =>
           suite(
@@ -329,12 +332,16 @@ export function Workbench({
       if (!cases) return;
       setResults(cases);
       if (isDev) {
+        const passedCount = cases.filter((r) => r.passed).length;
+        const totalCount = cases.length;
         const passed = cases.every((r) => r.passed);
+        const summary = `${passedCount} of ${totalCount} checks passed.`;
+
         finish({
           passed,
           message: passed
-            ? "Every check passed."
-            : "Some checks failed. Inspect the first mismatch below.",
+            ? `Every check passed. ${summary}`
+            : `Some checks failed. ${summary} Inspect the first mismatch below.`,
         });
       }
     });
@@ -600,15 +607,26 @@ export function Workbench({
                   <ArrowRight />
                 </button>
                 {isDev && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void play(trace.length ? trace : example, true)
-                    }
-                  >
-                    Try draft
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, true)
+                      }
+                    >
+                      Try draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, false)
+                      }
+                    >
+                      Try original
+                    </button>
+                  </>
                 )}
                 {hints < 3 && (
                   <button
