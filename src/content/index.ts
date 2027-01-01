@@ -25,6 +25,8 @@ const candidate = z.strictObject({
   reason: id,
   pitfall: prose,
 });
+// ₹1,00,000. A lesson needs far less, so a larger amount is most likely a typo.
+const MAX_SUBTOTAL = 10_000_000;
 const schema = z.strictObject({
   id,
   revision: z.int().positive(),
@@ -57,6 +59,11 @@ const schema = z.strictObject({
   reference: source,
   view: z.strictObject({
     kind: z.enum(["shop", "receipt", "search"]),
+    subtotals: z
+      .array(z.int().positive().max(MAX_SUBTOTAL))
+      .min(2)
+      .max(10)
+      .optional(),
     initial: record,
     fields: z
       .array(
@@ -108,11 +115,6 @@ const requestId = count.min(1);
 const query = z.enum(["ca", "cat"]);
 const states = {
   shop: z.strictObject({ cart: quantities, saved: quantities }),
-  receipt: z.strictObject({
-    subtotal: z.literal([49900, 50000, 50100]),
-    code: z.enum(["", "SAVE10", "INVALID"]),
-    discount: z.int().min(0).max(50100),
-  }),
   search: z.strictObject({
     query: query.or(z.literal("")),
     latest: requestId.nullable(),
@@ -132,20 +134,42 @@ const actions = {
     command("reload"),
     command("clear"),
   ]),
-  receipt: z.union([
-    command("subtotal").extend({ value: states.receipt.shape.subtotal }),
-    command("code").extend({ value: z.enum(["SAVE10", "INVALID"]) }),
-    command("apply"),
-  ]),
   search: z.union([command("search").extend({ query }), command("clear")]),
 };
+// For receipt labs that do not list their own amounts.
+const DEFAULT_SUBTOTALS = [49900, 50000, 50100];
+function receiptShapes(subtotals: number[]) {
+  const subtotal = z.literal(subtotals);
+  const largest = Math.max(...subtotals);
+  return {
+    state: z.strictObject({
+      subtotal,
+      code: z.enum(["", "SAVE10", "INVALID"]),
+      discount: z.int().min(0).max(largest),
+    }),
+    action: z.union([
+      command("subtotal").extend({ value: subtotal }),
+      command("code").extend({ value: z.enum(["SAVE10", "INVALID"]) }),
+      command("apply"),
+    ]),
+  };
+}
+// States are checked on every render, and building the shapes takes much longer
+// than using them. So each list of amounts builds its own only once.
+const receipts = new WeakMap<number[], ReturnType<typeof receiptShapes>>();
+function shapes({ view: { kind, subtotals = DEFAULT_SUBTOTALS } }: Lab) {
+  if (kind !== "receipt") return { state: states[kind], action: actions[kind] };
+  if (!receipts.has(subtotals))
+    receipts.set(subtotals, receiptShapes(subtotals));
+  return receipts.get(subtotals)!;
+}
 const formats: Record<string, Record<string, string>> = {
   shop: { "cart.notebook": "quantity", "cart.pencil": "quantity" },
   receipt: { discount: "rupees" },
   search: { results: "first", "results.length": "count" },
 };
 export function validateState(lab: Lab, state: State) {
-  states[lab.view.kind].parse(state);
+  shapes(lab).state.parse(state);
 }
 export function observe(
   lab: Lab,
@@ -167,6 +191,12 @@ export function observe(
       ];
     }),
   );
+}
+// Rupees with paise need both decimals: 50.10, not 50.1.
+export function formatObserved(value: string | number) {
+  return typeof value === "string" || Number.isInteger(value)
+    ? JSON.stringify(value)
+    : value.toFixed(2);
 }
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -254,6 +284,17 @@ export function validateLab(input: unknown): Lab {
   );
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
+  within(["view", "subtotals"], () =>
+    check(
+      !view.subtotals || view.kind === "receipt",
+      "Only receipt labs have subtotals",
+    ),
+  );
+  view.subtotals?.forEach((amount, i, amounts) =>
+    within(["view", "subtotals", i], () =>
+      check(amounts.indexOf(amount) === i, `Duplicate amount ${amount}`),
+    ),
+  );
   within(["view", "initial"], () => validateState(lab, view.initial));
   view.controls.forEach((c, i) => {
     const previous = view.controls.slice(0, i);
@@ -264,7 +305,7 @@ export function validateLab(input: unknown): Lab {
       ),
     );
     within(["view", "controls", i, "action"], () => {
-      actions[view.kind].parse(c.action);
+      shapes(lab).action.parse(c.action);
       const match = previous.find((other) => same(other.action, c.action));
       if (match)
         throw new Error(`Duplicate control action matching "${match.label}"`);

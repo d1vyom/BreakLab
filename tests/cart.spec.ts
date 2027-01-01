@@ -205,7 +205,7 @@ test("a conflicted reviewer tab replays its trace on its own patch", async ({
   await button(page, "SAVE10").click();
   await expect(evidence).toContainText("1. SAVE10");
   await button(page, "Apply").click();
-  await expect(discount).toHaveText("₹49.9");
+  await expect(discount).toHaveText("₹49.90");
 
   const other = await context.newPage();
   await other.goto(reviewer);
@@ -219,7 +219,7 @@ test("a conflicted reviewer tab replays its trace on its own patch", async ({
   await roles.getByRole("link", { name: /Reviewer/ }).click();
   await expect(evidence).toContainText("2. Apply");
   await expect(app.getByText("Patch A · Shift the threshold")).toBeVisible();
-  await expect(discount).toHaveText("₹49.9");
+  await expect(discount).toHaveText("₹49.90");
 });
 
 test("an open Library refreshes when another tab saves progress", async ({

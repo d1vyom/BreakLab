@@ -1,4 +1,5 @@
 import {
+  formatObserved,
   observe,
   same,
   validateActions,
@@ -116,8 +117,8 @@ export async function checkTest(
   const passed = original !== value && reference === value;
   const format = lab.view.fields.find((f) => f.path === test.field)?.format;
   function display(result: string | number) {
-    if (format === "rupees") return "₹" + result;
-    return result === "" ? "No results" : JSON.stringify(result);
+    if (format === "rupees") return "₹" + formatObserved(result);
+    return result === "" ? "No results" : formatObserved(result);
   }
   return {
     passed,

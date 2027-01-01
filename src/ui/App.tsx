@@ -15,7 +15,7 @@ import {
   ListChecks,
   GitPullRequest,
 } from "lucide-react";
-import { catalog, type Lab } from "../content";
+import { catalog, formatObserved, type Lab } from "../content";
 import {
   load,
   onWrite,
@@ -358,8 +358,8 @@ function Debrief({ lab }: { lab: Lab }) {
               <p>
                 <strong>Expected value:</strong>{" "}
                 <code>
-                  {field?.format === "rupees" && expected !== undefined
-                    ? "₹" + String(expected)
+                  {field?.format === "rupees" && typeof expected === "number"
+                    ? "₹" + formatObserved(expected)
                     : field?.format === "first" && expected === ""
                       ? "No results"
                       : String(expected ?? "")}

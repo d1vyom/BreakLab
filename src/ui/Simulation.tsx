@@ -5,7 +5,7 @@ import {
   Search,
   ReceiptText,
 } from "lucide-react";
-import { controls, observe, same, type Lab } from "../content";
+import { controls, formatObserved, observe, same, type Lab } from "../content";
 import type { Action, State } from "../runner/engine";
 import s from "./App.module.css";
 
@@ -16,7 +16,7 @@ export function actionLabel(lab: Lab, actions: Action[], i: number) {
   );
 }
 export function formatRupees(paise: number) {
-  return "₹" + paise / 100;
+  return "₹" + formatObserved(paise / 100);
 }
 export function Simulation({
   lab,
@@ -164,8 +164,8 @@ export function Evidence({
               <span key={f.path}>
                 {f.label}{" "}
                 <code>
-                  {JSON.stringify(before[f.path])} →{" "}
-                  {JSON.stringify(after[f.path])}
+                  {formatObserved(before[f.path])} →{" "}
+                  {formatObserved(after[f.path])}
                 </code>
               </span>
             ))}

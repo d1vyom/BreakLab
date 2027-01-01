@@ -128,7 +128,7 @@ test("receipt applies once per subtotal and resets when code changes", async ({
   for (const [amount, total] of [
     ["499", "499"],
     ["500", "500"],
-    ["501", "450.9"],
+    ["501", "450.90"],
   ]) {
     await button(page, "₹" + amount).click();
     await button(page, "Apply").click();

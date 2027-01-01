@@ -203,11 +203,35 @@ State fields for a receipt lab:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
+| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted, unless the view [lists its own amounts](#other-subtotal-amounts). |
 | `code` | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three state values are permitted, and `""` is not a valid `code` action value. There is no typed input. |
-| `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
+| `discount` | number | Discount in paise, from `0` to the largest permitted subtotal. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
 
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+
+##### Other subtotal amounts
+
+A lesson about other amounts, such as one paisa below a minimum order, lists them under `subtotals` in `view.json`:
+
+```json
+{
+  "kind": "receipt",
+  "subtotals": [49999, 50000, 50001],
+  "initial": { "subtotal": 49999, "code": "", "discount": 0 },
+  "fields": [{ "path": "discount", "label": "Discount", "format": "rupees" }],
+  "controls": [
+    { "label": "₹499.99", "action": { "type": "subtotal", "value": 49999 } },
+    { "label": "₹500", "action": { "type": "subtotal", "value": 50000 } },
+    { "label": "₹500.01", "action": { "type": "subtotal", "value": 50001 } },
+    { "label": "SAVE10", "action": { "type": "code", "value": "SAVE10" } },
+    { "label": "Apply", "action": { "type": "apply" } }
+  ]
+}
+```
+
+List 2 to 10 different amounts in whole paise, each from `1` to `10000000` (₹1,00,000). The start state, the subtotal buttons and every snapshot in `fixtures.json` may then use only these amounts. Without the list, a receipt lab keeps `49900`, `50000` and `50100`. Shop and search labs cannot have one.
+
+Round percentages to whole paise in `step`. 10% of `50001` is `5000.1`, which is not a valid `discount`, so use `Math.round(state.subtotal / 10)`.
 
 #### Translating fixture discounts into Tester assertions
 
@@ -265,10 +289,10 @@ Testers enter a whole number for it, including `0`. A blank answer means "no res
 
 #### Checklist for receipt and search labs
 
-1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
+1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind. For receipt amounts other than ₹499, ₹500 and ₹501, add a `subtotals` list.
 2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first` or `count`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
 3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
-4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
+4. Keep money in integer paise, round percentages to whole paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
 ### Validate and submit
