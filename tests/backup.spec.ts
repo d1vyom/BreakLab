@@ -125,6 +125,29 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   expect(await stored(page)).toBe(before);
 });
 
+test("a repaired file with the same name can be opened after an error", async ({
+  page,
+}) => {
+  await draft(page, "safe");
+  const file = await backup(page);
+  const before = await stored(page);
+  const alert = section(page).getByRole("alert");
+  const input = section(page).getByLabel("Open a backup");
+
+  await open(page, file.subarray(0, file.length / 2));
+  await expect(alert).toContainText("incomplete");
+  await expect(input).toHaveValue("");
+  await expect(alert).toBeVisible();
+  expect(await stored(page)).toBe(before);
+
+  await open(page, file);
+  await expect(section(page).getByRole("status")).toContainText(
+    "Nothing has changed yet",
+  );
+  await expect(alert).toBeHidden();
+  expect(await stored(page)).toBe(before);
+});
+
 test("progress changed in another tab after the preview is not overwritten", async ({
   page,
   context,

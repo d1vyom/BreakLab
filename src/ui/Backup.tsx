@@ -85,6 +85,8 @@ export function Backup({ labs }: { labs: Lab[] }) {
       );
     } catch (e) {
       if (turn !== opening.current) return;
+      // Browsers report no change when the same file is picked again.
+      if (file.current) file.current.value = "";
       setError(
         (e instanceof Error ? e.message : String(e)) + " Nothing was changed.",
       );
