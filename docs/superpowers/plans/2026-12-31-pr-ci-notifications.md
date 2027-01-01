@@ -40,6 +40,22 @@ The [policy payload](../../../.github/policies/pr-notifications.json) records th
 gh api repos/d1vyom/BreakLab/actions/policies/45423
 ```
 
+To find out whether the setting and the payload still agree, a repository administrator can run this at any time:
+
+```sh
+npm run check-policy
+```
+
+It looks the policy up by name and compares its enforcement, workflow scope, rules and allowed events with the payload on your current branch. It only reads, through your own [GitHub CLI](https://cli.github.com) login, and never changes the setting or the file.
+
+| Exit code | Meaning | What to do |
+| --- | --- | --- |
+| 0 | Both sides match | Nothing |
+| 1 | They differ, or there is not exactly one live policy with that name | Decide which side is right and update the other by hand |
+| 2 | The check could not run, for example without administrator access | Fix the cause and run it again; this says nothing about drift |
+
+Do not add this to a workflow. Reading policies needs administrator access, and Actions should not hold such a credential.
+
 If the policy is missing, check for a replacement in the repository's policy list before restoring it from the repository root:
 
 ```sh

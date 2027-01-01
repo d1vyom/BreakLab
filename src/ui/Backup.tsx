@@ -93,6 +93,8 @@ export function Backup({ labs }: { labs: Lab[] }) {
       );
     } catch (e) {
       if (turn !== opening.current) return;
+      // Browsers report no change when the same file is picked again.
+      if (file.current) file.current.value = "";
       setError(
         (e instanceof Error ? e.message : String(e)) + " Nothing was changed.",
       );
@@ -141,6 +143,17 @@ export function Backup({ labs }: { labs: Lab[] }) {
       {saved.length ? (
         <fieldset>
           <legend>Labs to back up</legend>
+          <div className={s.actions}>
+            <button type="button" onClick={() => setSkipped([])}>
+              Select all
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkipped(saved.map((lab) => lab.id))}
+            >
+              Deselect all
+            </button>
+          </div>
           {saved.map((lab) => (
             <label key={lab.id}>
               <input
