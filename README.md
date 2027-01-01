@@ -134,12 +134,3 @@ Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CO
 ## License
 
 BreakLab is released under the [MIT License](LICENSE).
-
-## A good first lab session
-
-1. Start as the **Detective** and reproduce the bug before you look at any code.
-2. Switch to the **Tester** role and write a regression case that fails on the buggy version.
-3. Fix the code as the **Developer**, then run your regression case again.
-4. Finish as the **Reviewer** and check whether the test evidence really supports the fix.
-
-Completing all four roles unlocks the debrief for that lab.
