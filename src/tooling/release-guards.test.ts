@@ -1,6 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -17,6 +18,7 @@ import {
   expect,
   it,
 } from "vitest";
+import { bashPreflight } from "./bash-preflight";
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -278,7 +280,7 @@ function runPromotion(context: Context, state: MockState): CommandResult | null 
 }
 
 beforeAll(() => {
-  execFileSync("bash", ["--version"], { stdio: "ignore" });
+  bashPreflight();
   mockRoot = mkdtempSync(join(tmpdir(), "breaklab-release-"));
   for (const name of ["gh.log", "curl.log", "sleep.log", "github-output"]) {
     writeFileSync(join(mockRoot, name), "");
@@ -515,4 +517,49 @@ describe("production promotion workflow guards", () => {
       ),
     ).toHaveLength(1);
   });
+});
+
+describe("release version build asset", () => {
+  const viteBin = join(repositoryRoot, "node_modules", "vite", "bin", "vite.js");
+  const syntheticSha = "0123456789abcdef0123456789abcdef01234567";
+
+  function runIsolatedBuild(commitSha?: string) {
+    const outDir = mkdtempSync(join(tmpdir(), "breaklab-version-"));
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "production" };
+    if (commitSha === undefined) delete env.VERCEL_GIT_COMMIT_SHA;
+    else env.VERCEL_GIT_COMMIT_SHA = commitSha;
+
+    try {
+      const result = spawnSync(
+        process.execPath,
+        [viteBin, "build", "--outDir", outDir, "--emptyOutDir"],
+        { cwd: repositoryRoot, env, encoding: "utf8", timeout: 30_000 },
+      );
+      const versionPath = join(outDir, "version.txt");
+      return {
+        status: result.status,
+        output: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ?? ""}`,
+        hasIndex: existsSync(join(outDir, "index.html")),
+        version: existsSync(versionPath)
+          ? readFileSync(versionPath, "utf8")
+          : null,
+      };
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }
+
+  it("emits version.txt with the exact VERCEL_GIT_COMMIT_SHA", () => {
+    const build = runIsolatedBuild(syntheticSha);
+    expect(build.status, build.output).toBe(0);
+    expect(build.hasIndex).toBe(true);
+    expect(build.version).toBe(syntheticSha);
+  }, 30_000);
+
+  it("omits version.txt when VERCEL_GIT_COMMIT_SHA is unset", () => {
+    const build = runIsolatedBuild();
+    expect(build.status, build.output).toBe(0);
+    expect(build.hasIndex).toBe(true);
+    expect(build.version).toBeNull();
+  }, 30_000);
 });

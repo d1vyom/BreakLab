@@ -1,0 +1,53 @@
+{
+  "id": "receipt-reset-basket",
+  "revision": 1,
+  "author": {
+    "name": "Vedika Singh",
+    "url": "https://github.com/Vedika-1807"
+  },
+  "title": "Apply resets the basket",
+  "difficulty": "Intermediate",
+  "concept": "Derived state",
+  "report": "SAVE10 gives 10% off orders of ₹500 or more. Why did Apply give ₹0 off at ₹501?",
+  "hints": [
+    "Check what Apply writes to subtotal as well as discount when you apply SAVE10 at ₹501.",
+    "Compare the full state snapshot after Apply at ₹501 against Apply with no code at the default ₹499 subtotal.",
+    "Look for an update that writes the default subtotal back before or during the discount calculation."
+  ],
+  "causes": [
+    {
+      "id": "code",
+      "label": "Apply ignores SAVE10."
+    },
+    {
+      "id": "reset",
+      "label": "Apply resets the subtotal to the default before computing the discount."
+    },
+    {
+      "id": "threshold",
+      "label": "The minimum order threshold is higher than ₹500."
+    }
+  ],
+  "cause": "reset",
+  "reasons": [
+    {
+      "id": "default-calc",
+      "label": "It preserves the displayed subtotal but still calculates the discount from the default ₹499."
+    },
+    {
+      "id": "input-kept",
+      "label": "It keeps the current subtotal input and derives the discount from that same subtotal."
+    },
+    {
+      "id": "invalid",
+      "label": "It applies a discount even when no valid code is set."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "save10-at-501",
+  "debrief": "Updating derived state (discount) should never overwrite or ignore the input state (subtotal) used to compute it. In the original code, Apply resets subtotal back to the default 49900 paise before checking eligibility, so SAVE10 at ₹501 produces ₹0 off and loses the basket value. A tempting patch that restores subtotal in the returned state—while still calculating from 49900—looks right on the subtotal field but still gives the wrong discount. Full state snapshots after every action catch both the lost input and the stale calculation."
+}
+

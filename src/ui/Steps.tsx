@@ -1,9 +1,37 @@
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useEffect,
+  type ChangeEvent,
+  type RefObject,
+} from "react";
 import { ArrowUp, ArrowDown, X } from "lucide-react";
-import { actionLabel, controls, MAX_ACTIONS, validateActions, type Lab } from "../content";
+import {
+  actionLabel,
+  controls,
+  MAX_ACTIONS,
+  validateActions,
+  type Lab,
+} from "../content";
+import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
 import type { Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import s from "./App.module.css";
+
+type FocusTarget = {
+  index: number;
+  button: "up" | "down" | "remove" | "picker";
+};
+
+const expectedHints: Partial<
+  Record<Lab["view"]["fields"][number]["format"], string>
+> = {
+  quantity: "Enter the number of items.",
+  rupees: "Enter an amount in rupees, without the ₹ sign.",
+  first: "Leave blank for no result.",
+};
 
 export function Steps({
   lab,
@@ -25,27 +53,63 @@ export function Steps({
   expectedErrorId?: string;
 }) {
   const [selection, setSelection] = useState(0),
-    [warning, setWarning] = useState("");
-  const picker = useRef<HTMLSelectElement>(null);
+    [insertAt, setInsertAt] = useState<number | null>(null),
+    [warning, setWarning] = useState(""),
+    [importStatus, setImportStatus] = useState(""),
+    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
+  const pickerRef = useRef<HTMLSelectElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
     if (focusAfterClear.current) {
       focusAfterClear.current = false;
-      picker.current?.focus();
+      pickerRef.current?.focus();
     }
   }, [test.actions.length]);
   const hintId = useId();
-  const isSearch = lab.view.kind === "search";
+  const format = lab.view.fields.find((f) => f.path === test.field)?.format;
+  // Only a first-result field reads a blank answer as "no result".
+  const allowsBlank = format === "first";
+  const hint = format && expectedHints[format];
   const describedBy =
-    [
-      isSearch ? hintId : undefined,
-      expectedInvalid ? expectedErrorId : undefined,
-    ]
+    [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
-  const items = controls(lab, test.actions);
+  const position = Math.min(insertAt ?? test.actions.length, test.actions.length);
+  const atLimit = test.actions.length >= MAX_ACTIONS;
+  const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
-  function replace(actions: Action[]) {
+  const upRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const downRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // After a render triggered by a move or remove, focus the intended target.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    const { index: idx, button } = pendingFocus;
+    if (button === "picker" || idx < 0 || idx >= test.actions.length) {
+      if (pickerRef.current) {
+        pickerRef.current.focus();
+      } else if (addButtonRef.current) {
+        addButtonRef.current.focus();
+      }
+      setPendingFocus(null);
+      return;
+    }
+    let target: HTMLButtonElement | null = null;
+    if (button === "up") target = upRefs.current[idx];
+    else if (button === "down") target = downRefs.current[idx];
+    else if (button === "remove") target = removeRefs.current[idx];
+    if (target) {
+      target.focus();
+    } else if (upRefs.current[idx]) {
+      upRefs.current[idx]!.focus();
+    }
+    setPendingFocus(null);
+  }, [pendingFocus, test.actions.length]);
+
+  function replace(actions: Action[]): boolean {
     try {
       validateActions(lab, actions);
     } catch (e) {
@@ -53,17 +117,75 @@ export function Steps({
         (e as Error).message +
           ". Keep requests in order and deliver each only once after searching.",
       );
-      return;
+      return false;
     }
     edit({ ...test, actions });
     setSelection(0);
+    setInsertAt(null);
     setWarning("");
+    setImportStatus("");
+    return true;
+  }
+  async function importFile(e: ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setImportStatus("");
+      setWarning(
+        `File exceeds the ${MAX_IMPORT_BYTES / 1024} KiB import limit.`,
+      );
+      return;
+    }
+    try {
+      const actions = parseImportedCase(lab, await file.text());
+      edit({ ...test, actions, value: "", event: undefined });
+      setSelection(0);
+      setInsertAt(null);
+      setWarning("");
+      setImportStatus(
+        `Imported ${actions.length} ${actions.length === 1 ? "step" : "steps"}. Enter an expected value and submit to check.`,
+      );
+      expectedInputRef?.current?.focus();
+    } catch (error) {
+      setImportStatus("");
+      setWarning(error instanceof Error ? error.message : String(error));
+    }
   }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
     const item = actions.splice(i, 1)[0];
     if (d) actions.splice(i + d, 0, item);
-    replace(actions);
+
+    let focus: FocusTarget;
+    if (d !== 0) {
+      const newIndex = i + d;
+      if (d === -1) {
+        focus =
+          newIndex === 0
+            ? { index: newIndex, button: "down" }
+            : { index: newIndex, button: "up" };
+      } else {
+        focus =
+          newIndex === actions.length - 1
+            ? { index: newIndex, button: "up" }
+            : { index: newIndex, button: "down" };
+      }
+    } else {
+      const targetIndex = i < actions.length ? i : i - 1;
+      if (targetIndex >= 0 && targetIndex < actions.length) {
+        const button: "up" | "down" | "remove" =
+          targetIndex < actions.length - 1 ? "down" : "remove";
+        focus = { index: targetIndex, button };
+      } else {
+        focus = { index: -1, button: "picker" };
+      }
+    }
+
+    if (replace(actions)) {
+      setPendingFocus(focus);
+    }
   }
   return (
     <>
@@ -77,6 +199,17 @@ export function Steps({
           onClick={() => replace(copy)}
         >
           Use replay
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept="application/json,.json"
+          aria-label="Import test case JSON"
+          hidden
+          onChange={(e) => void importFile(e)}
+        />
+        <button type="button" onClick={() => importRef.current?.click()}>
+          Import JSON
         </button>
         {test.actions.length > 0 && (
           <button
@@ -98,6 +231,9 @@ export function Steps({
             </span>
             <button
               type="button"
+              ref={(el) => {
+                upRefs.current[i] = el;
+              }}
               aria-label={"Move step " + (i + 1) + " up"}
               disabled={!i}
               onClick={() => move(i, -1)}
@@ -106,6 +242,9 @@ export function Steps({
             </button>
             <button
               type="button"
+              ref={(el) => {
+                downRefs.current[i] = el;
+              }}
               aria-label={"Move step " + (i + 1) + " down"}
               disabled={i === test.actions.length - 1}
               onClick={() => move(i, 1)}
@@ -114,6 +253,9 @@ export function Steps({
             </button>
             <button
               type="button"
+              ref={(el) => {
+                removeRefs.current[i] = el;
+              }}
               aria-label={"Remove step " + (i + 1)}
               onClick={() => move(i, 0)}
             >
@@ -125,7 +267,24 @@ export function Steps({
       {items.length > 0 ? (
         <div className={s.actions}>
           <select
-            ref={picker}
+            aria-label="Insert position"
+            value={position}
+            onChange={(e) => {
+              const at = +e.target.value;
+              setInsertAt(at === test.actions.length ? null : at);
+              setSelection(0);
+              setWarning("");
+            }}
+          >
+            <option value={test.actions.length}>Append</option>
+            {test.actions.map((_, i) => (
+              <option key={i} value={i}>
+                Before step {i + 1}
+              </option>
+            ))}
+          </select>
+          <select
+            ref={pickerRef}
             aria-label="Next step"
             value={index}
             onChange={(e) => setSelection(+e.target.value)}
@@ -137,14 +296,19 @@ export function Steps({
             ))}
           </select>
           <button
+            ref={addButtonRef}
             type="button"
-            onClick={() => replace([...test.actions, items[index].action])}
+            onClick={() => {
+              const actions = test.actions.slice();
+              actions.splice(position, 0, items[index].action);
+              replace(actions);
+            }}
           >
             Add step
           </button>
         </div>
       ) : (
-        test.actions.length >= MAX_ACTIONS && (
+        atLimit && (
           <p role="status">
             Step limit reached ({MAX_ACTIONS} actions max). Remove a step or use
             Clear steps to add another.
@@ -152,6 +316,22 @@ export function Steps({
         )
       )}
       {warning && <p role="alert">{warning}</p>}
+      {importStatus && <p role="status">{importStatus}</p>}
+      {test.actions.length > 1 && (
+        <label>
+          Event
+          <select
+            value={Math.min(test.event ?? test.actions.length, test.actions.length)}
+            onChange={(e) => edit({ ...test, event: +e.target.value })}
+          >
+            {test.actions.map((_, i) => (
+              <option key={i} value={i + 1}>
+                After step {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Field
         <select
@@ -171,14 +351,14 @@ export function Steps({
         <input
           ref={expectedInputRef}
           maxLength={120}
-          required={!isSearch}
+          required={!allowsBlank}
           aria-invalid={expectedInvalid ? "true" : undefined}
           aria-describedby={describedBy}
           value={test.value}
           onChange={(e) => edit({ ...test, value: e.target.value })}
         />
       </label>
-      {isSearch && <small id={hintId}>Leave blank for no result.</small>}
+      {hint && <small id={hintId}>{hint}</small>}
     </>
   );
 }

@@ -5,7 +5,7 @@ import {
   Search,
   ReceiptText,
 } from "lucide-react";
-import { actionLabel, controls, observe, type Lab } from "../content";
+import { actionLabel, controls, observe, receiptTotal, type Lab } from "../content";
 import type { Action, State } from "../runner/engine";
 import s from "./App.module.css";
 
@@ -96,10 +96,7 @@ export function Simulation({
             Discount <b>{formatRupees(Number(state.discount))}</b>
           </div>
           <div>
-            Total{" "}
-            <b>
-              {formatRupees(Number(state.subtotal) - Number(state.discount))}
-            </b>
+            Total <b>{formatRupees(receiptTotal(state))}</b>
           </div>
         </div>
       ) : (
@@ -120,11 +117,20 @@ export function Simulation({
           </div>
           <div>
             Results{" "}
-            <b>
-              {(state.results as string[]).length
-                ? (state.results as string[]).join(", ")
-                : "No results"}
-            </b>
+            {(state.results as string[]).length === 0 ? (
+              <b>No results</b>
+            ) : (state.results as string[]).length === 1 ? (
+              <b>{(state.results as string[])[0]}</b>
+            ) : (
+              <details className={s.resultList}>
+                <summary>{(state.results as string[]).length} results</summary>
+                <ul>
+                  {(state.results as string[]).map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         </div>
       )}

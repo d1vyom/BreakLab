@@ -1,0 +1,44 @@
+name: PR notifications
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'd1vyom/BreakLab' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event == 'pull_request' &&
+          (github.event.workflow_run.conclusion == 'failure' ||
+           github.event.workflow_run.conclusion == 'timed_out')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: breaklab-pr-notifications
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      # Use the trusted revision that supplied this workflow, even if main moves.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Notify PR authors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node src/tooling/pr-notifications.ts

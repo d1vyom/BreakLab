@@ -16,9 +16,19 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { actionLabel, catalog, type Lab } from "../content";
-import { load, onWrite, roles, type Role, type Progress } from "../session";
+import { libraryOrders, orderLabels, orderLabs, type LibraryOrder } from "./libraryOrder";
+import {
+  load,
+  onWrite,
+  roles,
+  useSavedProgress,
+  type Role,
+  type Progress,
+} from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
+import { Backup } from "./Backup";
+import { ExportTest } from "./ExportTest";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
 import s from "./App.module.css";
@@ -111,48 +121,85 @@ function recentLab() {
 }
 
 const difficulties = ["All", ...new Set(labs.map((l) => l.difficulty))];
+const completions = ["All", "Not started", "In progress", "Completed"];
+function completion(lab: Lab) {
+  const p = load(lab);
+  const earned = roles.filter((role) => p.earned[role]).length;
+  return earned === 0
+    ? "Not started"
+    : earned === roles.length
+      ? "Completed"
+      : "In progress";
+}
 // Filters stay on the history entry so Back restores them; new visits show all.
 function savedFilters() {
-  const { difficulty, search } = history.state ?? {};
+  const { difficulty, search, completion, order } = history.state ?? {};
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
+    completion: completions.includes(completion) ? completion : "All",
+    order: libraryOrders.includes(order) ? (order as LibraryOrder) : "recommended",
   };
 }
 
 function Library({ directory = false }: { directory?: boolean }) {
+  useSavedProgress(labs);
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
-  const savedAt = useRef(0);
-  // Spaced out: past the browser's replaceState limit, Chromium ignores link clicks.
+  const [completionFilter, setCompletionFilter] = useState(
+    saved?.completion ?? "All",
+  );
+  const [order, setOrder] = useState<LibraryOrder>(
+    saved?.order ?? "recommended",
+  );
+  const pendingSave = useRef<{
+    difficulty: string;
+    search: string;
+    completion: string;
+    order: LibraryOrder;
+  } | null>(
+    null,
+  );
+  const flushSave = () => {
+    if (!directory || !pendingSave.current) return;
+    history.replaceState(pendingSave.current, "");
+    pendingSave.current = null;
+  };
+  const saveFilters = (
+    nextDifficulty: string,
+    nextSearch: string,
+    nextCompletion: string,
+    nextOrder: LibraryOrder = order,
+  ) => {
+    if (!directory) return;
+    pendingSave.current = {
+      difficulty: nextDifficulty,
+      search: nextSearch,
+      completion: nextCompletion,
+      order: nextOrder,
+    };
+    queueMicrotask(flushSave);
+  };
   useEffect(() => {
     if (!directory) return;
-    const save = () => history.replaceState({ difficulty, search }, "");
-    const timer = setTimeout(
-      () => {
-        savedAt.current = Date.now();
-        save();
-      },
-      Math.max(0, savedAt.current + 200 - Date.now()),
-    );
-    // A link or reload can leave before the timer fires.
     const follow = ({ target }: MouseEvent) => {
-      if (target instanceof Element && target.closest("a")) save();
+      if (target instanceof Element && target.closest("a")) flushSave();
     };
     window.addEventListener("click", follow, true);
-    window.addEventListener("beforeunload", save);
+    window.addEventListener("beforeunload", flushSave);
     return () => {
-      clearTimeout(timer);
+      flushSave();
       window.removeEventListener("click", follow, true);
-      window.removeEventListener("beforeunload", save);
+      window.removeEventListener("beforeunload", flushSave);
     };
-  }, [directory, difficulty, search]);
+  }, [directory]);
   const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
+      (completionFilter === "All" || completionFilter === completion(l)) &&
       [l.title, l.concept, l.author.name, l.report].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ),
@@ -160,9 +207,14 @@ function Library({ directory = false }: { directory?: boolean }) {
   const resetFilters = () => {
     setSearch("");
     setDifficulty("All");
+    setCompletionFilter("All");
+    saveFilters("All", "", "All");
     searchRef.current?.focus();
   };
+  // The catalog order is the default; the title order sorts the filtered list.
+  const ordered = orderLabs(filtered, order);
   const resultSummary = resultCountText(filtered.length);
+  const CardHeading = directory ? "h2" : "h3";
   return (
     <section
       className={directory ? s.directory : s.gallery}
@@ -187,22 +239,69 @@ function Library({ directory = false }: { directory?: boolean }) {
           <button
             key={d}
             aria-pressed={d === difficulty}
-            onClick={() => setDifficulty(d)}
+            onClick={() => {
+              setDifficulty(d);
+              saveFilters(d, search, completionFilter);
+            }}
           >
             {d}
           </button>
         ))}
+        {directory && (
+          <label>
+            Completion{" "}
+            <select
+              value={completionFilter}
+              onChange={(e) => setCompletionFilter(e.target.value)}
+              aria-describedby="completion-help"
+            >
+              {completions.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {directory && (
+          <label>
+            Order{" "}
+            <select
+              value={order}
+              onChange={(e) => {
+                const next = e.target.value as LibraryOrder;
+                setOrder(next);
+                saveFilters(difficulty, search, completionFilter, next);
+              }}
+            >
+              {libraryOrders.map((value) => (
+                <option key={value} value={value}>
+                  {orderLabels[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {directory && (
           <input
             ref={searchRef}
             type="search"
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
+            aria-describedby="lab-search-help"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              saveFilters(difficulty, e.target.value, completionFilter);
+            }}
           />
         )}
       </div>
+      {directory && (
+        <p id="completion-help">
+          Not started: no earned roles, including visited labs. In progress: 1–3
+          roles. Completed: all 4 roles.
+        </p>
+      )}
+      {directory && <p id="lab-search-help">Search by lab, topic or author.</p>}
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
           {resultSummary}
@@ -222,7 +321,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         )
       )}
       <div className={s.cards}>
-        {filtered.map((lab) => {
+        {ordered.map((lab) => {
           const p = load(lab);
           const target = !next(p)
             ? "debrief"
@@ -246,9 +345,9 @@ function Library({ directory = false }: { directory?: boolean }) {
                 {lab.concept}
                 <span>{lab.difficulty}</span>
               </div>
-              <h2>
+              <CardHeading>
                 <a href={link(lab, target)}>{lab.title}</a>
-              </h2>
+              </CardHeading>
               <div className={s.byline}>
                 <Author lab={lab} />
               </div>
@@ -275,6 +374,7 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
+      {directory && <Backup labs={labs} />}
     </section>
   );
 }
@@ -303,6 +403,7 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   );
 }
 function Debrief({ lab }: { lab: Lab }) {
+  useSavedProgress(labs);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
@@ -352,6 +453,7 @@ function Debrief({ lab }: { lab: Lab }) {
                       : String(expected ?? "")}
                 </code>
               </p>
+              <ExportTest key={lab.id} lab={lab} accepted={accepted} />
             </>
           )}
           <Diff lab={lab} source={lab.reference} />
@@ -408,8 +510,8 @@ function Contribute() {
       </div>
       <h2>Join an existing issue</h2>
       <p>
-        Explore <a href={repo + "/labels/ECWoC%202027"}>ECWoC 2027</a> or{" "}
-        <a href={repo + "/labels/SWoC%202027"}>SWoC 2027</a>. Post{" "}
+        Explore <a href={repo + "/labels/SWoC27"}>SWoC27</a> or{" "}
+        <a href={repo + "/labels/woc-2027"}>woc-2027</a>. Post{" "}
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold three open issues across both
@@ -528,11 +630,20 @@ function resumeTarget() {
   return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
 }
 
+function onProgress(listener: () => void) {
+  const stop = onWrite(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    stop();
+    window.removeEventListener("storage", listener);
+  };
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const resume = useSyncExternalStore(onWrite, resumeTarget);
+  const resume = useSyncExternalStore(onProgress, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);

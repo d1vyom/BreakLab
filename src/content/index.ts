@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Action, State, Json } from "../runner/engine";
 
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
+export const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
 const label = z.string().trim().min(1).max(120);
 const prose = z.string().trim().min(1).max(600);
 const source = z
@@ -57,13 +57,19 @@ const schema = z.strictObject({
   reference: source,
   view: z.strictObject({
     kind: z.enum(["shop", "receipt", "search"]),
+    queries: z
+      .array(z.string().regex(/^[a-z]{1,20}$/))
+      .min(2)
+      .max(6)
+      .refine((q) => new Set(q).size === q.length, "Duplicate query")
+      .optional(),
     initial: record,
     fields: z
       .array(
         z.strictObject({
           path: label,
           label,
-          format: z.enum(["quantity", "rupees", "first"]),
+          format: z.enum(["quantity", "rupees", "first", "count"]),
         }),
       )
       .min(1)
@@ -105,7 +111,12 @@ export type Lab = z.infer<typeof schema>;
 const count = z.int().min(0).max(20);
 const quantities = z.strictObject({ notebook: count, pencil: count });
 const requestId = count.min(1);
-const query = z.enum(["ca", "cat"]);
+const query = z.string().regex(/^[a-z]{1,20}$/);
+function checkQuery(lab: Lab, value: unknown) {
+  const allowed = lab.view.queries ?? ["ca", "cat"];
+  if (!allowed.includes(value as string))
+    throw new Error(`Unknown query "${String(value)}"`);
+}
 const states = {
   shop: z.strictObject({ cart: quantities, saved: quantities }),
   receipt: z.strictObject({
@@ -141,11 +152,22 @@ const actions = {
 };
 const formats: Record<string, Record<string, string>> = {
   shop: { "cart.notebook": "quantity", "cart.pencil": "quantity" },
-  receipt: { discount: "rupees" },
-  search: { results: "first" },
+  receipt: { discount: "rupees", total: "rupees" },
+  search: { results: "first", "results.length": "count" },
 };
+export function receiptTotal(state: State): number {
+  return Number(state.subtotal) - Number(state.discount);
+}
 export function validateState(lab: Lab, state: State) {
   states[lab.view.kind].parse(state);
+  if (lab.view.kind === "search") {
+    const { query, pending } = state as {
+      query: string;
+      pending: { query: string }[];
+    };
+    if (query) checkQuery(lab, query);
+    pending.forEach((request) => checkQuery(lab, request.query));
+  }
 }
 export function observe(
   lab: Lab,
@@ -154,9 +176,10 @@ export function observe(
   validateState(lab, state);
   return Object.fromEntries(
     lab.view.fields.map(({ path, format }) => {
-      const value = path
-        .split(".")
-        .reduce<Json>((v, k) => (v as State)[k], state);
+      const value =
+        lab.view.kind === "receipt" && path === "total"
+          ? receiptTotal(state)
+          : path.split(".").reduce<Json>((v, k) => (v as State)[k], state);
       return [
         path,
         format === "first"
@@ -261,7 +284,16 @@ export function validateLab(input: unknown): Lab {
   );
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
+  check(view.kind === "search" || !view.queries, "Only search labs take queries");
   within(["view", "initial"], () => validateState(lab, view.initial));
+  if (view.kind === "search")
+    within(["view", "initial", "pending"], () =>
+      check(
+        Array.isArray(view.initial.pending) &&
+          view.initial.pending.length === 0,
+        "Initial pending requests cannot be delivered before the first search action",
+      ),
+    );
   view.controls.forEach((c, i) => {
     const previous = view.controls.slice(0, i);
     within(["view", "controls", i, "label"], () =>
@@ -272,6 +304,8 @@ export function validateLab(input: unknown): Lab {
     );
     within(["view", "controls", i, "action"], () => {
       actions[view.kind].parse(c.action);
+      if (view.kind === "search" && c.action.type === "search")
+        checkQuery(lab, c.action.query);
       const match = previous.find((other) => same(other.action, c.action));
       if (match)
         throw new Error(`Duplicate control action matching "${match.label}"`);
@@ -303,6 +337,39 @@ export function validateLab(input: unknown): Lab {
   );
   const variants = ["original", ...candidates.map((c) => c.id)];
   unique([...variants, "reference"]);
+  const titleKey = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
+  const candidateTitles = new Map<string, string>();
+  candidates.forEach((c, i) => {
+    const key = titleKey(c.title);
+    const match = candidateTitles.get(key);
+    within(["candidates", i, "title"], () => {
+      check(
+        !key.endsWith(" · reviewed"),
+        `Reserved candidate title suffix "${c.title}" (conflicts with " · Reviewed")`,
+      );
+      check(
+        !match,
+        `Duplicate candidate title "${c.title}" (matches "${match}")`,
+      );
+    });
+    candidateTitles.set(key, c.id);
+  });
+  const fixtureTitles = new Map<string, string>();
+  fixtures.forEach((f, i) => {
+    const key = titleKey(f.title);
+    const match = fixtureTitles.get(key);
+    within(["fixtures", i, "title"], () => {
+      check(
+        key !== "full suite",
+        `Reserved fixture title "${f.title}" (conflicts with "Full suite")`,
+      );
+      check(
+        !match,
+        `Duplicate fixture title "${f.title}" (matches "${match}")`,
+      );
+    });
+    fixtureTitles.set(key, f.id);
+  });
   fixtures.forEach((f, i) =>
     within(["fixtures", i], () => {
       validateActions(lab, f.actions);
@@ -325,14 +392,18 @@ export function validateLab(input: unknown): Lab {
   fixtures.forEach((f, i) => {
     for (let j = 0; j < i; j++) {
       const other = fixtures[j];
-      if (!same(other.actions, f.actions)) continue;
-      const conflict = f.expected.findIndex(
-        (state, k) => !same(state, other.expected[k]),
-      );
+      let conflict = -1;
+      for (let k = 0; k < Math.min(f.actions.length, other.actions.length); k++) {
+        if (!same(f.actions[k], other.actions[k])) break;
+        if (!same(f.expected[k], other.expected[k])) {
+          conflict = k;
+          break;
+        }
+      }
       if (conflict !== -1) {
         within(["fixtures", i, "expected", conflict], () => {
           throw new Error(
-            `Contradicts fixture "${other.id}" on identical actions at event ${conflict + 1} (fixture "${f.id}")`,
+            `Contradicts fixture "${other.id}" on shared actions at event ${conflict + 1} (fixture "${f.id}")`,
           );
         });
       }

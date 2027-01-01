@@ -9,6 +9,26 @@ test("direct role links identify the role and lab", async ({ page }) => {
   }
 });
 
+test("workbench links to the current lab source folder", async ({ page }) => {
+  const source = page.getByRole("link", { name: "View lab source", exact: true });
+
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://github.com/D1VYOM/BreakLab/tree/main/labs/vanishing-cart",
+  );
+  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+
+  await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
+  );
+  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+});
+
 test("titles follow keyboard navigation and browser history", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/#/lab/vanishing-cart/detective");

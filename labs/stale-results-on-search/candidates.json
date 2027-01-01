@@ -1,0 +1,9 @@
+[
+  {
+    "id": "hide-delivered",
+    "title": "Clear results on every transition",
+    "approve": false,
+    "reason": "hides-delivered",
+    "pitfall": "Clearing results on delivery hides the valid answer when request #1 arrives for a single search."
+  }
+]
