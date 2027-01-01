@@ -431,6 +431,9 @@ export function Workbench({
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
         </a>
+        <span>
+          Lab ID: <code>{lab.id}</code>
+        </span>
       </p>
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
@@ -462,7 +465,9 @@ export function Workbench({
               <p role="status">
                 {busy
                   ? "Restoring steps for " + variant + "…"
-                  : "Replay steps to restore the simulation for " + variant + "."}
+                  : "Replay steps to restore the simulation for " +
+                    variant +
+                    "."}
               </p>
             ) : (
               <Simulation
@@ -880,7 +885,9 @@ export function Workbench({
             </div>
           </div>
           {restoringReview ? (
-            <p>Events will appear when the selected patch finishes replaying.</p>
+            <p>
+              Events will appear when the selected patch finishes replaying.
+            </p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
           )}
