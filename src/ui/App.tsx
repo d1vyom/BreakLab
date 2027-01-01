@@ -545,7 +545,7 @@ function Contribute() {
         <a href={repo + "/labels/woc-2027"}>woc-2027</a>. Post{" "}
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
-        confirmation before starting. You can hold three open issues across both
+        confirmation before starting. You can hold five open issues across both
         programs. Post <code>/unassign</code> to free a slot.
       </p>
       <h2>Inside a lab folder</h2>
