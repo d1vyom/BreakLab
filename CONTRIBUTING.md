@@ -455,7 +455,25 @@ npm run --silent report -- coupon-boundary --format markdown --fixture below
 The Markdown format also works with `--folder <path>`, which audits the whole
 external lab.
 
-On an unknown ID, unknown flag, or failed audit, the CLI writes the error message to stderr, emits nothing to stdout, and exits nonzero.
+### Exit codes
+
+The fixture report CLI uses the following exit codes:
+
+- `0` — The report completed successfully. The report is written to stdout.
+- `1` — The report failed because of invalid arguments, an unknown lab or fixture ID, an invalid folder or lab, or a failed fixture audit. The error message is written to stderr, and stdout remains empty.
+
+These exit codes apply to both regular lab reports and external folder reports using `--folder`.
+
+Shell scripts can check the exit status directly:
+
+```sh
+if npm run --silent report -- coupon-boundary --json; then
+  echo "Fixture report succeeded"
+else
+  echo "Fixture report failed"
+  exit 1
+fi
+```
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
