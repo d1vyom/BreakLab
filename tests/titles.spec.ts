@@ -35,10 +35,14 @@ test("workbench displays the correct lab ID at mobile width", async ({
   await page.setViewportSize({ width: 375, height: 800 });
 
   await page.goto("/#/lab/vanishing-cart/detective");
-  await expect(page.getByText("Lab ID: vanishing-cart")).toBeVisible();
+  await expect(
+    page.getByText("Lab ID: vanishing-cart", { exact: true }),
+  ).toBeVisible();
 
   await page.goto("/#/lab/coupon-boundary/detective");
-  await expect(page.getByText("Lab ID: coupon-boundary")).toBeVisible();
+  await expect(
+    page.getByText("Lab ID: coupon-boundary", { exact: true }),
+  ).toBeVisible();
 });
 
 test("titles follow keyboard navigation and browser history", async ({ page }) => {
