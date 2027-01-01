@@ -95,6 +95,7 @@ Playwright starts a development server on port `5317` and a fresh production pre
 
 ### Troubleshooting
 
+- **The release-guard preflight cannot run Bash.** Run `bash --version` in the same terminal as `npm test`. On Windows, run `where.exe bash` or `Get-Command bash -All | Format-Table Name,Source,CommandType` to identify the resolved executable. Install Git for Windows or enable WSL, add the working Bash executable to `PATH`, open a new terminal and repeat the check.
 - **A browser executable is missing.** Run `npx playwright install` again after dependency updates. On Linux use `npx playwright install --with-deps` for required system libraries.
 - **A test sees old content.** Stop other servers on 5317 and 5318 before running the browser suite.
 - **The JavaScript engine won't load.** Serve the app over HTTP locally or HTTPS in production. Check that the worker and WASM files load from the same origin. Opening `dist/index.html` directly will fail.

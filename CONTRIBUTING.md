@@ -332,6 +332,12 @@ For behavior changes, first agree on the expected result and write a regression 
 
 The production promotion guard tests read and execute the shell steps from `.github/workflows/checks.yml` with mocked `gh`, `curl` and `sleep` commands. They are offline and fast, but require Bash on `PATH` (`Git Bash` supplies it on Windows). They do not use credentials, real branches, or network requests.
 
+If the release-guard suite reports a Bash preflight failure, run `bash --version`
+from the same terminal used for `npm test`. On Windows, `where.exe bash` shows
+every executable PowerShell resolves; `Get-Command bash -All` also lists Bash
+entries with their source. Install Git for Windows or enable WSL, ensure the
+working executable is on `PATH`, open a new terminal and repeat `bash --version`.
+
 Fork the repository, branch from current `main` and submit one focused PR to `d1vyom/BreakLab:main`. Link the issue, include test results and disclose checks you skipped. Keep dependency and workflow changes separate. Never include tokens or private data.
 
 Review covers reproducibility, teaching value, accessible interactions, safety and automated checks. Address comments in the same PR. After merge, try another role or help reproduce someone else's report.
