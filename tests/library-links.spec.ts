@@ -5,6 +5,7 @@ const labs = {
   "coupon-boundary": "Coupon boundary",
   "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
+  "replace-cart-item": "The replaced cart",
   "remove-cart": "The returning notebook",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
@@ -202,6 +203,10 @@ async function completeVisited(page: Page) {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
     },
+    "replace-cart-item": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+    },
     "remove-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -232,7 +237,7 @@ async function completeVisited(page: Page) {
 
 test("unvisited lab actions name the role and lab", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.locator("article")).toHaveCount(7);
+  await expect(page.locator("article")).toHaveCount(8);
 
   const names = [];
   for (const [id, title] of Object.entries(labs)) {

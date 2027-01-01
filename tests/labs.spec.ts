@@ -66,6 +66,13 @@ for (const lab of [
     value: "cat #2",
     reviews: [["query", "reject", "repeat"]],
   },
+  {
+    id: "replace-cart-item",
+    steps: ["Add notebook", "Add pencil"],
+    cause: "replace",
+    value: "1",
+    reviews: [["one-each", "reject", "one"]],
+  },
 ]) {
   test(
     lab.id + " earns all roles with independent evidence",
