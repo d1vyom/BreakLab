@@ -108,8 +108,26 @@ for (const lab of [
         await page
           .getByRole("combobox", { name: "Reason" })
           .selectOption(reason);
+
+        if (lab.id === coupon && patch === "strict") {
+        
+          await page.getByLabel("Test case").selectOption("boundary");
+
+
+          await runEvidence(page);
+          await button(page, "Submit review").click();
+
+          await expect(
+            page.getByText("Approval needs a passing full suite."),
+          ).toBeVisible();
+          await expect(page).not.toHaveURL(/debrief$/);
+          
+          await page.getByLabel("Test case").selectOption("");
+        }
+
         await runEvidence(page);
         await button(page, "Submit review").click();
+
         if (patch === "lower")
           await expect(page.getByText(/Select another patch/)).toBeVisible();
       }
