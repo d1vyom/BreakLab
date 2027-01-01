@@ -556,6 +556,24 @@ for (const exit of ["a header link", "a reload", "Back"]) {
   });
 }
 
+test("same-document Back keeps a filter changed in the current history entry", async ({
+  page,
+}) => {
+  await page.goto("/#/");
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart");
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#\/labs$/);
+  await page.goForward();
+  await expectFilters(page, "cart", "All");
+  await expect(titles(page)).toHaveText([
+    "Vanishing cart",
+    "Cart at capacity",
+    "The half-restored order",
+    "The replaced cart",
+  ]);
+});
+
 test("fast typing saves the latest search without flooding browser history", async ({
   page,
 }) => {
@@ -585,7 +603,7 @@ test("fast typing saves the latest search without flooding browser history", asy
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "cart", "All");
-  await expect(titles(page)).toHaveCount(3);
+  await expect(titles(page)).toHaveCount(4);
   expect(
     await page.evaluate(() => (window as Window & { saves?: number }).saves),
   ).toBeLessThan(100);
