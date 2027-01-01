@@ -19,6 +19,8 @@ import type { Lab } from "../content";
 import {
   useSession,
   fitsSource,
+  sourceByteLength,
+  SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
   roles,
@@ -382,6 +384,12 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
+      <p className={s.meta}>
+        <span>Revision {lab.revision}</span>
+        <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
+          View lab source
+        </a>
+      </p>
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
           <button key={t} onClick={() => jump(t)}>
@@ -687,7 +695,11 @@ export function Workbench({
                   stale={results.length > 0 && results[0].source !== p.source}
                 />
                 <div className={s.bar}>
-                  <small>Escape then Tab to leave the editor.</small>
+                  <small>
+                    Escape then Tab to leave the editor. Draft size:{" "}
+                    {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
+                    (16 KiB limit).
+                  </small>
                   <button onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>

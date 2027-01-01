@@ -242,6 +242,7 @@ function Library({ directory = false }: { directory?: boolean }) {
             type="search"
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
+            aria-describedby="lab-search-help"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -253,6 +254,7 @@ function Library({ directory = false }: { directory?: boolean }) {
           roles. Completed: all 4 roles.
         </p>
       )}
+      {directory && <p id="lab-search-help">Search by lab, topic or author.</p>}
       {directory ? (
         <div role="status" aria-live="polite" className={s.resultStatus}>
           {resultSummary}

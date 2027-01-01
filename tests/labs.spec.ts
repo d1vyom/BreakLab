@@ -167,13 +167,25 @@ test("Clear keeps the pending request deliverable and the empty result testable"
   await page.goto("/#/lab/vanishing-cart/tester");
   const quantity = page.getByLabel("Expected value");
   await expect(quantity).toHaveAttribute("required", "");
-  await expect(quantity).not.toHaveAttribute("aria-describedby");
+  await expect(quantity).toHaveAccessibleDescription(
+    "Enter the number of items.",
+  );
+  await expect(
+    page.getByText("Enter the number of items.", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 
   await page.goto("/#/lab/" + coupon + "/tester");
   const discount = page.getByLabel("Expected value");
   await expect(discount).toHaveAttribute("required", "");
-  await expect(discount).not.toHaveAttribute("aria-describedby");
+  await expect(discount).toHaveAccessibleDescription(
+    "Enter an amount in rupees, without the ₹ sign.",
+  );
+  await expect(
+    page.getByText("Enter an amount in rupees, without the ₹ sign.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 });
 

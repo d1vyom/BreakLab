@@ -670,10 +670,8 @@ test("invalid quantity expected value marks, describes, and focuses input", asyn
   );
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-invalid", "true");
-  const describedBy = await input.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
-    "Add steps and enter a valid expected value for this field.",
+  await expect(input).toHaveAccessibleDescription(
+    "Enter the number of items. Add steps and enter a valid expected value for this field.",
   );
 
   // Repeated invalid submission restores focus again.
@@ -685,7 +683,7 @@ test("invalid quantity expected value marks, describes, and focuses input", asyn
   // Changing expected value clears stale invalid state.
   await input.fill("2");
   await expect(input).not.toHaveAttribute("aria-invalid", "true");
-  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+  await expect(input).toHaveAccessibleDescription("Enter the number of items.");
 });
 
 test("invalid rupee expected value marks, describes, and focuses input", async ({
@@ -702,10 +700,8 @@ test("invalid rupee expected value marks, describes, and focuses input", async (
   );
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-invalid", "true");
-  const describedBy = await input.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(
-    "Add steps and enter a valid expected value for this field.",
+  await expect(input).toHaveAccessibleDescription(
+    "Enter an amount in rupees, without the ₹ sign. Add steps and enter a valid expected value for this field.",
   );
 });
 
@@ -725,7 +721,7 @@ test("changing field or succeeding clears invalid expected state", async ({
 
   await field.selectOption("cart.pencil");
   await expect(input).not.toHaveAttribute("aria-invalid", "true");
-  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+  await expect(input).toHaveAccessibleDescription("Enter the number of items.");
 
   await field.selectOption("cart.notebook");
   await input.fill("2px");
@@ -736,7 +732,7 @@ test("changing field or succeeding clears invalid expected state", async ({
   await button(page, "Check test").click();
   await expect(status).toContainText("Regression caught.");
   await expect(input).not.toHaveAttribute("aria-invalid", "true");
-  await expect(input).not.toHaveAttribute("aria-describedby", /.+/);
+  await expect(input).toHaveAccessibleDescription("Enter the number of items.");
 });
 
 test("missing steps keep guidance in status without marking or focusing input", async ({

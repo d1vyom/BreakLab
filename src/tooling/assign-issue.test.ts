@@ -10,11 +10,13 @@ const event: AssignmentEvent = {
   issue: { number: 23 },
   comment: { body: "/assign", user: { login: "learner", type: "User" } },
 };
+
 const open = {
   state: "open",
   labels: [{ name: "self-assign" }],
   assignees: [],
 };
+
 const replyFooter =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
   "Also, A star on this repository would be appreciated!";
@@ -211,6 +213,73 @@ describe("/assign", () => {
         replyFooter,
     );
   });
+
+  // Regression test 1: Issue gets closed during slot counting.
+  it("does not assign an issue that gets closed during slot counting", async () => {
+    const api = setup();
+
+    api.getIssue
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({
+        ...open,
+        state: "closed",
+      });
+
+    await handleAssignment(event, api);
+
+    expect(api.getIssue).toHaveBeenCalledTimes(2);
+    expect(api.assign).not.toHaveBeenCalled();
+
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "This issue is closed.\n\n" + replyFooter,
+    );
+  });
+
+  // Regression test 2: Another user gets assigned during slot counting.
+  it("does not assign an issue that gets assigned during slot counting", async () => {
+    const api = setup();
+
+    api.getIssue
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({
+        ...open,
+        assignees: [{ login: "another" }],
+      });
+
+    await handleAssignment(event, api);
+
+    expect(api.getIssue).toHaveBeenCalledTimes(2);
+    expect(api.assign).not.toHaveBeenCalled();
+
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "This issue already has an assignee.\n\n" + replyFooter,
+    );
+  });
+
+  // Regression test 3: Maintainer removes the self-assign label.
+  it("does not assign an issue when self-assign label is removed during slot counting", async () => {
+    const api = setup();
+
+    api.getIssue
+      .mockResolvedValueOnce(open)
+      .mockResolvedValueOnce({
+        ...open,
+        labels: [],
+      });
+
+    await handleAssignment(event, api);
+
+    expect(api.getIssue).toHaveBeenCalledTimes(2);
+    expect(api.assign).not.toHaveBeenCalled();
+
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "A maintainer needs to assign this issue. Look for the `self-assign` label to claim another issue.\n\n" +
+        replyFooter,
+    );
+  });
 });
 
 describe("/unassign", () => {
@@ -218,6 +287,7 @@ describe("/unassign", () => {
     ...event,
     comment: { ...event.comment, body: "/unassign" },
   };
+
   const shared = {
     ...open,
     labels: [],
@@ -300,8 +370,10 @@ describe("GitHub adapter for /assign", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const repo = "https://api.github.com/repos/d1vyom/BreakLab";
+
   const assigned = (page: number) =>
     repo + "/issues?state=open&assignee=learner&page=" + page + "&per_page=100";
+
   const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
     fetchMock.mock.calls.map(([url, init]) => [
       init.method,
@@ -347,6 +419,7 @@ describe("GitHub adapter for /assign", () => {
         },
       ],
     ]);
+
     for (const [, init] of fetchMock.mock.calls)
       expect(init.headers.Authorization).toBe("Bearer test-token");
   });
@@ -363,6 +436,7 @@ describe("GitHub adapter for /assign", () => {
     await expect(
       handleAssignment(event, githubApi("d1vyom/BreakLab", "test-token")),
     ).rejects.toThrow("GitHub API returned HTTP 403 for /issues/23/assignees");
+
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
