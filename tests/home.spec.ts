@@ -1248,7 +1248,7 @@ test("malformed directory URL parameters fall back independently", async ({
   await expect(page.getByRole("combobox", { name: "Completion" })).toHaveValue(
     "All",
   );
-  await expect(titles(page)).toHaveCount(5);
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
 
   for (const search of [
     "search=%00",
@@ -1274,7 +1274,7 @@ test("search input normalization keeps live and restored filters consistent", as
   await page.goto("/#/labs");
   await page.getByRole("searchbox").fill("cart\uFFFD");
   await expectFilters(page, "cart ", "All");
-  await expect(titles(page)).toHaveCount(5);
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
   await expect
     .poll(() =>
       new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("search"),
@@ -1282,7 +1282,7 @@ test("search input normalization keeps live and restored filters consistent", as
     .toBe("cart ");
   await page.reload();
   await expectFilters(page, "cart ", "All");
-  await expect(titles(page)).toHaveCount(5);
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
 });
 
 test("legacy directory history filters migrate to a shareable URL", async ({
