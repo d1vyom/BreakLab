@@ -40,6 +40,8 @@ If the assignment fails (GitHub returns `false`), the reply says: "GitHub could 
 
 A maintainer can manually assign a contributor to an issue without the contributor losing their place. The contributor should not `/unassign` themselves just because a maintainer assigned them. Do not promise a specific queue delay — the concurrency group serializes requests but timing varies. Do not run live automation tests on contributors; the `/assign`/`/unassign` workflow is for automated processing of those commands.
 
+Maintainers can preview the hourly expiry check. It uses the same rules as the live check and lists which claims would be released or kept, and why, but it can't unassign anyone or comment. Start the **Preview expiry** workflow by hand from the Actions tab, or run `npm run preview-expiry` with a read-only token in `GH_TOKEN`. It exits with 1 if it could not check an issue.
+
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
 ### Moving a draft PR to ready for review

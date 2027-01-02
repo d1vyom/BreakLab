@@ -49,6 +49,9 @@ export type ExpiryApi = {
   reply(number: number, body: string): Promise<void>;
 };
 
+/** The preview gets nothing else, so it can't change an issue. */
+type ExpiryReads = Omit<ExpiryApi, "unassign" | "reply">;
+
 export type SweepSummary = {
   inspected: number;
   insideWindow: number;
@@ -202,15 +205,17 @@ function lastActivity(comments: ClaimComment[], login: string, noticed: number) 
 type Claim = {
   login: string;
   noticed: number;
+  lastUpdate: number;
   confirmationUrl: string | null;
 };
 
 async function findDue(
-  api: ExpiryApi,
+  api: ExpiryReads,
   issue: ClaimIssue,
   now: number,
   tally: Tally,
   due: Claim[],
+  keep: (login: string, reason: string) => void,
 ): Promise<void> {
   if (!claimable(issue) || !issue.assignees.length) return;
   const comments = await api.listComments(issue.number);
@@ -222,9 +227,15 @@ async function findDue(
     );
     // An assignee without the bot's own claim notice was never a tracked
     // claim, so the sweep leaves it alone and does not count it.
-    if (!Number.isFinite(noticed)) continue;
-    if (now - lastActivity(comments, login, noticed) < inactivityMs) {
+    if (!Number.isFinite(noticed)) {
+      keep(login, "no expiry notice, so it is a manual or older assignment");
+      continue;
+    }
+    const lastUpdate = lastActivity(comments, login, noticed);
+    if (now - lastUpdate < inactivityMs) {
       tally.insideWindow++;
+      const earliest = new Date(lastUpdate + inactivityMs).toISOString();
+      keep(login, "can't expire before " + earliest);
       continue;
     }
     tally.inspected++;
@@ -236,6 +247,12 @@ async function findDue(
       !current.assignees.some(({ login }) => normalLogin(login) === user)
     ) {
       tally.unverifiable++;
+      keep(
+        login,
+        claimable(current)
+          ? "no longer assigned"
+          : "the issue is no longer open for self-assignment",
+      );
       continue;
     }
 
@@ -248,8 +265,11 @@ async function findDue(
       .find(({ event }) => event === "assigned" || event === "unassigned");
     // GitHub can attribute a bot assignment event to the assignee itself.
     // The bot-authored confirmation identifies the claim instead.
+    const mismatch =
+      "the expiry notice does not belong to the current assignment";
     if (latest?.event !== "assigned") {
       tally.unverifiable++;
+      keep(login, mismatch);
       continue;
     }
     const assigned = Date.parse(latest.created_at);
@@ -262,6 +282,7 @@ async function findDue(
       )
     ) {
       tally.unverifiable++;
+      keep(login, mismatch);
       continue;
     }
 
@@ -278,29 +299,77 @@ async function findDue(
       )
     ) {
       tally.protected++;
+      keep(login, "has a linked open or merged pull request");
       continue;
     }
 
-    due.push({ login, noticed, confirmationUrl });
+    due.push({ login, noticed, lastUpdate, confirmationUrl });
   }
 }
 
 /** Finds the claims of one issue that can be released. It only reads. Claims
  * found before a failed lookup still count, so they are returned with it. */
-async function checkIssue(
-  api: ExpiryApi,
-  issue: ClaimIssue,
-  now: number,
-): Promise<{ tally: Tally; due: Claim[]; errors: unknown[] }> {
+async function checkIssue(api: ExpiryReads, issue: ClaimIssue, now: number) {
   const tally = emptyTally();
   const due: Claim[] = [];
+  const kept: { login: string; reason: string }[] = [];
   const errors: unknown[] = [];
   try {
-    await findDue(api, issue, now, tally, due);
+    await findDue(api, issue, now, tally, due, (login, reason) =>
+      kept.push({ login, reason }),
+    );
   } catch (error) {
     errors.push(error);
   }
-  return { tally, due, errors };
+  return { number: issue.number, tally, due, kept, errors };
+}
+
+/** Checks every claimable issue, for the live sweep and the preview. Lower
+ * issue numbers go first, so the claims that a limit leaves do not depend on
+ * the order of the API. The checks of four issues run together. */
+async function* checkIssues(api: ExpiryReads, now: number) {
+  const issues = (await api.listClaimableIssues())
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  for (let offset = 0; offset < issues.length; offset += 4) {
+    const batch = issues.slice(offset, offset + 4);
+    yield* await Promise.all(batch.map((issue) => checkIssue(api, issue, now)));
+  }
+}
+
+export type ClaimDecision = {
+  issue: number;
+  login: string;
+  release: boolean;
+  reason: string;
+};
+
+/** Makes the same decisions as the live sweep, without any way to act on them. */
+export async function previewExpirations(
+  api: ExpiryReads,
+  now: Date,
+  cap = maxReleasesPerRun,
+) {
+  const decisions: ClaimDecision[] = [];
+  const problems: string[] = [];
+  let releases = 0;
+  for await (const checked of checkIssues(api, now.getTime())) {
+    const { number: issue, due, kept, errors } = checked;
+    for (const claim of kept)
+      decisions.push({ issue, ...claim, release: false });
+    for (const { login, lastUpdate } of due) {
+      const release = releases < cap;
+      if (release) releases++;
+      const reason = release
+        ? "no linked open or merged pull request, and no update since " +
+          new Date(lastUpdate).toISOString()
+        : `expired, but one run releases at most ${cap} claim(s)`;
+      decisions.push({ issue, login, release, reason });
+    }
+    if (errors.length)
+      problems.push(`#${issue}: ${errors.map(String).join("; ")}`);
+  }
+  return { decisions, problems };
 }
 
 /** Reads the comments again right before a release, because the assignee may
@@ -343,46 +412,36 @@ async function release(
   );
 }
 
-/** Releases idle claims, at most `cap` in one run. Lower issue numbers go
- * first, so the claims that are left do not depend on the order of the API. */
+/** Releases idle claims, at most `cap` in one run. */
 export async function expireAssignments(
   api: ExpiryApi,
   now: Date,
   cap = maxReleasesPerRun,
 ): Promise<SweepSummary> {
-  const issues = (await api.listClaimableIssues())
-    .slice()
-    .sort((a, b) => a.number - b.number);
   const summary: SweepSummary = { ...emptyTally(), failed: [] };
   // A failed attempt counts too. Otherwise an outage would try every claim.
   let attempts = 0;
-  for (let offset = 0; offset < issues.length; offset += 4) {
-    const batch = issues.slice(offset, offset + 4);
-    const results = await Promise.all(
-      batch.map((issue) => checkIssue(api, issue, now.getTime())),
-    );
-    // The checks of a batch run together, but its releases go one by one.
-    for (const [index, { tally, due, errors }] of results.entries()) {
-      const { number } = batch[index];
-      for (const key of Object.keys(tally) as (keyof Tally)[])
-        summary[key] += tally[key];
-      for (const claim of due) {
-        if (attempts >= cap) {
-          summary.deferred++;
-          continue;
-        }
-        try {
-          if (!(await stillIdle(api, number, claim, now.getTime(), summary)))
-            continue;
-          attempts++;
-          await release(api, number, claim, summary);
-        } catch (error) {
-          errors.push(error);
-        }
+  // The releases go one by one, before the next issues are checked.
+  for await (const checked of checkIssues(api, now.getTime())) {
+    const { number, tally, due, errors } = checked;
+    for (const key of Object.keys(tally) as (keyof Tally)[])
+      summary[key] += tally[key];
+    for (const claim of due) {
+      if (attempts >= cap) {
+        summary.deferred++;
+        continue;
       }
-      if (errors.length)
-        summary.failed.push(`#${number}: ${errors.map(String).join("; ")}`);
+      try {
+        if (!(await stillIdle(api, number, claim, now.getTime(), summary)))
+          continue;
+        attempts++;
+        await release(api, number, claim, summary);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    if (errors.length)
+      summary.failed.push(`#${number}: ${errors.map(String).join("; ")}`);
   }
   // A read failure is a failed sweep, not a quiet skip.
   if (summary.failed.length) throw new ExpirySweepError(summary);

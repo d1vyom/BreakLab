@@ -1,0 +1,30 @@
+name: Preview expiry
+
+# Shows what the hourly expiry check in assign-issue.yml would do. Its token can't change issues.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  preview:
+    if: github.repository == 'd1vyom/BreakLab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Preview expired claims
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node src/tooling/preview-expiry.ts
