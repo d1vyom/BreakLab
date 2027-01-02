@@ -66,6 +66,28 @@
     }
   },
   {
+    "id": "round-trip-501",
+    "title": "Apply SAVE10 after changing to ₹499 and back to ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "subtotal", "value": 49900 },
+      { "type": "subtotal", "value": 50100 },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 49900, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 }
+    ],
+    "outcomes": {
+      "original": { "step": 5, "path": "discount", "value": 0 },
+      "default-calc": { "step": 5, "path": "discount", "value": 0 }
+    }
+  },
+  {
     "id": "invalid-at-500",
     "title": "Apply INVALID at 500",
     "actions": [
