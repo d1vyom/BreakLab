@@ -1296,3 +1296,50 @@ test("legacy directory history filters migrate to a shareable URL", async ({
   await page.goForward();
   await expect(library.getByRole("searchbox")).toHaveValue("cart");
 });
+
+test("activating a reordered directory card with Enter opens that lab and keeps title order on return", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const order = library.getByRole("combobox", { name: "Order" });
+
+  await expect(titles(page).first()).toBeVisible();
+  const recommendedOrder = await titles(page).allTextContents();
+  const titleOrder = [...recommendedOrder].sort((a, b) =>
+    a.localeCompare(b, "en", { sensitivity: "base" }),
+  );
+  expect(titleOrder).not.toEqual(recommendedOrder);
+
+  await order.selectOption("title");
+  await expect(order).toHaveValue("title");
+  await expect(titles(page)).toHaveText(titleOrder);
+
+  const chosenTitle = "Coupon boundary";
+  expect(recommendedOrder[0]).not.toBe(chosenTitle);
+  expect(titleOrder.indexOf(chosenTitle)).not.toBe(
+    recommendedOrder.indexOf(chosenTitle),
+  );
+
+  const targetCard = library.locator("article").filter({
+    has: page.getByRole("heading", { name: chosenTitle, exact: true }),
+  });
+  const openLab = targetCard.getByRole("link", {
+    name: `Open lab: Detective: ${chosenTitle}`,
+  });
+  await expect(openLab).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  await openLab.focus();
+  await expect(openLab).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+  await expect(page).toHaveTitle("Detective · Coupon boundary · BreakLab");
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/labs$/);
+  await expect(order).toHaveValue("title");
+  await expect(titles(page)).toHaveText(titleOrder);
+});
