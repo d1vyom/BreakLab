@@ -6,6 +6,7 @@ import {
   actionLabel,
   controls,
   decodeCatalog,
+  DEFAULT_COUPON_CODES,
   id as labId,
   same,
   validateActions,
@@ -131,6 +132,9 @@ function actionKey(action: Lab["view"]["controls"][number]["action"]) {
 // A search lab without a list uses these, as in src/content/index.ts.
 const queries = ({ view }: Lab) =>
   view.kind === "search" ? (view.queries ?? ["ca", "cat"]) : [];
+// A receipt lab without a list uses these, as in src/content/index.ts.
+const couponCodes = ({ view }: Lab) =>
+  view.kind === "receipt" ? (view.codes ?? [...DEFAULT_COUPON_CODES]) : [];
 
 function fixtureParts(
   before: Lab["fixtures"][number],
@@ -198,6 +202,8 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   if (controls.moved) presentation.push("order of actions");
   const words = pair(queries(before), queries(after), (word) => word);
   listed("actions", words, (word) => `query "${word}"`);
+  const codes = pair(couponCodes(before), couponCodes(after), (code) => code);
+  listed("actions", codes, (code) => `coupon code "${code}"`);
 
   const fields = pair(before.view.fields, after.view.fields, (f) => f.path);
   listed("fields", fields, (f) => f.path);

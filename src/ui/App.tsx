@@ -604,7 +604,7 @@ export function Diff({
     </div>
   );
 }
-function Debrief({ lab }: { lab: Lab }) {
+export function Debrief({ lab }: { lab: Lab }) {
   useSavedProgress(labs);
   const bookmarked = useBookmarks().includes(lab.id);
   const p = load(lab),
@@ -656,11 +656,13 @@ function Debrief({ lab }: { lab: Lab }) {
                 <code>
                   {field?.format === "rupees" && expected !== undefined
                     ? "₹" + String(expected)
-                    : field?.format === "text" && expected === ""
-                      ? "Empty"
-                      : field?.format === "first" && expected === ""
-                        ? "No results"
-                        : String(expected ?? "")}
+                    : field?.format === "percent" && expected !== undefined
+                      ? String(expected) + "%"
+                      : field?.format === "text" && expected === ""
+                        ? "Empty"
+                        : field?.format === "first" && expected === ""
+                          ? "No results"
+                          : String(expected ?? "")}
                 </code>
               </p>
               <ExportTest key={lab.id} lab={lab} accepted={accepted} />

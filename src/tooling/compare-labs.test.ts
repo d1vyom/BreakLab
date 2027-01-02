@@ -18,6 +18,7 @@ import { checkAssertion, compareFolders, compareLabs, flippedOutcomes } from "./
 
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
+const receipt = catalog.find((lab) => lab.id === "coupon-boundary")!;
 
 let root: string;
 let before: string;
@@ -269,6 +270,28 @@ test("a search lab compares its queries with the default ones", () => {
   expect(compareLabs(search, validateLab(more)).evidence).toEqual([
     { area: "actions", change: "added", item: 'query "dog"' },
   ]);
+});
+
+test("a receipt lab compares its coupon codes with the default ones", () => {
+  const same = structuredClone(receipt);
+  same.view.codes = ["SAVE10", "INVALID"];
+  expect(compareLabs(receipt, validateLab(same)).evidence).toEqual([]);
+
+  const changed = JSON.parse(
+    JSON.stringify(receipt).replace(/"INVALID"/g, '"EXPIRED-26"'),
+  ) as Lab;
+  changed.view.codes = ["SAVE10", "EXPIRED-26"];
+  const diff = compareLabs(receipt, validateLab(changed)).evidence;
+  expect(diff).toContainEqual({
+    area: "actions",
+    change: "added",
+    item: 'coupon code "EXPIRED-26"',
+  });
+  expect(diff).toContainEqual({
+    area: "actions",
+    change: "removed",
+    item: 'coupon code "INVALID"',
+  });
 });
 
 test("other line endings are not a change", () => {

@@ -1485,3 +1485,45 @@ test("legacy directory history filters migrate to a shareable URL", async ({
   await page.goForward();
   await expect(library.getByRole("searchbox")).toHaveValue("cart");
 });
+
+test("bookmark-only filtering and title order survive opening a lab and going Back", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const order = library.getByRole("combobox", { name: "Order" });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await expect(bookmark("Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(order).toHaveValue("recommended");
+  await expect(titles(page)).toHaveText(["Vanishing cart", "Coupon boundary"]);
+
+  await order.selectOption("title");
+  await expect(order).toHaveValue("title");
+  await expect(titles(page)).toHaveText(["Coupon boundary", "Vanishing cart"]);
+
+  await library
+    .getByRole("link", { name: "Vanishing cart", exact: true })
+    .click();
+  await expect(page).toHaveURL(/vanishing-cart/);
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+
+  await page.goBack();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(order).toHaveValue("title");
+  await expect(titles(page)).toHaveText(["Coupon boundary", "Vanishing cart"]);
+});
