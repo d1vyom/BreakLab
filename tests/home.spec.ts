@@ -1260,9 +1260,9 @@ test("removing a bookmark in another tab updates a filtered directory without a 
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveCount(0);
   await expect(
-    library(page)
-      .getByRole("status")
-      .filter({ hasText: "You have no bookmarked labs yet." }),
+    library(page).getByRole("status").filter({
+      has: page.getByRole("button", { name: "Reset filters" }),
+    }),
   ).toContainText("You have no bookmarked labs yet.");
   expect(await sameDocument()).toBe(true);
 

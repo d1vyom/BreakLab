@@ -470,13 +470,18 @@ test("leaving the Debrief during export cancels it without a download or stale e
   page,
 }) => {
   await openCompletedCartDebrief(page);
+  const exportWorker = await page.evaluateHandle(() => {
+    const state = { terminated: false };
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function () {
+      terminate.call(this);
+      state.terminated = true;
+    };
+    return state;
+  });
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
-  });
-  let finishRoute = () => {};
-  const routeSettled = new Promise<void>((resolve) => {
-    finishRoute = resolve;
   });
   let intercepted = false;
   let downloads = 0;
@@ -485,8 +490,7 @@ test("leaving the Debrief during export cancels it without a download or stale e
     if (!intercepted) {
       intercepted = true;
       await gate;
-      await route.continue().catch(() => {});
-      finishRoute();
+      await route.abort().catch(() => {});
       return;
     }
     await route.continue();
@@ -502,11 +506,11 @@ test("leaving the Debrief during export cancels it without a download or stale e
       .getByRole("link", { name: "Labs", exact: true })
       .click();
     await expect(page.getByRole("searchbox")).toBeVisible();
+    // The held request cannot finish until leaving Debrief stops the worker.
+    await expect.poll(() => exportWorker.evaluate((worker) => worker.terminated)).toBe(true);
   } finally {
     release();
   }
-  await routeSettled;
-  await page.unroute("**/assets/worker-*.js");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(downloads).toBe(0);
 
