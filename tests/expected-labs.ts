@@ -13,6 +13,7 @@ export const labs = {
   "stale-results-on-search": "Lingering search results",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
+  "receipt-coupon-selection": "Coupon selection preserves the basket",
   "receipt-reset-basket": "Apply resets the basket",
   "search-count-duplicate": "Duplicate search result",
   "search-query-reset": "Search text resets on delivery",

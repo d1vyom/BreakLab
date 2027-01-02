@@ -247,6 +247,7 @@ async function completeVisited(page: Page) {
       action: { type: "add", sku: "notebook" },
       value: "0",
     },
+    "receipt-coupon-selection": { field: "total", action: { type: "subtotal", value: 50100 }, value: "501" },
     "receipt-reset-basket": {
       field: "discount",
       action: { type: "subtotal", value: 50100 },
