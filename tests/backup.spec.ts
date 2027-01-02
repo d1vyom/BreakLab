@@ -335,6 +335,10 @@ test("clearing one lab updates the backup export selection after revisiting the 
   await expect(cartBox).toHaveCount(0);
   await expect(couponBox).toBeChecked();
 
+  await page.reload();
+  await expect(exports.getByRole("checkbox")).toHaveCount(1);
+  await expect(couponBox).toBeChecked();
+
   const exported = JSON.parse((await backup(page)).toString());
   await expect(section(page).getByRole("status")).toHaveText(
     "Backup of 1 lab created.",
