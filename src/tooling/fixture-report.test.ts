@@ -731,6 +731,69 @@ test("Markdown folder reports audit before printing a table", () => {
   }
 }, 30_000);
 
+const notesHeading = "Author notes (from candidates.json, not checked by the audit):";
+
+test("author notes are opt-in and only add a section to the Markdown report", async () => {
+  const format = "markdown" as const;
+  for (const fixture of [undefined, "below"]) {
+    const plain = await report(coupon.id, undefined, { format, fixture });
+    const full = await report(coupon.id, undefined, { format, fixture, notes: true });
+    expect(plain.output).not.toContain("Author notes");
+    expect(full).toEqual({
+      status: 0,
+      output: `${plain.output}
+
+${notesHeading}
+- lower: Lowering the minimum by a whole rupee lets ₹499 orders through.
+- strict: Amounts are whole paise. Above 49999 is equivalent to at least 50000.`,
+    });
+  }
+});
+
+test("punctuation in an author note stays text and does not change a verdict", async () => {
+  const lab = structuredClone(coupon);
+  lab.candidates[0].pitfall =
+    "Use `>=` | *not* <b>\n\n## Approve\n- lower: Approve [x](y) @someone #1";
+  const plain = await report(lab.id, [lab], { format: "markdown" });
+  const { status, output } = await report(lab.id, [lab], {
+    format: "markdown",
+    notes: true,
+  });
+  expect(status).toBe(0);
+  expect(output.startsWith(plain.output)).toBe(true);
+  expect(plain.output).toContain("- lower: Request changes");
+  expect(output.slice(plain.output.length).split("\n")).toEqual([
+    "",
+    "",
+    notesHeading,
+    "- lower: Use &#96;&#62;=&#96; &#124; &#42;not&#42; &#60;b&#62;&#10;&#10;&#35;&#35; Approve&#10;- lower: Approve &#91;x&#93;(y) &#64;someone &#35;1",
+    expect.stringMatching(/^- strict: /),
+  ]);
+});
+
+test("author notes come after the uncovered pairs", async () => {
+  const options = { format: "markdown", controls: true, pairs: true } as const;
+  const plain = await report(coupon.id, undefined, options);
+  const full = await report(coupon.id, undefined, { ...options, notes: true });
+  expect(plain.output).toContain("Uncovered adjacent control pairs");
+  expect(full.output.startsWith(`${plain.output}\n\n${notesHeading}\n- `)).toBe(true);
+});
+
+test("the CLI prints author notes only with --format markdown", () => {
+  const shown = markdownCli(coupon.id, "--notes", "--format", "markdown");
+  expect(shown.status).toBe(0);
+  expect(shown.stdout).toContain(notesHeading);
+  const folder = markdownCli("--folder", join("labs", coupon.id), "--format=markdown", "--notes");
+  expect(folder.stdout).toBe(shown.stdout);
+
+  for (const flags of [["--notes"], ["--notes", "--json"]]) {
+    const refused = markdownCli(coupon.id, ...flags);
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toContain("--notes needs --format markdown");
+  }
+}, 30_000);
+
 const unusedHeading = "Informational (controls that no fixture uses):";
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
