@@ -98,14 +98,14 @@ export async function handleAssignment(
   const reason = unavailable(current, login);
   if (reason) return reply(reason);
 
-  const numbers: number[] = [];
+  const numbers = new Set<number>();
   for (let page = 1; ; page++) {
     const items = await api.listAssigned(login, page);
-    numbers.push(
-      ...items.filter((item) => !item.pull_request).map((item) => item.number),
-    );
-    if (numbers.length >= maxOpenIssues) {
-      const examples = numbers
+    for (const item of items) {
+      if (!item.pull_request) numbers.add(item.number);
+    }
+    if (numbers.size >= maxOpenIssues) {
+      const examples = [...numbers]
         .slice(0, maxOpenIssues)
         .map((id) => "#" + id)
         .join(", ");
