@@ -180,6 +180,17 @@ for (const width of [1280, 390]) {
   });
 }
 
+test("a fresh browser session defaults to the All completion filter", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const filter = page.getByRole("combobox", { name: "Completion" });
+
+  await expect(filter).toHaveValue("All");
+  await expect(titles(page)).toHaveCount(11);
+});
+
 for (const viewport of [
   { width: 1280, height: 720 },
   { width: 390, height: 844 },
@@ -275,7 +286,9 @@ test("tabbing out of the mobile header dismisses the menu without moving focus",
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(nav.getByRole("link", { name: "Labs", exact: true })).toBeHidden();
+  await expect(
+    nav.getByRole("link", { name: "Labs", exact: true }),
+  ).toBeHidden();
   await expect(detective).toBeFocused();
 });
 
