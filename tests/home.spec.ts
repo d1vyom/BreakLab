@@ -446,7 +446,9 @@ test("the header resumes the role saved by the current visit", async ({
     "#/lab/coupon-boundary/developer",
   );
 
-  page.on("dialog", (d) => d.accept());
+  // The lazy editor changes the button position when it replaces its fallback.
+  await expect(page.locator(".cm-content")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Clear lab data" }).click();
   await expect(
     nav.getByRole("link", { name: "Start a lab", exact: true }),
