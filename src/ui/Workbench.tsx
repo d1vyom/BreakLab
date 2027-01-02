@@ -108,11 +108,13 @@ export function Workbench({
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
+  const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const [comparing, setComparing] = useState(false);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
@@ -457,7 +459,7 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
-      <p className={s.meta}>
+     <p className={s.meta} role="group" aria-label="Lab metadata">
         <span>Revision {lab.revision}</span>
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
@@ -466,6 +468,7 @@ export function Workbench({
           Lab ID: <code>{lab.id}</code>
         </span>
       </p>
+
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
           <button key={t} onClick={() => jump(t)}>
@@ -522,6 +525,8 @@ export function Workbench({
                       }}
                     />
                     <SnapshotControls
+                      lab={lab}
+                      actions={trace}
                       total={rows.length}
                       viewingStep={viewingStep}
                       busy={busy}
@@ -900,9 +905,23 @@ export function Workbench({
                   <summary>Original function</summary>
                   <pre>{lab.original}</pre>
                 </details>
+                <details onToggle={(e) => setComparing(e.currentTarget.open)}>
+                  <summary>Compare with original</summary>
+                  {comparing && (
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
+                  )}
+                </details>
                 <button
                   onClick={() => {
-                    if (!confirm("Replace this draft with the original function?"))
+                    if (
+                      !confirm("Replace this draft with the original function?")
+                    )
                       return;
                     if (p.source !== lab.original) saveCheckpoint(p.source);
                     changeSource(lab.original);
@@ -911,18 +930,25 @@ export function Workbench({
                   Restore original
                 </button>
                 {checkpoint && checkpoint !== p.source && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (restoreCheckpoint() !== null) {
-                        setResults([]);
-                        setRows([]);
-                        void runSuite();
-                      }
-                    }}
-                  >
-                    Restore checkpoint
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      aria-describedby={checkpointHelpId}
+                      onClick={() => {
+                        if (restoreCheckpoint() !== null) {
+                          setResults([]);
+                          setRows([]);
+                          void runSuite();
+                        }
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                    <small id={checkpointHelpId}>
+                      Restore checkpoint replaces your current draft with the
+                      saved one. Run checks again before relying on the result.
+                    </small>
+                  </>
                 )}
                 {staleDraft && (
                   <button
@@ -972,6 +998,8 @@ export function Workbench({
                 </button>
               )}
               <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
                 onClick={() => {
                   stop();
                   setRows([]);

@@ -86,6 +86,8 @@ test("snapshot controls step through recorded search states read-only and return
           play={play}
         />
         <SnapshotControls
+          lab={search}
+          actions={fixture.actions}
           total={fixture.expected.length}
           viewingStep={viewingStep}
           busy={false}
@@ -102,13 +104,13 @@ test("snapshot controls step through recorded search states read-only and return
   const next = screen.getByRole<HTMLButtonElement>("button", {
     name: "Next snapshot",
   });
-  expect(screen.getByText("Live (step 4 of 4)")).toBeTruthy();
+  expect(screen.getByText("Live (step 4 of 4): Deliver cat #2")).toBeTruthy();
   expect(next.disabled).toBe(true);
   expect(screen.getByText("cat #2")).toBeTruthy();
 
   // Step backward to step 3 (historical view disables action buttons).
   fireEvent.click(prev);
-  expect(screen.getByText("Viewing step 3 of 4")).toBeTruthy();
+  expect(screen.getByText("Viewing step 3 of 4: Search cat")).toBeTruthy();
   const clearBtn = screen.getByRole<HTMLButtonElement>("button", {
     name: "Clear",
   });
@@ -118,7 +120,7 @@ test("snapshot controls step through recorded search states read-only and return
 
   // Return to live re-enables actions and restores the latest state.
   fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
-  expect(screen.getByText("Live (step 4 of 4)")).toBeTruthy();
+  expect(screen.getByText("Live (step 4 of 4): Deliver cat #2")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clear" }).disabled).toBe(false);
 
   // Stepping all the way back to initial state disables Previous snapshot.

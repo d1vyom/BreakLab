@@ -53,6 +53,34 @@ async function failNextReplay(page: Page) {
   });
 }
 
+test("Detective keeps evidence and the selected event when undo replay fails", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/detective");
+  const events = page.locator("#Evidence ol li b");
+  for (const [index, name] of ["₹500", "SAVE10", "Apply"].entries()) {
+    await button(page, name).click();
+    await expect(events).toHaveCount(index + 1);
+  }
+
+  const labels = ["1. ₹500", "2. SAVE10", "3. Apply"];
+  const selected = page.getByLabel("First unexpected event");
+  const retry = button(page, "Retry");
+  await expect(events).toHaveText(labels);
+  await selected.selectOption("3");
+
+  await failNextReplay(page);
+  await button(page, "Undo last event").click();
+  await expect(retry).toBeVisible();
+  await expect(events).toHaveText(labels);
+  await expect(selected).toHaveValue("3");
+
+  await retry.click();
+  await expect(events).toHaveText(labels.slice(0, -1));
+  await expect(selected).toHaveValue("");
+  await expect(retry).toHaveCount(0);
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {
@@ -389,6 +417,38 @@ test("Clear keeps the pending request deliverable and the empty result testable"
     }),
   ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
+});
+
+test("snapshot controls announce the selected event when stepping by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/detective");
+  const events = ["Search ca", "Search cat", "Deliver cat #2", "Deliver ca #1"];
+  for (const [index, action] of events.entries()) {
+    await button(page, action).click();
+    await expect(page.locator("#Evidence li")).toHaveCount(index + 1);
+  }
+
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const announcement = controls.locator('[aria-live="polite"]');
+  const previous = button(page, "Previous snapshot");
+  const next = button(page, "Next snapshot");
+  await previous.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await expect(announcement).toHaveAttribute("aria-atomic", "true");
+  await expect(previous).toBeFocused();
+  await previous.press("Space");
+  await expect(announcement).toHaveText("Viewing step 2 of 4: Search cat");
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Return to live")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Live (step 4 of 4): Deliver ca #1");
+  await expect(next).toBeDisabled();
 });
 
 async function openOtherTab(page: Page) {
