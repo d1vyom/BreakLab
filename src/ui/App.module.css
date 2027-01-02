@@ -818,11 +818,16 @@ pre {
 .file {
   font-weight: 600;
 }
-.backup fieldset label {
+.backup fieldset label,
+.backupChoice {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   padding: 8px 0;
+}
+.backupChoice label {
+  display: inline;
+  padding: 0;
 }
 .backup [type="checkbox"] {
   flex: none;

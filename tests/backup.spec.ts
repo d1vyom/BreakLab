@@ -123,6 +123,42 @@ test("different progress is replaced only when the learner chooses it", async ({
   expect(await stored(page)).not.toContain("written here");
 });
 
+test("restore checkboxes use action and lab title as name and summaries as description", async ({
+  page,
+}) => {
+  await draft(page, "from backup");
+  await draft(page, "new lab", "coupon-boundary");
+  const file = await backup(page);
+
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((name) =>
+      name.includes("coupon-boundary"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  await draft(page, "written here");
+
+  await open(page, file);
+
+  const restoreNew = section(page).getByRole("checkbox", {
+    name: "Restore Coupon boundary",
+    exact: true,
+  });
+  await expect(restoreNew).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code",
+  );
+  await expect(restoreNew).toBeChecked();
+
+  const replaceConflict = section(page).getByRole("checkbox", {
+    name: "Replace Vanishing cart",
+    exact: true,
+  });
+  await expect(replaceConflict).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code This browser: 0 of 4 roles complete, edited code. Replacing deletes it.",
+  );
+  await expect(replaceConflict).not.toBeChecked();
+});
+
 test("bulk selection applies only to the export list", async ({ page }) => {
   await draft(page, "another lab", "coupon-boundary");
   await draft(page, "from the backup");

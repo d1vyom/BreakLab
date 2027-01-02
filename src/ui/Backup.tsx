@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
@@ -58,6 +58,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const idPrefix = useId();
   const opening = useRef(0);
   const contents = useRef("");
   const saved = labs.filter(hasProgress);
@@ -215,33 +216,44 @@ export function Backup({ labs }: { labs: Lab[] }) {
         <fieldset>
           <legend>Labs in this backup</legend>
           <BackupCounts entries={entries} />
-          {entries.map((e) =>
-            "progress" in e && e.state !== "same" ? (
-              <label key={e.lab.id}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(e.lab.id)}
-                  onChange={() => setChosen(toggle(chosen, e.lab.id))}
-                />
-                <span>
-                  {e.state === "conflict" ? "Replace " : "Restore "}
-                  {e.lab.title}
-                  <small>Backup: {summary(e.lab, e.progress)}</small>
-                  {e.state === "conflict" && (
-                    <small>
-                      This browser: {summary(e.lab, e.current)}. Replacing
-                      deletes it.
-                    </small>
-                  )}
-                </span>
-              </label>
-            ) : (
+          {entries.map((e) => {
+            if ("progress" in e && e.state !== "same") {
+              const inputId = `${idPrefix}-restore-${e.lab.id}`;
+              const descId = `${inputId}-desc`;
+              return (
+                <div key={e.lab.id} className={s.backupChoice}>
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    checked={chosen.includes(e.lab.id)}
+                    aria-describedby={descId}
+                    onChange={() => setChosen(toggle(chosen, e.lab.id))}
+                  />
+                  <div>
+                    <label htmlFor={inputId}>
+                      {e.state === "conflict" ? "Replace " : "Restore "}
+                      {e.lab.title}
+                    </label>
+                    <div id={descId}>
+                      <small>Backup: {summary(e.lab, e.progress)}</small>
+                      {e.state === "conflict" && (
+                        <small>
+                          This browser: {summary(e.lab, e.current)}. Replacing
+                          deletes it.
+                        </small>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            return (
               <p key={e.lab ? e.lab.id : e.id}>
                 {e.lab ? e.lab.title : e.id}
                 <small>{unavailable(e)}</small>
               </p>
-            ),
-          )}
+            );
+          })}
           <div className={s.actions}>
             <button type="button" onClick={restore} disabled={!chosen.length}>
               Restore {labCount(chosen.length)}
