@@ -38,6 +38,10 @@ A lab can't be restored if the backup was saved for a different revision of it.
 
 The backup file can contain your drafts, so check it before you share it.
 
+## I approved the right patch. Why is Reviewer still incomplete?
+
+Each patch needs its own review, and Reviewer is complete only when every patch has been reviewed correctly. For example, Coupon boundary has two patches. After your first correct review, the page shows "1 of 2 patches reviewed · 1 remaining". Select the other patch, check it against the test cases, choose a verdict and a reason, then press **Submit review**.
+
 ## Where can I get help?
 
 Search existing issues first. Include your browser, operating system, the lab name, and the steps that trigger the problem.
