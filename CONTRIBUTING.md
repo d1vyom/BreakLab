@@ -301,6 +301,92 @@ For example, adding two notebooks then reloading should leave two in both the vi
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
 
+#### Turn a downloaded Tester case into a fixture
+
+In the Vanishing cart Debrief, choose **Export test case** after accepting a
+sequence that adds two notebooks and reloads. The downloaded JSON contains
+`id: "exported-case"`, `actions` and `expected`. The snapshots come from
+replaying the actions against the reference. They include the full state,
+including `saved`, even when a field is hidden in the UI.
+
+Copy the object into the `fixtures.json` array, choose a unique ID and title,
+and write the outcomes after checking the original and each candidate. For
+this example, the third action is the first mismatch in both the original
+and the `seed` patch. The actual notebook counts are 0 and 1 respectively.
+Keep the reference snapshots unchanged after checking them against the
+intended behavior. Here is the completed fixture.
+
+```json
+{
+  "id": "two-notebooks-reload",
+  "title": "Two notebooks survive reload",
+  "actions": [
+    {
+      "type": "add",
+      "sku": "notebook"
+    },
+    {
+      "type": "add",
+      "sku": "notebook"
+    },
+    {
+      "type": "reload"
+    }
+  ],
+  "expected": [
+    {
+      "cart": {
+        "notebook": 1,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 1,
+        "pencil": 0
+      }
+    },
+    {
+      "cart": {
+        "notebook": 2,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 2,
+        "pencil": 0
+      }
+    },
+    {
+      "cart": {
+        "notebook": 2,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 2,
+        "pencil": 0
+      }
+    }
+  ],
+  "outcomes": {
+    "original": {
+      "step": 3,
+      "value": 0,
+      "path": "cart.notebook"
+    },
+    "seed": {
+      "step": 3,
+      "value": 1,
+      "path": "cart.notebook"
+    }
+  }
+}
+```
+
+Add the fixture to the array alongside the other cases. Run
+`npm run report -- vanishing-cart --details` to check the first mismatch
+for each variant. To audit a separate copy, place the lab files in a
+temporary `vanishing-cart` folder, update its `fixtures.json`, and run
+`npm run report -- --folder <path-to-vanishing-cart>`. The audit checks
+the snapshots and authored outcomes for the whole lab.
+
 ### Fixture event numbers and failure paths
 
 In [stale-search/fixtures.json](labs/stale-search/fixtures.json), the `reverse` case searches for `ca` and `cat`, delivers request 2, then delivers request 1. Its first three snapshots match the reference. At event 4 (the fourth action), the original incorrectly overwrites the newer result with the older one. The expected snapshot at `expected[3]` is:
