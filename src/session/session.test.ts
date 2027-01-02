@@ -6,6 +6,7 @@ import { execute } from "../runner/engine";
 import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
 import {
   load,
+  loadCheckpoint,
   save,
   editSource,
   useSavedProgress,
@@ -317,7 +318,9 @@ test("another role visit keeps a run active until the other session saves a draf
   vi.advanceTimersByTime(1);
   const second = renderHook(() => useSession(cart, "tester"));
   const storageChanged = () =>
-    window.dispatchEvent(new StorageEvent("storage", { key: localStorage.key(0) }));
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
 
   act(storageChanged);
   expect(first.result.current).toMatchObject({ status: "saved", busy: true });
@@ -329,7 +332,10 @@ test("another role visit keeps a run active until the other session saves a draf
     vi.advanceTimersByTime(300);
     storageChanged();
   });
-  expect(first.result.current).toMatchObject({ status: "conflict", busy: false });
+  expect(first.result.current).toMatchObject({
+    status: "conflict",
+    busy: false,
+  });
   expect(runSignal.aborted).toBe(true);
   finish(true);
   await expect(run).resolves.toBeUndefined();
@@ -508,6 +514,52 @@ test("navigation flushes pending source before loading the new role", () => {
   s.rerender("tester");
   expect(s.result.current.progress.source).toBe("mine");
   expect(s.result.current.status).toBe("saved");
+  s.unmount();
+});
+
+test("draft checkpoint isolates per revision, restores, respects size limit, and clears on reset", () => {
+  const nextRev = { ...cart, revision: cart.revision + 1 };
+  const s = renderHook(() => useSession(cart, "developer"));
+
+  // Save a bounded checkpoint before replacing draft.
+  act(() => s.result.current.saveCheckpoint("function step(s) { return s; }"));
+  expect(s.result.current.checkpoint).toBe("function step(s) { return s; }");
+  expect(loadCheckpoint(cart)).toBe("function step(s) { return s; }");
+  expect(loadCheckpoint(nextRev)).toBeNull();
+
+  // Oversized checkpoint is ignored without overwriting the valid snapshot.
+  act(() => s.result.current.saveCheckpoint("x".repeat(20000)));
+  expect(s.result.current.checkpoint).toBe("function step(s) { return s; }");
+
+  // Restore applies the checkpoint back to progress and removes the snapshot.
+  act(() => {
+    expect(s.result.current.restoreCheckpoint()).toBe(
+      "function step(s) { return s; }",
+    );
+  });
+  expect(s.result.current.progress.source).toBe(
+    "function step(s) { return s; }",
+  );
+  expect(s.result.current.checkpoint).toBeNull();
+
+  // Conflict reload captures the overwritten local draft into the checkpoint.
+  act(() => s.result.current.update({ source: "local draft" }));
+  save({ ...load(cart), source: "other tab draft", visited: Date.now() + 50 });
+  act(() =>
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: `breaklab:v1:${cart.id}:${cart.revision}`,
+      }),
+    ),
+  );
+  act(() => s.result.current.resolve("reload"));
+  expect(s.result.current.progress.source).toBe("other tab draft");
+  expect(s.result.current.checkpoint).toBe("local draft");
+
+  // Reset clears the checkpoint along with lab data.
+  act(() => s.result.current.reset());
+  expect(s.result.current.checkpoint).toBeNull();
+  expect(loadCheckpoint(cart)).toBeNull();
   s.unmount();
 });
 test("partial review persists but only all candidates earn credit", () => {
@@ -759,4 +811,25 @@ test("editor preference survives reset and never raises a tab conflict", () => {
   act(() => s.result.current.reset());
   expect(prefersPlainText()).toBe(true);
   s.unmount();
+});
+
+test("swapping the scratch slot survives reload and keeps accepted evidence", () => {
+  const other = { ...valid, value: "7" };
+  const s = renderHook(() => useSession(cart, "tester"));
+  act(() =>
+    s.result.current.update({ test: valid, accepted: valid, scratch: other }),
+  );
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() => s.result.current.update({ test: other, scratch: valid }));
+  s.unmount();
+  const saved = load(cart);
+  expect(saved.test).toEqual(other);
+  expect(saved.scratch).toEqual(valid);
+  expect(saved.accepted).toEqual(valid);
+  expect(saved.earned.developer).toBe(true);
+  expect(saved.earned.tester).toBe(true);
 });

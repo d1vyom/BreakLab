@@ -268,5 +268,65 @@
       "lower": "pass",
       "strict": "pass"
     }
+  },
+  {
+    "id": "recovery",
+    "title": "Recover after an invalid code",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "SAVE10",
+        "discount": 5000
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 5,
+        "path": "discount",
+        "value": 0
+      },
+      "lower": "pass",
+      "strict": "pass"
+    }
   }
 ]

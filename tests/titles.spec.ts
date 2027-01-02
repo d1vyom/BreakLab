@@ -26,7 +26,23 @@ test("workbench links to the current lab source folder", async ({ page }) => {
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
   );
-  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Revision 2", { exact: true })).toBeVisible();
+});
+
+test("workbench displays the correct lab ID at mobile width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(
+    page.getByText("Lab ID: vanishing-cart", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(
+    page.getByText("Lab ID: coupon-boundary", { exact: true }),
+  ).toBeVisible();
 });
 
 test("titles follow keyboard navigation and browser history", async ({ page }) => {

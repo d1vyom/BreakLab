@@ -69,7 +69,7 @@ const schema = z.strictObject({
         z.strictObject({
           path: label,
           label,
-          format: z.enum(["quantity", "rupees", "first", "count"]),
+          format: z.enum(["quantity", "rupees", "first", "count", "text"]),
         }),
       )
       .min(1)
@@ -151,13 +151,34 @@ const actions = {
   search: z.union([command("search").extend({ query }), command("clear")]),
 };
 const formats: Record<string, Record<string, string>> = {
-  shop: { "cart.notebook": "quantity", "cart.pencil": "quantity" },
+  shop: {
+    "cart.notebook": "quantity",
+    "cart.pencil": "quantity",
+    "cart.count": "count",
+  },
   receipt: { discount: "rupees", total: "rupees" },
-  search: { results: "first", "results.length": "count" },
+  search: {
+    query: "text",
+    results: "first",
+    "results.length": "count",
+    "pending.length": "count",
+  },
 };
 export function receiptTotal(state: State): number {
   return Number(state.subtotal) - Number(state.discount);
 }
+export function cartCount(state: State): number {
+  const { notebook, pencil } = state.cart as z.infer<typeof quantities>;
+  return notebook + pencil;
+}
+// Fields that a state does not store. They can be observed, but not declared as
+// the path of a fixture outcome.
+const computed: Partial<
+  Record<Lab["view"]["kind"], Record<string, (state: State) => number>>
+> = {
+  shop: { "cart.count": cartCount },
+  receipt: { total: receiptTotal },
+};
 export function validateState(lab: Lab, state: State) {
   states[lab.view.kind].parse(state);
   if (lab.view.kind === "search") {
@@ -177,12 +198,13 @@ export function observe(
   return Object.fromEntries(
     lab.view.fields.map(({ path, format }) => {
       const value =
-        lab.view.kind === "receipt" && path === "total"
-          ? receiptTotal(state)
-          : path.split(".").reduce<Json>((v, k) => (v as State)[k], state);
+        computed[lab.view.kind]?.[path]?.(state) ??
+        path.split(".").reduce<Json>((v, k) => (v as State)[k], state);
       return [
         path,
-        format === "first"
+        format === "text"
+          ? String(value)
+          : format === "first"
           ? ((value as string[])[0] ?? "")
           : format === "rupees"
             ? Number(value) / 100

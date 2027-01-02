@@ -111,5 +111,45 @@
       "original": "pass",
       "hide-delivered": { "step": 2, "path": "results", "value": [] }
     }
+  },
+  {
+    "id": "repeat-query",
+    "title": "Restart the same completed search",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 },
+      { "type": "search", "id": 2, "query": "ca" },
+      { "type": "deliver", "id": 2 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      },
+      {
+        "query": "ca",
+        "latest": 2,
+        "pending": [{ "id": 2, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 2,
+        "pending": [],
+        "results": ["ca #2"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "results", "value": ["ca #1"] },
+      "hide-delivered": { "step": 2, "path": "results", "value": [] }
+    }
   }
 ]

@@ -1,0 +1,52 @@
+{
+  "id": "remove-underflow",
+  "revision": 1,
+  "title": "Twenty notebooks from zero",
+  "concept": "Lower boundary checks",
+  "difficulty": "Intermediate",
+  "report": "I clicked Remove notebook on an empty cart and suddenly it showed 20 notebooks.",
+  "author": {
+    "name": "Omganesh Matiwade",
+    "url": "https://github.com/Omganesh014"
+  },
+  "hints": [
+    "Click Remove notebook while the cart is empty and watch the notebook quantity.",
+    "Compare removing from zero, removing from one, and removing from two.",
+    "Removing from zero must stay at zero, while removing from one must decrement to zero."
+  ],
+  "causes": [
+    {
+      "id": "reload",
+      "label": "Reload resets empty lines to the maximum quantity."
+    },
+    {
+      "id": "underflow",
+      "label": "Remove wraps an empty quantity of zero up to the maximum limit of 20."
+    },
+    {
+      "id": "add",
+      "label": "Add multiplies the quantity by 20 when the cart is empty."
+    }
+  ],
+  "cause": "underflow",
+  "reasons": [
+    {
+      "id": "skips-one",
+      "label": "It stops decrementing at 1 instead of 0, so the last unit can never be removed."
+    },
+    {
+      "id": "ignores-pencil",
+      "label": "It wraps the pencil quantity when removing a notebook."
+    },
+    {
+      "id": "drops-save",
+      "label": "It updates cart without saving the decremented count."
+    }
+  ],
+  "target": {
+    "action": "remove",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "zero-wrap",
+  "debrief": "At the lower boundary, removing from zero must be a no-op rather than wrapping to the maximum of 20. Checking quantity > 0 protects zero without blocking the final decrement from 1 to 0."
+}

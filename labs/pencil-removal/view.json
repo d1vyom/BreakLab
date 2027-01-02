@@ -1,0 +1,67 @@
+{
+  "kind": "shop",
+  "initial": {
+    "cart": {
+      "notebook": 0,
+      "pencil": 0
+    },
+    "saved": {
+      "notebook": 0,
+      "pencil": 0
+    }
+  },
+  "fields": [
+    {
+      "path": "cart.notebook",
+      "label": "Notebook quantity",
+      "format": "quantity"
+    },
+    {
+      "path": "cart.pencil",
+      "label": "Pencil quantity",
+      "format": "quantity"
+    }
+  ],
+  "controls": [
+    {
+      "action": {
+        "type": "add",
+        "sku": "notebook"
+      },
+      "label": "Add notebook"
+    },
+    {
+      "action": {
+        "type": "add",
+        "sku": "pencil"
+      },
+      "label": "Add pencil"
+    },
+    {
+      "label": "Remove notebook",
+      "action": {
+        "type": "remove",
+        "sku": "notebook"
+      }
+    },
+    {
+      "label": "Remove pencil",
+      "action": {
+        "type": "remove",
+        "sku": "pencil"
+      }
+    },
+    {
+      "action": {
+        "type": "reload"
+      },
+      "label": "Reload shop"
+    },
+    {
+      "action": {
+        "type": "clear"
+      },
+      "label": "Clear cart"
+    }
+  ]
+}

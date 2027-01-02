@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { catalog, observe, validateLab, type Lab } from "../content";
-import { Simulation } from "./Simulation";
+import { Simulation, SnapshotControls } from "./Simulation";
 
 afterEach(cleanup);
 
@@ -59,4 +60,69 @@ test("keeps empty message and single result inline while exposing multi-result l
     results: "alpha, beta",
     "results.length": 3,
   });
+});
+
+test("snapshot controls step through recorded search states read-only and return to live", () => {
+  const search = catalog.find((l) => l.id === "stale-search")!;
+  const fixture = search.fixtures.find((f) => f.id === "normal")!;
+  const play = vi.fn();
+
+  function Harness() {
+    const [viewingStep, setViewingStep] = useState<number | null>(null);
+    const isHistory =
+      viewingStep !== null && viewingStep < fixture.expected.length;
+    const state = isHistory
+      ? viewingStep === 0
+        ? search.view.initial
+        : fixture.expected[viewingStep - 1]
+      : fixture.expected.at(-1)!;
+    return (
+      <>
+        <Simulation
+          lab={search}
+          actions={fixture.actions}
+          busy={isHistory}
+          state={state}
+          play={play}
+        />
+        <SnapshotControls
+          total={fixture.expected.length}
+          viewingStep={viewingStep}
+          busy={false}
+          onSelect={setViewingStep}
+        />
+      </>
+    );
+  }
+
+  render(<Harness />);
+  const prev = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Previous snapshot",
+  });
+  const next = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Next snapshot",
+  });
+  expect(screen.getByText("Live (step 4 of 4)")).toBeTruthy();
+  expect(next.disabled).toBe(true);
+  expect(screen.getByText("cat #2")).toBeTruthy();
+
+  // Step backward to step 3 (historical view disables action buttons).
+  fireEvent.click(prev);
+  expect(screen.getByText("Viewing step 3 of 4")).toBeTruthy();
+  const clearBtn = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Clear",
+  });
+  expect(clearBtn.disabled).toBe(true);
+  fireEvent.click(clearBtn);
+  expect(play).not.toHaveBeenCalled();
+
+  // Return to live re-enables actions and restores the latest state.
+  fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+  expect(screen.getByText("Live (step 4 of 4)")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clear" }).disabled).toBe(false);
+
+  // Stepping all the way back to initial state disables Previous snapshot.
+  for (let i = 0; i < 4; i++) fireEvent.click(prev);
+  expect(screen.getByText("Viewing initial state")).toBeTruthy();
+  expect(prev.disabled).toBe(true);
 });

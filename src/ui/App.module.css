@@ -610,6 +610,24 @@ pre {
   padding: 0 20px;
   border-radius: 30px;
 }
+.catalogProgress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  font-size: 14px;
+  color: var(--muted);
+}
+.catalogProgress > :first-child,
+.catalogProgress strong {
+  color: var(--ink);
+  font-weight: 700;
+}
 .filters {
   justify-content: start;
   margin: 18px 0;
@@ -660,6 +678,17 @@ pre {
 .gallery .card {
   background: #1f2325;
 }
+.bookmark {
+  margin-left: auto;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 30px;
+}
+.bookmark[aria-pressed="true"] {
+  background: #ffebbc;
+  color: #734100;
+  border-color: #e2c98a;
+}
 .card :is(h2, h3) {
   margin: 10px 0 5px;
   font-size: clamp(20px, 2vw, 25px);
@@ -677,6 +706,9 @@ pre {
 }
 .cardAction {
   margin-top: auto;
+}
+.cardAction .bookmark + a {
+  margin-left: 4px;
 }
 .card .paths {
   display: grid;
@@ -903,4 +935,9 @@ pre {
     transform: translateY(4px);
     opacity: 0.4;
   }
+}
+
+.backupSummary {
+  margin: 8px 0 4px;
+  font-weight: 600;
 }

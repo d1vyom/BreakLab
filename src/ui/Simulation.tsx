@@ -141,6 +141,51 @@ export function Simulation({
     </>
   );
 }
+export function SnapshotControls({
+  total,
+  viewingStep,
+  busy,
+  onSelect,
+}: {
+  total: number;
+  viewingStep: number | null;
+  busy: boolean;
+  onSelect: (step: number | null) => void;
+}) {
+  if (total === 0) return null;
+  const isViewingHistory = viewingStep !== null && viewingStep < total;
+  const activeStep = isViewingHistory ? viewingStep : total;
+  return (
+    <div className={s.actions} role="group" aria-label="Replay snapshot controls">
+      <button
+        type="button"
+        disabled={busy || activeStep === 0}
+        onClick={() => onSelect(Math.max(0, activeStep - 1))}
+      >
+        Previous snapshot
+      </button>
+      <span aria-live="polite">
+        {isViewingHistory
+          ? activeStep === 0
+            ? "Viewing initial state"
+            : `Viewing step ${activeStep} of ${total}`
+          : `Live (step ${total} of ${total})`}
+      </span>
+      <button
+        type="button"
+        disabled={busy || !isViewingHistory}
+        onClick={() => onSelect(activeStep + 1 >= total ? null : activeStep + 1)}
+      >
+        Next snapshot
+      </button>
+      {isViewingHistory && (
+        <button type="button" disabled={busy} onClick={() => onSelect(null)}>
+          Return to live
+        </button>
+      )}
+    </div>
+  );
+}
 export function Evidence({
   lab,
   actions,
