@@ -336,6 +336,28 @@ A shop view can also show the number of items in the whole cart. Add this field 
 
 It is `cart.notebook + cart.pencil`, computed from the state. Don't add a `count` key to `cart` or `saved`, and keep using a stored path such as `cart.pencil` in fixture `outcomes`. `target.fields` in `manifest.json` can name `cart.count`, and Testers enter a non-negative whole number for it.
 
+### Different initial visible and saved counts in a shop cart
+
+The `shop` schema in [src/content/index.ts](src/content/index.ts) validates both `cart` and `saved` as `{ notebook, pencil }` objects with integer counts from `0` to `20`, and does **not** require their initial values to match. Most shipped shop labs start with identical zero counts, leaving existing lab defaults and validation unchanged, but a lesson can deliberately start with a mismatch to model recovery after a crash or tab reopen:
+
+```json
+"initial": {
+  "cart": { "notebook": 0, "pencil": 0 },
+  "saved": { "notebook": 2, "pencil": 1 }
+}
+```
+
+With that initial state:
+
+- `observe(lab, lab.view.initial)` exposes only the declared visible fields (`cart.notebook` is `0`, `cart.pencil` is `0`), while `saved` stays hidden.
+- **`Reload shop`** (`{ "type": "reload" }`) in `reference.js` copies `saved` into `cart`, reconciling both copies to `{ "notebook": 2, "pencil": 1 }`. A faulty `original.js` that hard-codes zeros leaves `cart` at `{ "notebook": 0, "pencil": 0 }` and immediately diverges at step 1 on the visible cart fields.
+- **`Add` / `Remove`** updates `cart` and saves that updated copy into `saved`.
+- **`Clear cart`** resets both `cart` and `saved` to zeros; a subsequent `Reload shop` then keeps both copies at zero.
+
+**Why a nonempty `saved` state matters:** when both `cart` and `saved` start at `0`, a buggy reload that discards `saved` and resets `cart` to `{ notebook: 0, pencil: 0 }` accidentally matches the expected state until an item is added first. Starting with a nonempty `saved` state proves that `reload` actually reads the persisted copy instead of clearing the cart, and lets the first action expose synchronization bugs without extra setup steps.
+
+See [src/grading/shopInitialMismatch.test.ts](src/grading/shopInitialMismatch.test.ts) for a synthetic audited example.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
