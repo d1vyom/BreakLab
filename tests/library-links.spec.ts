@@ -267,6 +267,11 @@ async function completeVisited(page: Page) {
       action: { type: "clear" }, 
       value: "0" 
     },
+    "reload-swap": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+      value: "1",
+    },
 
   };
   await page.evaluate((saved) => {
