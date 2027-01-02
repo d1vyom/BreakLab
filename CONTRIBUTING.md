@@ -14,15 +14,6 @@ If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/label
 
 For a new `/assign` claim, open a PR that links to the issue within three days of the bot's confirmation. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. The bot checks hourly and releases the claim if it finds no linked open or merged PR from you. Existing assignments and assignments made by a maintainer are outside this rule.
 
-### From assignment to pull request
-
-After the bot confirms your assignment:
-
-- [ ] **Share your approach** on the issue thread (see [assignment rules](#pick-one-problem) and the bot's reply in [assign-issue.ts](src/tooling/assign-issue.ts)).
-- [ ] **Set up your workspace** by following [local setup](README.md#run-locally) and branching from current `main`.
-- [ ] **Verify your changes** using the checks in [Check your changes](README.md#check-your-changes) (for labs, also see [Validate and submit](#validate-and-submit)).
-- [ ] **Open a focused PR** to `d1vyom/BreakLab:main` using the [PR template](.github/PULL_REQUEST_TEMPLATE.md), linking the issue and recording your test results.
-
 These are example scopes. Check availability on GitHub.
 
 | Experience | Example issue | Evidence for review |
@@ -48,6 +39,15 @@ If the assignment fails (GitHub returns `false`), the reply says: "GitHub could 
 A maintainer can manually assign a contributor to an issue without the contributor losing their place. The contributor should not `/unassign` themselves just because a maintainer assigned them. Do not promise a specific queue delay — the concurrency group serializes requests but timing varies. Do not run live automation tests on contributors; the `/assign`/`/unassign` workflow is for automated processing of those commands.
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
+
+### From assignment to pull request
+
+After the bot confirms your assignment:
+
+- [ ] **Share your approach** on the issue thread (see [assignment rules](#pick-one-problem) and the bot's reply in [assign-issue.ts](src/tooling/assign-issue.ts)).
+- [ ] **Set up your workspace** by forking the repository and cloning your fork (or adding it as a push remote), following [local setup](README.md#run-locally), and branching from current upstream `main`.
+- [ ] **Verify your changes** using the checks in [Check your changes](README.md#check-your-changes) (for labs, also see [Validate and submit](#validate-and-submit)).
+- [ ] **Open a focused PR** to `d1vyom/BreakLab:main` using the [PR template](.github/PULL_REQUEST_TEMPLATE.md), linking the issue and recording your test results.
 
 ## Update your fork and resolve conflicts
 
