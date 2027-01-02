@@ -1,5 +1,6 @@
 import { Guide, Header, Hero } from "./Home";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -672,11 +673,19 @@ function Debrief({ lab }: { lab: Lab }) {
   );
 }
 function Contribute() {
-  const people = new Map<string, { url: string; name: string }>();
+  const people = new Map<
+    string,
+    { url: string; name: string; credits: Map<string, Lab[]> }
+  >();
   for (const lab of labs) {
-    for (const person of [lab.author, ...(lab.credits ?? [])]) {
-      const key = person.url.toLowerCase();
-      if (!people.has(key)) people.set(key, person);
+    for (const { url, name, role } of [
+      { ...lab.author, role: "Author" },
+      ...(lab.credits ?? []),
+    ]) {
+      const key = url.toLowerCase();
+      const person = people.get(key) ?? { url, name, credits: new Map() };
+      person.credits.set(role, [...(person.credits.get(role) ?? []), lab]);
+      people.set(key, person);
     }
   }
   return (
@@ -723,15 +732,30 @@ function Contribute() {
       <a href={repo + "/blob/main/CONTRIBUTING.md"}>
         Read the author guide <ArrowUpRight />
       </a>
-      <h2>Lab authors and contributors</h2>
-      <div className={s.people}>
-        {Array.from(people.values(), ({ url, name }) => (
-          <a key={url} href={url}>
-            {name}
-            <ArrowUpRight />
-          </a>
+      <h2 id="people">Lab authors and contributors</h2>
+      <ul className={s.people} aria-labelledby="people">
+        {Array.from(people.values(), ({ url, name, credits }) => (
+          <li key={url}>
+            <a className={s.person} href={url}>
+              {name}
+              <ArrowUpRight />
+            </a>
+            <ul aria-label={"Labs credited to " + name}>
+              {Array.from(credits, ([role, credited]) => (
+                <li key={role}>
+                  {role}:{" "}
+                  {credited.map((lab, i) => (
+                    <Fragment key={lab.id}>
+                      {i > 0 && ", "}
+                      <a href={link(lab, "detective")}>{lab.title}</a>
+                    </Fragment>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </li>
         ))}
-      </div>
+      </ul>
     </article>
   );
 }
