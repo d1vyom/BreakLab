@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   githubApi,
   handleAssignment,
@@ -23,6 +31,15 @@ const replyFooter =
 const assignFooter =
   "Open a linked pull request within 5 days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after 5 days without an update if you have no linked open or merged pull request.\n\n" +
   replyFooter;
+// Only the date is faked, so the expiry estimate is the same on every run.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-02T10:30:00Z"));
+});
+afterAll(() => vi.useRealTimers());
+
+const estimate =
+  "Estimated expiry: 2027-01-07T10:30:00Z (UTC). An issue update from you moves it, a linked pull request protects the claim, and the hourly check may release it a little later.\n\n";
 const confirmedFooter =
   assignFooter + "\n\n<!-- breaklab-assignment-expiry:v1:learner -->";
 
@@ -175,6 +192,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledWith(
       23,
       "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        estimate +
         confirmedFooter,
     );
   });
@@ -236,6 +254,7 @@ describe("/assign", () => {
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
       "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        estimate +
         confirmedFooter,
     );
   });
@@ -255,12 +274,10 @@ describe("/assign", () => {
   it("does not assign an issue that gets closed during slot counting", async () => {
     const api = setup();
 
-    api.getIssue
-      .mockResolvedValueOnce(open)
-      .mockResolvedValueOnce({
-        ...open,
-        state: "closed",
-      });
+    api.getIssue.mockResolvedValueOnce(open).mockResolvedValueOnce({
+      ...open,
+      state: "closed",
+    });
 
     await handleAssignment(event, api);
 
@@ -277,12 +294,10 @@ describe("/assign", () => {
   it("does not assign an issue that gets assigned during slot counting", async () => {
     const api = setup();
 
-    api.getIssue
-      .mockResolvedValueOnce(open)
-      .mockResolvedValueOnce({
-        ...open,
-        assignees: [{ login: "another" }],
-      });
+    api.getIssue.mockResolvedValueOnce(open).mockResolvedValueOnce({
+      ...open,
+      assignees: [{ login: "another" }],
+    });
 
     await handleAssignment(event, api);
 
@@ -299,12 +314,10 @@ describe("/assign", () => {
   it("does not assign an issue when self-assign label is removed during slot counting", async () => {
     const api = setup();
 
-    api.getIssue
-      .mockResolvedValueOnce(open)
-      .mockResolvedValueOnce({
-        ...open,
-        labels: [],
-      });
+    api.getIssue.mockResolvedValueOnce(open).mockResolvedValueOnce({
+      ...open,
+      labels: [],
+    });
 
     await handleAssignment(event, api);
 
@@ -471,6 +484,7 @@ describe("GitHub adapter for /assign", () => {
         {
           body:
             "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+            estimate +
             confirmedFooter,
         },
       ],
@@ -554,16 +568,60 @@ describe("GitHub adapter for claim expiry", () => {
   it("treats GraphQL errors as unavailable evidence", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json({
-            errors: [{ message: "Some timeline data is unavailable." }],
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        Response.json({
+          errors: [{ message: "Some timeline data is unavailable." }],
+        }),
+      ),
     );
     await expect(
       githubApi("d1vyom/BreakLab", "test-token").listLinkedPulls(23),
     ).rejects.toThrow("Could not verify linked pull requests for #23");
+  });
+});
+
+describe("claim expiry estimate", () => {
+  const now = new Date("2027-01-02T10:30:00.000Z");
+  const replyOf = (api: ReturnType<typeof setup>) =>
+    api.reply.mock.calls[0][1] as string;
+
+  it("shows the deadline above the notice and WhatsApp lines", async () => {
+    const api = setup();
+    await handleAssignment(event, api, now);
+    const body = replyOf(api);
+    const at = body.indexOf("Estimated expiry: 2027-01-07T10:30:00Z (UTC)");
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(body.indexOf("WhatsApp"));
+    expect(
+      body.endsWith("<!-- breaklab-assignment-expiry:v1:learner -->"),
+    ).toBe(true);
+  });
+
+  it("shows no deadline when the claim is refused", async () => {
+    const api = setup();
+    api.getIssue.mockResolvedValue({ ...open, state: "closed" });
+    await handleAssignment(event, api, now);
+    expect(replyOf(api)).not.toContain("Estimated expiry");
+  });
+
+  it("shows no deadline when GitHub does not confirm", async () => {
+    const api = setup();
+    api.assign.mockResolvedValue(false);
+    await handleAssignment(event, api, now);
+    expect(replyOf(api)).not.toContain("Estimated expiry");
+  });
+
+  it("shows no deadline on /unassign", async () => {
+    const api = setup();
+    api.getIssue.mockResolvedValue({
+      ...open,
+      assignees: [{ login: "learner" }],
+    });
+    await handleAssignment(
+      { ...event, comment: { ...event.comment, body: "/unassign" } },
+      api,
+      now,
+    );
+    expect(replyOf(api)).not.toContain("Estimated expiry");
   });
 });

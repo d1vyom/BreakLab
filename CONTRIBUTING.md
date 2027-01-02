@@ -12,28 +12,30 @@ Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull 
 
 If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to five open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
-For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
+For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. A successful claim reply shows an estimated expiry time in UTC, counted from that claim. It is not updated when you post later. The claim becomes eligible for release when the window ends, and actual release may happen during a later sweep. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
 
 GitHub Actions adds `SWoC27` to open PRs and copies the linked issue's `Easy`, `Medium`, or `Hard` label when the difficulty is clear. If no issue is attached, refer to it in the PR title or description, for example with `Refs #123`. Issues with conflicting difficulty levels are left for maintainer review.
 
 These are example scopes. Check availability on GitHub.
 
-| Experience | Example issue | Evidence for review |
-| --- | --- | --- |
-| First contribution | Improve the second coupon hint without giving away the comparison | Show the earlier hint and explain what a learner can infer next |
-| Testing | Exercise a pending search response after a second Clear | Provide the full state after every action and the first incorrect result |
-| Accessibility | Audit the narrow Tester flow using only the keyboard | Record the focus order and add a failing Playwright case for any barrier |
-| JavaScript | Design a cart variant that restores only one product | Include a mixed cart counterexample and a passing control |
-| Platform | Propose another declarative control | Agree on a schema, keyboard behavior and invalid-input tests before implementation |
+| Experience         | Example issue                                                     | Evidence for review                                                                |
+| ------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| First contribution | Improve the second coupon hint without giving away the comparison | Show the earlier hint and explain what a learner can infer next                    |
+| Testing            | Exercise a pending search response after a second Clear           | Provide the full state after every action and the first incorrect result           |
+| Accessibility      | Audit the narrow Tester flow using only the keyboard              | Record the focus order and add a failing Playwright case for any barrier           |
+| JavaScript         | Design a cart variant that restores only one product              | Include a mixed cart counterexample and a passing control                          |
+| Platform           | Propose another declarative control                               | Agree on a schema, keyboard behavior and invalid-input tests before implementation |
 
 Assignment queue and manual assignment
 
 The GitHub Actions workflow serializes assignment requests using `concurrency: group: breaklab-issue-assignment, queue: max`. Only one request processes at a time. When two people post `/assign` on the same issue, they wait in the queue and are handled sequentially.
 
 Before assigning, the worker rechecks the issue state in `src/tooling/assign-issue.ts:99`:
+
 ```
 const latest = unavailable(await api.getIssue(number), login);
 ```
+
 This ensures a maintainer's change is not overwritten while the worker counted assigned issues.
 
 If the assignment fails (GitHub returns `false`), the reply says: "GitHub could not assign you to this issue. Please ask a maintainer for help." It does not name the current assignee; check the issue's Assignees list on GitHub to see who is assigned. Re-running `/assign` is not a verification step: it is a separate request that assigns the requester when the issue has no assignee and carries the `self-assign` label, after the current assignee finishes or is unassigned.
@@ -78,12 +80,12 @@ gh run list --repo d1vyom/BreakLab --workflow assign-issue.yml --event schedule 
 gh run view RUN_ID --repo d1vyom/BreakLab --log
 ```
 
-| What you see | Meaning | What to do |
-| --- | --- | --- |
-| No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
-| A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
-| A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
-| A successful run that ends `Left N for a later sweep.` | The run reached its limit of 10 releases | Wait for the next run |
+| What you see                                                     | Meaning                                                                              | What to do                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| No scheduled run since the claim reached five days of inactivity | The scan is delayed                                                                  | Wait for the next run                              |
+| A failed run with `Assignment expiration failed for #N`          | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
+| A successful run that ends `Released 0 expired assignment(s).`   | No claim was eligible                                                                | Check the list below                               |
+| A successful run that ends `Left N for a later sweep.`           | The run reached its limit of 10 releases                                             | Wait for the next run                              |
 
 [assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
 
@@ -259,11 +261,11 @@ Keep examples original, fictional and suitable for distribution under the [MIT l
 
 `manifest.json` keeps one primary `author` and can add up to five additional people in an optional `credits` array. Leave `credits` out for single-author lessons. Each entry uses only these fields:
 
-| Field | Rule |
-| --- | --- |
-| `name` | Display name, 1–120 characters after trimming. Rendered as plain text. |
-| `url` | GitHub profile URL in the form `https://github.com/<username>`, with 1–39 letters, digits or hyphens. Other hosts, insecure URLs and extra path segments are rejected. |
-| `role` | One of `"Co-author"`, `"Reviewer"` or `"Editor"`. |
+| Field  | Rule                                                                                                                                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name` | Display name, 1–120 characters after trimming. Rendered as plain text.                                                                                                 |
+| `url`  | GitHub profile URL in the form `https://github.com/<username>`, with 1–39 letters, digits or hyphens. Other hosts, insecure URLs and extra path segments are rejected. |
+| `role` | One of `"Co-author"`, `"Reviewer"` or `"Editor"`.                                                                                                                      |
 
 For example:
 
@@ -299,6 +301,7 @@ For example, adding two notebooks then reloading should leave two in both the vi
 ```
 
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
+
 
 
 #### Turn a downloaded Tester case into a fixture
@@ -387,6 +390,7 @@ temporary `vanishing-cart` folder, update its `fixtures.json`, and run
 `npm run report -- --folder <path-to-vanishing-cart>`. The audit checks
 the snapshots and authored outcomes for the whole lab.
 
+
 ### Fixture event numbers and failure paths
 
 In [stale-search/fixtures.json](labs/stale-search/fixtures.json), the `reverse` case searches for `ca` and `cat`, delivers request 2, then delivers request 1. Its first three snapshots match the reference. At event 4 (the fourth action), the original incorrectly overwrites the newer result with the older one. The expected snapshot at `expected[3]` is:
@@ -416,21 +420,27 @@ When a bug writes a wrong hidden value before an observable field changes, recor
 
 In [remove-cart/view.json](labs/remove-cart/view.json), only `cart.notebook` and `cart.pencil` are declared observable fields; `saved` stays hidden from `observe`. The lab's `example` case, `notebook` in [remove-cart/fixtures.json](labs/remove-cart/fixtures.json), runs four actions: add notebook (event 1), add pencil (event 2), remove notebook (event 3), and reload shop (event 4).
 
-| Event | Action | Observable fields (`cart.notebook`, `cart.pencil`) | Full snapshot (`original.js` vs `expected`) |
-| --- | --- | --- | --- |
-| 3 | `remove` (`notebook`) | `0`, `1` (matches expected) | First mismatch: `saved.notebook` is `1`, expected `0` |
-| 4 | `reload` | `1`, `1` (`cart.notebook` differs, expected `0`) | First visible mismatch: `cart.notebook` is `1`, expected `0` |
+| Event | Action                | Observable fields (`cart.notebook`, `cart.pencil`) | Full snapshot (`original.js` vs `expected`)                  |
+| ----- | --------------------- | -------------------------------------------------- | ------------------------------------------------------------ |
+| 3     | `remove` (`notebook`) | `0`, `1` (matches expected)                        | First mismatch: `saved.notebook` is `1`, expected `0`        |
+| 4     | `reload`              | `1`, `1` (`cart.notebook` differs, expected `0`)   | First visible mismatch: `cart.notebook` is `1`, expected `0` |
 
 After event 3 (`remove`), `original.js` returns:
 
 ```json
-{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+{
+  "cart": { "notebook": 0, "pencil": 1 },
+  "saved": { "notebook": 1, "pencil": 1 }
+}
 ```
 
 The expected snapshot at `expected[2]` is:
 
 ```json
-{ "cart": { "notebook": 0, "pencil": 1 }, "saved": { "notebook": 0, "pencil": 1 } }
+{
+  "cart": { "notebook": 0, "pencil": 1 },
+  "saved": { "notebook": 0, "pencil": 1 }
+}
 ```
 
 Because `saved.notebook` diverges first at event 3, `outcomes.original` records `{ "step": 3, "path": "saved.notebook", "value": 1 }`. Recording event 4 there fails the audit because the full snapshots already differed at event 3.
@@ -438,7 +448,10 @@ Because `saved.notebook` diverges first at event 3, `outcomes.original` records 
 After event 4 (`reload`), `original.js` copies the stale `saved` state back into `cart`:
 
 ```json
-{ "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+{
+  "cart": { "notebook": 1, "pencil": 1 },
+  "saved": { "notebook": 1, "pencil": 1 }
+}
 ```
 
 Because `cart.notebook` first differs from `expected[3]` at event 4, [remove-cart/manifest.json](labs/remove-cart/manifest.json) sets `"target": { "action": "reload", "fields": ["cart.notebook", "cart.pencil"] }`. Detective checks for that first observable difference and accepts event 4 (`reload`). Setting `target.action` to `"remove"` fails the audit on the `example` case because no declared field differs at event 3.
@@ -604,26 +617,37 @@ A receipt lab shows a priced summary. There is no typed coupon input: buttons se
 {
   "kind": "receipt",
   "initial": {
-  "subtotal": 49900,
+    "subtotal": 49900,
     "code": "",
     "discount": 0
-    },
-    "fields": [{ "path": "discount", "label": "Discount", "format": "rupees" }], "controls": [
+  },
+  "fields": [{ "path": "discount", "label": "Discount", "format": "rupees" }],
+  "controls": [
     { "label": "₹499", "action": { "type": "subtotal", "value": 49900 } },
     { "label": "₹500", "action": { "type": "subtotal", "value": 50000 } },
     { "label": "₹501", "action": { "type": "subtotal", "value": 50100 } },
-    { "label": "SAVE10", "action": { "type": "code", "value": "SAVE10" } }, { "label": "INVALID", "action": { "type": "code", "value": "INVALID" } }, { "label": "Apply", "action": { "type": "apply" } }
+    { "label": "SAVE10", "action": { "type": "code", "value": "SAVE10" } },
+    { "label": "INVALID", "action": { "type": "code", "value": "INVALID" } },
+    { "label": "Apply", "action": { "type": "apply" } }
   ]
 }
 ```
 
 State fields for a receipt lab:
 
+
+| Field      | Type   | Meaning                                                                                                                                                                                               |
+| ---------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted.                                                         |
+| `code`     | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three state values are permitted, and `""` is not a valid `code` action value. There is no typed input. |
+| `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`.                                                                                                     |
+
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
 | `code` | string | Coupon code. It starts as `""` (no coupon selected), and a button sets it to a declared code. Without `codes`, only `"SAVE10"` and `"INVALID"` are permitted; `""` is never a valid `code` action value or allowlist entry. There is no typed input. |
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
+
 
 By default, receipt labs allow `SAVE10` and `INVALID`. To teach with different fictional offers, add an optional `codes` allowlist to `view.json`:
 
@@ -664,23 +688,23 @@ In `step`, a `subtotal` or `code` action updates that field and resets `discount
 
 Two different things happen in a receipt lab, and the state shows which one you are looking at. A `code` action records the choice and grants nothing; only `apply` computes a discount. Starting from the `coupon-boundary` initial state (`subtotal: 49900`, `code: ""`, `discount: 0`), the shipped [reference.js](labs/coupon-boundary/reference.js) produces:
 
-| Step | Action | `subtotal` | `code` | `discount` | What changed |
-| --- | --- | --- | --- | --- | --- |
-| 1 | ₹500 | `50000` | `""` | `0` | `subtotal` only; `discount` is reset to `0` |
-| 2 | SAVE10 | `50000` | `"SAVE10"` | `0` | `code` only, and nothing is granted yet |
-| 3 | Apply | `50000` | `"SAVE10"` | `5000` | `discount` only |
-| 4 | ₹501 | `50100` | `"SAVE10"` | `0` | `subtotal` changes and the granted discount is reset |
-| 5 | Apply | `50100` | `"SAVE10"` | `5010` | `discount` only, now 10% of the new subtotal |
+| Step | Action | `subtotal` | `code`     | `discount` | What changed                                         |
+| ---- | ------ | ---------- | ---------- | ---------- | ---------------------------------------------------- |
+| 1    | ₹500   | `50000`    | `""`       | `0`        | `subtotal` only; `discount` is reset to `0`          |
+| 2    | SAVE10 | `50000`    | `"SAVE10"` | `0`        | `code` only, and nothing is granted yet              |
+| 3    | Apply  | `50000`    | `"SAVE10"` | `5000`     | `discount` only                                      |
+| 4    | ₹501   | `50100`    | `"SAVE10"` | `0`        | `subtotal` changes and the granted discount is reset |
+| 5    | Apply  | `50100`    | `"SAVE10"` | `5010`     | `discount` only, now 10% of the new subtotal         |
 
 Step 2 is the one that separates a correct implementation from a plausible wrong one. A `step` that grants the discount when the code is selected shows `5000` there instead of `0`, and every later snapshot in the case drifts with it.
 
 The invalid-code control is the same shape with a code that never qualifies:
 
-| Step | Action | `subtotal` | `code` | `discount` | What changed |
-| --- | --- | --- | --- | --- | --- |
-| 1 | ₹501 | `50100` | `""` | `0` | `subtotal` only |
-| 2 | INVALID | `50100` | `"INVALID"` | `0` | `code` only; a new selection drops any earlier discount |
-| 3 | Apply | `50100` | `"INVALID"` | `0` | nothing changes |
+| Step | Action  | `subtotal` | `code`      | `discount` | What changed                                            |
+| ---- | ------- | ---------- | ----------- | ---------- | ------------------------------------------------------- |
+| 1    | ₹501    | `50100`    | `""`        | `0`        | `subtotal` only                                         |
+| 2    | INVALID | `50100`    | `"INVALID"` | `0`        | `code` only; a new selection drops any earlier discount |
+| 3    | Apply   | `50100`    | `"INVALID"` | `0`        | nothing changes                                         |
 
 There is no error field to assert on: an ineligible code leaves `discount` at `0` and the state otherwise untouched. That is also why an implementation that only checks the subtotal, and ignores which code is set, passes the ₹500 case but shows `5010` at step 3 of the invalid control.
 
@@ -693,6 +717,7 @@ Receipt fixture discounts are stored as integer paise, while the Tester's **Disc
 To convert a fixture discount into the Tester input, divide the paise value by 100.
 
 For example:
+
 - `5010` paise = ₹50.10, so enter `50.10` in the Tester.
 - `5000` paise = ₹50.00, so enter `50.00` in the Tester.
 - `0` paise = ₹0.00, so enter `0`.
@@ -713,22 +738,24 @@ A search lab shows search buttons, a clear button, and the first result. There i
     "latest": null,
     "pending": [],
     "results": []
-    },
-  "fields": [{ "path": "results", "label": "First result", "format": "first" }], "controls": [
-    { "label": "Search ca", "action": { "type": "search", "query": "ca" } }, { "label": "Search cat", "action": { "type": "search", "query": "cat" } }, { "label": "Clear", "action": { "type": "clear" } }
+  },
+  "fields": [{ "path": "results", "label": "First result", "format": "first" }],
+  "controls": [
+    { "label": "Search ca", "action": { "type": "search", "query": "ca" } },
+    { "label": "Search cat", "action": { "type": "search", "query": "cat" } },
+    { "label": "Clear", "action": { "type": "clear" } }
   ]
-  }
-  
+}
 ```
 
 State fields for a search lab:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
-| `latest` | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`. |
-| `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `fields` entry can observe how many there are with `path: "pending.length"` and `format: "count"`. |
-| `results` | array | Result strings for the latest delivered request. The `fields` entry observes the first one with `path: "results"` and `format: "first"`, and how many there are with `path: "results.length"` and `format: "count"`. |
+| Field     | Type             | Meaning                                                                                                                                                                                                                                                                                    |
+| --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `query`   | string           | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input.                                                                                                                                                                                              |
+| `latest`  | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`.                                                                                                                                                                                         |
+| `pending` | array            | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `fields` entry can observe how many there are with `path: "pending.length"` and `format: "count"`. |
+| `results` | array            | Result strings for the latest delivered request. The `fields` entry observes the first one with `path: "results"` and `format: "first"`, and how many there are with `path: "results.length"` and `format: "count"`.                                                                       |
 
 The initial search state must have an empty `pending` array. Delivery controls are generated by replaying actions, so every pending request must be created by a `search` action before it can be delivered.
 
@@ -747,10 +774,10 @@ Testers enter a non-negative whole number for the count field.
 For example:
 
 | Expected `results` in the fixture | Number of results (Tester input) | First result (Tester input) |
-| --- | --- | --- |
-| `[]` | `0` | Leave blank |
-| `["cat #1"]` | `1` | `cat #1` |
-| `["cat #1", "cat #2"]` | `2` | `cat #1` |
+| --------------------------------- | -------------------------------- | --------------------------- |
+| `[]`                              | `0`                              | Leave blank                 |
+| `["cat #1"]`                      | `1`                              | `cat #1`                    |
+| `["cat #1", "cat #2"]`            | `2`                              | `cat #1`                    |
 
 The `first` field observes only the first result, while the `count` field observes the total number of results. If a bug duplicates or drops a result after the first one, checking the count can catch it even when the first result remains correct.
 
@@ -772,7 +799,6 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
-
 ### When to change the revision
 
 Saved progress is stored under `breaklab:v1:<lab id>:<revision>`. Increase `revision` in `manifest.json` when a change makes saved answers, actions or earned credit wrong.
@@ -789,12 +815,11 @@ Use a new revision when you:
 - Change controls, actions or view fields that saved traces and tests use.
 - Change the correct answer or grading: `cause`, `target`, `reference.js`, or a candidate's code, verdict or reason. Otherwise old credit can remain.
 
-A new revision starts with fresh progress. The older JavaScript draft can be restored in the Developer role with **Recover older draft**, if it differs from the new `original.js`. If `original.js` changed, this can be the old starting code, even if the learner never edited it.   Traces, hints, tests, reviews and earned credit are not carried over.
+A new revision starts with fresh progress. The older JavaScript draft can be restored in the Developer role with **Recover older draft**, if it differs from the new `original.js`. If `original.js` changed, this can be the old starting code, even if the learner never edited it. Traces, hints, tests, reviews and earned credit are not carried over.
 
 Without a new revision, saved IDs or actions that no longer exist can reset all progress for that lab, including the draft.
 
 Reviewers: check changes against the saved fields in [src/session/index.ts](src/session/index.ts): `source`, `traces`, `event`, `cause`, `test`, `accepted`, `candidate`, `reviews`, `hints` and `earned`.
-
 
 ### Choose a canonical fixture
 
@@ -928,6 +953,7 @@ else
   exit 1
 fi
 ```
+
 A failed report can be checked in the same way. For example, using an unknown lab ID:
 
 ```sh

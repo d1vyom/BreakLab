@@ -5,6 +5,7 @@ import {
   expireAssignments,
   expiryNotice,
   formatSweepSummary,
+  inactivityMs,
   writeStepSummary,
   type ClaimIssue,
   type ExpiryApi,
@@ -57,6 +58,7 @@ function unavailable(issue: Issue, login: string) {
 export async function handleAssignment(
   event: AssignmentEvent,
   api: AssignmentApi,
+  now = new Date(),
 ) {
   const { issue, action, comment } = event;
   const command = comment.body.trim();
@@ -122,11 +124,18 @@ export async function handleAssignment(
   if (latest) return reply(latest);
 
   const confirmed = await api.assign(number, login);
+  // An estimate: the sweep counts from the time of this reply and runs hourly.
+  const deadline = new Date(now.getTime() + inactivityMs)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z");
   await reply(
     confirmed
       ? "Assigned to @" +
           login +
-          ". Please share your approach here before opening a PR."
+          ". Please share your approach here before opening a PR." +
+          "\n\nEstimated expiry: " +
+          deadline +
+          " (UTC). An issue update from you moves it, a linked pull request protects the claim, and the hourly check may release it a little later."
       : "GitHub could not assign you to this issue. Please ask a maintainer for help.",
     confirmed,
   );
@@ -293,7 +302,8 @@ if (import.meta.main) {
       if (summary.deferred)
         console.log(`Left ${summary.deferred} for a later sweep.`);
     } catch (error) {
-      if (error instanceof ExpirySweepError) writeSummary(formatSweepSummary(error.summary));
+      if (error instanceof ExpirySweepError)
+        writeSummary(formatSweepSummary(error.summary));
       throw error;
     }
   } else {
