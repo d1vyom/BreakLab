@@ -1065,6 +1065,7 @@ test("removing a bookmark in another tab updates a filtered directory without a 
     "aria-pressed",
     "false",
   );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Coupon boundary"]);
   await expect(
     library(page).getByRole("status").filter({ hasText: "1 lab matches" }),
@@ -1072,6 +1073,11 @@ test("removing a bookmark in another tab updates a filtered directory without a 
 
   // Removing the last bookmark transitions the filtered tab to the empty state.
   await bookmark(other, "Coupon boundary").click();
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveCount(0);
   await expect(
     library(page).getByRole("status").filter({ hasText: "No labs match" }),
