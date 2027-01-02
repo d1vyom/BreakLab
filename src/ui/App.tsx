@@ -291,7 +291,9 @@ function Library({ directory = false }: { directory?: boolean }) {
       if (card.contains(document.activeElement)) searchRef.current?.focus();
     };
   }, []);
-  const first = recentLab().lab;
+  const recommended = recentLab();
+  const first = recommended.lab;
+  const allCompleted = !next(recommended.p);
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
@@ -346,6 +348,13 @@ function Library({ directory = false }: { directory?: boolean }) {
           </>
         )}
       </div>
+      {!directory && allCompleted && (
+        <p className={s.catalogProgress} aria-label="Next steps">
+          <span>All labs completed.</span>{" "}
+          <a href={link(first, "debrief")}>Review {first.title} debrief</a>{" "}
+          <a href="#/contribute">Contribute a lab</a>
+        </p>
+      )}
       {directory && (
         <section className={s.catalogProgress} aria-label="Catalog progress">
           <span>All labs</span>
