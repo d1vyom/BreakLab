@@ -25,6 +25,21 @@ test("title order sorts A to Z and ignores case", () => {
     "Vanishing cart",
   ]);
 });
+test("title order preserves catalog order when titles differ only by case", () => {
+  const caseOnlyLabs = [
+    { title: "Alpha", id: "alpha-first" },
+    { title: "Beta", id: "beta" },
+    { title: "alpha", id: "alpha-second" },
+    { title: "ALPHA", id: "alpha-third" },
+  ];
+
+  expect(orderLabs(caseOnlyLabs, "title").map((lab) => lab.id)).toEqual([
+    "alpha-first",
+    "alpha-second",
+    "alpha-third",
+    "beta",
+  ]);
+});
 
 test("ordering leaves the input alone", () => {
   const before = labs.map((lab) => lab.id);

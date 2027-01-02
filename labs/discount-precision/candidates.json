@@ -1,0 +1,9 @@
+[
+  {
+    "id": "round-up",
+    "title": "Patch A · Round up to the next rupee",
+    "approve": false,
+    "reason": "round-up",
+    "pitfall": "Rounding up avoids dropping paise at ₹501, but over-discounts by 90 paise to ₹51 (5100 paise) instead of ₹50.10."
+  }
+]

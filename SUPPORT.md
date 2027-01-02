@@ -9,6 +9,7 @@ Thanks for using BreakLab. The labs are intentionally broken, so if something lo
 3. Check that Node.js matches the version in `.nvmrc`, then reinstall dependencies if the app does not start.
 4. Try a hard refresh, and check whether the problem also happens in a private browser window.
 5. Search the existing issues to see whether the problem has already been reported.
+6. Include the deployed revision shown in the workshop footer (`Revision: <sha>`, or `Revision: local` in local development) when reporting a problem on a hosted build.
 
 ## Testing progress without affecting your regular browser data
 

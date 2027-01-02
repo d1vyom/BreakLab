@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 
 const button = (page: Page, name: string) =>
@@ -235,6 +236,106 @@ test.describe("steps keyboard focus", () => {
   });
 });
 
+test.describe("Tester file imports", () => {
+  const tester = "/#/lab/vanishing-cart/tester";
+  const input = (page: Page) => page.getByLabel("Import test case JSON");
+  const rows = (page: Page) => page.locator('ol[class*="steps"] li');
+
+  async function importPencil(page: Page) {
+    await input(page).setInputFiles({
+      name: "new.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ actions: [{ type: "add", sku: "pencil" }] })),
+    });
+  }
+
+  async function startSlowImport(page: Page) {
+    const finish = await page.evaluateHandle(() => {
+      const original = File.prototype.text;
+      let finish!: (fail: boolean) => void;
+      const pending = new Promise<string>((resolve, reject) => {
+        finish = (fail) => {
+          if (fail) reject(new Error("Old file failed"));
+          else resolve(JSON.stringify({ actions: [{ type: "reload" }] }));
+        };
+      });
+      File.prototype.text = function () {
+        File.prototype.text = original;
+        return pending;
+      };
+      return finish;
+    });
+    await input(page).setInputFiles({
+      name: "slow.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(""),
+    });
+    return async (fail = false) => {
+      await finish.evaluate(async (release, failed) => {
+        release(failed);
+        await new Promise(requestAnimationFrame);
+      }, fail);
+      await finish.dispose();
+    };
+  }
+
+  test("a slower file cannot replace a newer import or the accepted case", async ({ page }) => {
+    await page.goto(tester);
+    await button(page, "Load example").click();
+    const expected = page.getByLabel("Expected value");
+    await expected.fill("2");
+    await button(page, "Check test").click();
+    await expect(page.getByText(/Regression caught/)).toBeVisible();
+    const accepted = () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find((key) => key.startsWith("breaklab:v1:vanishing-cart:"))!;
+      return JSON.parse(localStorage.getItem(key)!).accepted;
+    });
+    const saved = await accepted();
+    expect(saved).toBeTruthy();
+
+    const finish = await startSlowImport(page);
+    await importPencil(page);
+    await expect(rows(page)).toHaveText(["1. Add pencil"]);
+    await expected.fill("1");
+    await finish();
+    await expect(rows(page)).toHaveText(["1. Add pencil"]);
+    await expect(expected).toHaveValue("1");
+    await expect(page.getByText(/Imported 1 step/)).toBeVisible();
+    expect(await accepted()).toEqual(saved);
+  });
+
+  test("editing the draft still cancels the current import", async ({ page }) => {
+    await page.goto(tester);
+    const finish = await startSlowImport(page);
+    await button(page, "Add step").click();
+    await finish();
+    await expect(rows(page)).toHaveText(["1. Add notebook"]);
+    await expect(page.getByText("Import cancelled because the draft changed.")).toBeVisible();
+  });
+
+  test("a stale read error cannot hide the newer import feedback", async ({ page }) => {
+    await page.goto(tester);
+    const finish = await startSlowImport(page);
+    await importPencil(page);
+    const status = page.getByText(/Imported 1 step/);
+    await expect(status).toBeVisible();
+    await finish(true);
+    await expect(status).toBeVisible();
+    await expect(page.getByText("Old file failed")).toHaveCount(0);
+  });
+
+  test("leaving Tester invalidates an unfinished import", async ({ page }) => {
+    await page.goto(tester);
+    await button(page, "Add step").click();
+    const finish = await startSlowImport(page);
+    await page.goto("/#/lab/vanishing-cart/detective");
+    await expect(button(page, "Add notebook")).toBeVisible();
+    await finish();
+    await page.goto(tester);
+    await expect(rows(page)).toHaveText(["1. Add notebook"]);
+  });
+});
+
 test.describe("duplicate a step", () => {
   const rows = (page: Page) => page.locator('ol[class*="steps"] li');
   const add = async (page: Page, label: string) => {
@@ -314,4 +415,61 @@ test("Tester names the step that the expected value is checked after", async ({
   await event.selectOption({ label: "After step 2" });
   await button(page, "Remove step 2").click();
   await expect(note).toHaveText("Checked after step 1: Add pencil");
+});
+
+test("Tester headings tell the scratch slot, current draft and accepted case apart", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const task = page.getByRole("region", { name: "Write a regression test" });
+  const headings = task.getByRole("heading", { level: 3 });
+  const rows = task.getByRole("listitem");
+  const pending = ["Scratch slot", "Current draft"];
+
+  // There is no accepted case yet, so nothing claims that there is one.
+  await expect(headings).toHaveText(pending);
+  await expect(
+    task.getByText(
+      "Build a sequence that fails on the original and passes on the reference. Assert the final value.",
+    ),
+  ).toBeVisible();
+
+  await button(page, "Load example").click();
+  const example = await rows.allInnerTexts();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(task.getByRole("status")).toContainText("Regression caught");
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+  const accepted = task.getByText(
+    `${example.length} actions, used by the Developer checks`,
+  );
+  await expect(accepted).toBeVisible();
+
+  // The names describe the place, so a swap moves the work, not the headings.
+  await button(page, "Swap with scratch slot").click();
+  await expect(rows).toHaveCount(0);
+  await button(page, "Add step").click();
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+  await expect(
+    task.getByText(`Scratch slot: ${example.length} actions`),
+  ).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await expect(accepted).toBeVisible();
+
+  expect(
+    (await new AxeBuilder({ page }).include("#Task").analyze()).violations,
+  ).toEqual([]);
+
+  await button(page, "Swap with scratch slot").click();
+  await expect(rows).toHaveText(example);
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+
+  // Only Tester has these parts.
+  await page.goto("/#/lab/vanishing-cart/developer");
+  await expect(
+    page.getByRole("heading", { name: "Fix the JavaScript" }),
+  ).toBeVisible();
+  await expect(page.locator("#Task h3")).toHaveCount(0);
 });
