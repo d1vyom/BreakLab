@@ -223,4 +223,32 @@ describe("reading through the GitHub CLI", () => {
       "The GitHub CLI was not found.",
     );
   });
+
+  it("reports a forbidden read with the admin hint and sends only GET", () => {
+    const { spawn, read } = run({
+      status: 1,
+      stderr: "gh: Must have admin rights to Repository. (HTTP 403)\n",
+    });
+    expect(read).toThrow(
+      /^gh: Must have admin rights to Repository\. \(HTTP 403\)\nOnly repository administrators/,
+    );
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      "gh",
+      ["api", "--method", "GET", "repos/a/b"],
+      expect.anything(),
+    );
+  });
+});
+
+describe("a forbidden policy read", () => {
+  it("stops before any comparison and never writes", () => {
+    const get = vi.fn((path: string) => {
+      if (path.includes("?")) throw new Error("gh: Forbidden (HTTP 403)");
+      return live();
+    });
+    expect(() => checkPolicy(repo, file, payload, get)).toThrow(
+      "gh: Forbidden (HTTP 403)",
+    );
+    expect(get).toHaveBeenCalledOnce();
+  });
 });

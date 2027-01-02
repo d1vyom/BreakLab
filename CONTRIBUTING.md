@@ -120,6 +120,8 @@ Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
 
+For definitions of trace, fixture, and accepted case, see the [glossary](FAQ.md#glossary).
+
 Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
 
 ```sh
@@ -264,7 +266,37 @@ It runs each approved patch beside the reference on short legal traces and lists
 
 Traces run from short to long, in the order of your controls, so the same lab always gives the same report. By default the command tries up to 200 traces of up to 4 steps for each patch. Change that with `--steps` (1 to 8) and `--traces` (1 to 2000), and add `--json` to get every difference as data. When two traces reach the same state, only the first one is continued.
 
+To search a single approved patch, name its candidate ID. It gets the whole budget, as it does in the full report:
+
+```sh
+npm run find-divergence -- coupon-boundary --patch strict --traces 1000
+```
+
+To try a reported divergence in Tester, use the same patch and search budget with
+`--export-trace N`, where `N` is its one-based position in that patch's
+divergences (use `--json` to see the full list). For example, if the first
+divergence exists:
+
+```sh
+npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000 --export-trace 1 > trace.json
+```
+
+Open the matching lab's Tester and import `trace.json`. It contains only the
+ordered actions, not an accepted assertion, expected values or graded result.
+The export mode requires `--patch`, cannot be combined with `--json`, and
+exits nonzero without JSON when the selected divergence does not exist.
+
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
+
+### Count all items in a shop cart
+
+A shop view can also show the number of items in the whole cart. Add this field when the lesson is about a combined limit, which neither quantity shows alone:
+
+```json
+{ "path": "cart.count", "label": "Items in cart", "format": "count" }
+```
+
+It is `cart.notebook + cart.pencil`, computed from the state. Don't add a `count` key to `cart` or `saved`, and keep using a stored path such as `cart.pencil` in fixture `outcomes`. `target.fields` in `manifest.json` can name `cart.count`, and Testers enter a non-negative whole number for it.
 
 ### Receipt and search authoring shapes
 

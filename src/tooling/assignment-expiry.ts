@@ -1,3 +1,5 @@
+import { appendFileSync } from "node:fs";
+
 const claimDurationMs = 72 * 60 * 60 * 1000;
 const actionsBot = "github-actions[bot]";
 
@@ -39,6 +41,79 @@ export type ExpiryApi = {
   reply(number: number, body: string): Promise<void>;
 };
 
+export type SweepSummary = {
+  inspected: number;
+  insideWindow: number;
+  protected: number;
+  unverifiable: number;
+  released: number;
+  failed: string[];
+};
+
+type Tally = Omit<SweepSummary, "failed">;
+
+const emptyTally = (): Tally => ({
+  inspected: 0,
+  insideWindow: 0,
+  protected: 0,
+  unverifiable: 0,
+  released: 0,
+});
+
+/** Carries the sweep's tally so the job summary can be written even when the
+ * run fails on an API error. */
+export class ExpirySweepError extends Error {
+  summary: SweepSummary;
+
+  constructor(summary: SweepSummary) {
+    super("Assignment expiration failed for " + summary.failed.join("\n"));
+    this.summary = summary;
+  }
+}
+
+/** A count-only report: no comment bodies, no source, no logins. */
+export function formatSweepSummary(summary: SweepSummary) {
+  const rows = [
+    ["Released now", summary.released],
+    ["Protected by a linked pull request", summary.protected],
+    ["Kept as unverifiable", summary.unverifiable],
+    ["Still inside the 3-day window", summary.insideWindow],
+  ] as const;
+  const lines = [
+    "### Assignment expiry sweep",
+    "",
+    `Examined ${summary.inspected} claim(s) past the 3-day window.`,
+    "",
+    "| Outcome | Count |",
+    "| --- | --- |",
+    ...rows.map(([label, count]) => `| ${label} | ${count} |`),
+  ];
+  if (summary.unverifiable)
+    lines.push(
+      "",
+      "Unverifiable claims were kept: their assignment could not be confirmed from GitHub metadata.",
+    );
+  if (summary.failed.length)
+    lines.push(
+      "",
+      "The sweep failed on " +
+        summary.failed.length +
+        " issue(s): " +
+        summary.failed.join("; "),
+    );
+  return lines.join("\n") + "\n";
+}
+
+/** Appends the summary to the job's step summary file when the runner
+ * provides one, and returns it so the caller can also log it. */
+export function writeStepSummary(
+  markdown: string,
+  path = process.env.GITHUB_STEP_SUMMARY,
+) {
+  if (path) appendFileSync(path, markdown);
+  return markdown;
+}
+
 function claimable(issue: ClaimIssue) {
   return (
     issue.state === "open" &&
@@ -66,7 +141,7 @@ export type ClaimDecision = {
   release: boolean;
   reason: string;
 };
-type Release = (issue: number, login: string) => Promise<void>;
+type Release = (issue: number, login: string, tally: Tally) => Promise<void>;
 
 // The only eligibility check. The live sweep and the preview both use it.
 async function decide(
@@ -75,22 +150,34 @@ async function decide(
   login: string,
   comments: ClaimComment[],
   now: number,
+  tally: Tally,
 ): Promise<ClaimDecision> {
-  const keep = (reason: string) => ({ issue, login, release: false, reason });
+  const keep = (reason: string, outcome?: keyof Tally) => {
+    if (outcome) tally[outcome]++;
+    return { issue, login, release: false, reason };
+  };
   const noticed = noticeTime(comments, login);
+  // An assignee without the bot's own claim notice was never a tracked
+  // claim, so the sweep leaves it alone and does not count it.
   if (!Number.isFinite(noticed))
     return keep("no expiry notice, so it is a manual or older assignment");
   if (now - noticed < claimDurationMs)
     return keep(
-      "can't expire before " + new Date(noticed + claimDurationMs).toISOString(),
+      "can't expire before " +
+        new Date(noticed + claimDurationMs).toISOString(),
+      "insideWindow",
     );
+  tally.inspected++;
 
   const current = await api.getIssue(issue);
   const user = normalLogin(login);
   if (!claimable(current))
-    return keep("the issue is no longer open for self-assignment");
+    return keep(
+      "the issue is no longer open for self-assignment",
+      "unverifiable",
+    );
   if (!current.assignees.some(({ login }) => normalLogin(login) === user))
-    return keep("no longer assigned");
+    return keep("no longer assigned", "unverifiable");
 
   const events = (await api.listEvents(issue)).filter(
     (event) => event.assignee && normalLogin(event.assignee.login) === user,
@@ -111,7 +198,10 @@ async function decide(
         event === "unassigned" && Date.parse(created_at) >= noticed,
     )
   )
-    return keep("the expiry notice does not belong to the current assignment");
+    return keep(
+      "the expiry notice does not belong to the current assignment",
+      "unverifiable",
+    );
 
   const pulls = await api.listLinkedPulls(issue);
   if (
@@ -124,7 +214,7 @@ async function decide(
           (pull.state === "MERGED" && Date.parse(pull.createdAt) >= assigned)),
     )
   )
-    return keep("has a linked open or merged pull request");
+    return keep("has a linked open or merged pull request", "protected");
 
   return {
     issue,
@@ -140,14 +230,22 @@ async function sweepIssue(
   api: ExpiryReads,
   issue: ClaimIssue,
   now: number,
+  tally: Tally,
   release?: Release,
 ) {
   if (!claimable(issue) || !issue.assignees.length) return [];
   const comments = await api.listComments(issue.number);
   const decisions: ClaimDecision[] = [];
   for (const { login } of issue.assignees) {
-    const decision = await decide(api, issue.number, login, comments, now);
-    if (decision.release) await release?.(issue.number, login);
+    const decision = await decide(
+      api,
+      issue.number,
+      login,
+      comments,
+      now,
+      tally,
+    );
+    if (decision.release) await release?.(issue.number, login, tally);
     decisions.push(decision);
   }
   return decisions;
@@ -156,35 +254,50 @@ async function sweepIssue(
 async function sweep(api: ExpiryReads, now: Date, release?: Release) {
   const issues = await api.listClaimableIssues();
   const problems: string[] = [];
+  // Counted while the sweep runs: a release that did happen must still show up
+  // in the summary even when a later call for the same issue fails.
+  const tally = emptyTally();
   const decisions: ClaimDecision[] = [];
   for (let offset = 0; offset < issues.length; offset += 4) {
     const batch = issues.slice(offset, offset + 4);
     const results = await Promise.allSettled(
-      batch.map((issue) => sweepIssue(api, issue, now.getTime(), release)),
+      batch.map((issue) =>
+        sweepIssue(api, issue, now.getTime(), tally, release),
+      ),
     );
     results.forEach((result, index) => {
       if (result.status === "fulfilled") decisions.push(...result.value);
       else problems.push(`#${batch[index].number}: ${String(result.reason)}`);
     });
   }
-  return { decisions, problems };
+  return { decisions, problems, tally };
 }
 
 /** Makes the same decisions as the live sweep, without any way to act on them. */
-export function previewExpirations(api: ExpiryReads, now: Date) {
-  return sweep(api, now);
+export async function previewExpirations(api: ExpiryReads, now: Date) {
+  const { decisions, problems } = await sweep(api, now);
+  return { decisions, problems };
 }
 
-export async function expireAssignments(api: ExpiryApi, now: Date) {
-  const { decisions, problems } = await sweep(api, now, async (issue, login) => {
-    if (!(await api.unassign(issue, login)))
-      throw Error("GitHub did not confirm removal of the assignee");
-    await api.reply(
-      issue,
-      `@${login} Your assignment was released after three days without a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
-    );
-  });
-  if (problems.length)
-    throw Error("Assignment expiration failed for " + problems.join("\n"));
-  return decisions.filter(({ release }) => release).length;
+export async function expireAssignments(
+  api: ExpiryApi,
+  now: Date,
+): Promise<SweepSummary> {
+  const { problems, tally } = await sweep(
+    api,
+    now,
+    async (issue, login, tally) => {
+      if (!(await api.unassign(issue, login)))
+        throw Error("GitHub did not confirm removal of the assignee");
+      tally.released++;
+      await api.reply(
+        issue,
+        `@${login} Your assignment was released after three days without a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
+      );
+    },
+  );
+  const summary: SweepSummary = { ...tally, failed: problems };
+  // A read failure is a failed sweep, not a quiet skip.
+  if (problems.length) throw new ExpirySweepError(summary);
+  return summary;
 }

@@ -68,7 +68,9 @@ Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **M
 | --- | --- | --- |
 | Restart simulation | Clear the current role’s events and evidence to replay from scratch. Restarting Detective also clears its credit and event selection. | Your draft and other roles’ traces and credit. |
 | Restore original | In Developer, confirm replacing your draft with the original function. Copy any edits you need first. | Saved action sequences and other roles. Restoring a changed draft clears Developer credit. |
-| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs and the browser-wide Plain text editor preference. |
+| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs. |
+
+All three actions keep your bookmarks and **Plain text** editor setting in this browser profile. When you [move progress to another browser](#move-progress-to-another-browser), the backup can carry your drafts, but it leaves out bookmarks and editor settings. Even if you replace a lab’s progress, the receiving browser keeps its own preferences.
 
 ## Run locally
 
