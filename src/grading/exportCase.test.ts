@@ -73,3 +73,21 @@ test("a reference that cannot replay gives no export", async () => {
 
   await expect(exportCase(lab, accepted, signal, execute)).rejects.toThrow();
 });
+test("parseImportedCase measures the import limit in UTF-8 bytes, not characters", () => {
+  const actions = search.fixtures[0].actions;
+  const payload = (padding: string) => JSON.stringify({ actions, padding });
+  const emptyBytes = new TextEncoder().encode(payload("")).length;
+  const remaining = MAX_IMPORT_BYTES - emptyBytes;
+  // "é" is one character but two UTF-8 bytes, so this payload stays under
+  // the limit by character count while landing exactly on it by bytes.
+  const padding =
+    "é".repeat(Math.floor(remaining / 2)) + (remaining % 2 ? "a" : "");
+  const raw = payload(padding);
+
+  expect(new TextEncoder().encode(raw).length).toBe(MAX_IMPORT_BYTES);
+  expect(raw.length).toBeLessThan(MAX_IMPORT_BYTES);
+  expect(parseImportedCase(search, raw)).toEqual(actions);
+  expect(() => parseImportedCase(search, payload(`${padding}a`))).toThrow(
+    "import limit",
+  );
+});
