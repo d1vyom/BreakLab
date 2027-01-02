@@ -34,7 +34,6 @@ function setup() {
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path.startsWith("actions/workflows/10/runs?"))
       return { workflow_runs: [run] };
-    if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
     if (path.startsWith("pulls?")) return [pr];
     if (path === "pulls/42") return pr;
     if (path.startsWith("issues/42/comments?")) return [];
@@ -264,10 +263,21 @@ describe("failed pull request checks", () => {
 });
 
 describe("pull request conflicts", () => {
-  it("skips a queued conflict scan when main has moved beyond the push", async () => {
-    const { api, get } = setup();
-    await notify("push", { ref: "refs/heads/main", after: "old-base" }, api, merged);
-    expect(get.mock.calls).toEqual([["git/ref/heads/main"]]);
+  it("checks conflicts against current main even when the queued push is older", async () => {
+    const { api, get, comment } = setup();
+    get.mockImplementation(async (path) => {
+      if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
+      if (path.startsWith("pulls?")) return [pr];
+      if (path === "pulls/42") return { ...pr, mergeable: false };
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    const olderPush = { ref: "refs/heads/main", after: "old-base" };
+    await notify("push", olderPush, api, merged);
+    expect(comment).toHaveBeenCalledExactlyOnceWith(
+      42,
+      expect.stringContaining("<!-- breaklab-pr-notification:conflict:head-1:base-1 -->"),
+    );
   });
 
   it("waits for mergeability and mentions the author only on a confirmed conflict", async () => {
@@ -295,22 +305,6 @@ describe("pull request conflicts", () => {
 
     expect(get.mock.calls).toEqual([["pulls/42"], ["pulls/42"]]);
     expect(comment).not.toHaveBeenCalled();
-  });
-
-  it("also checks open PRs when the base branch changes", async () => {
-    const { api, get, comment } = setup();
-    get.mockImplementation(async (path) => {
-      if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
-      if (path.startsWith("pulls?")) return [pr];
-      if (path === "pulls/42") return { ...pr, mergeable: false };
-      if (path.startsWith("issues/42/comments?")) return [];
-      throw Error("Unexpected read: " + path);
-    });
-    await notify("push", { ref: "refs/heads/main", after: "base-1" }, api, merged);
-    expect(comment).toHaveBeenCalledWith(
-      42,
-      expect.stringContaining("resolve the merge conflicts"),
-    );
   });
 
   it.each([

@@ -22,12 +22,7 @@ type Run = {
   head_repository: HeadRepo | null;
   pull_requests: { number: number }[];
 };
-type Event = {
-  number?: number;
-  ref?: string;
-  after?: string;
-  workflow_run?: Run;
-};
+type Event = { number?: number; ref?: string; workflow_run?: Run };
 type Comment = { body: string; user: { login: string } | null };
 export type GitHub = {
   get(path: string): Promise<unknown>;
@@ -161,9 +156,7 @@ export async function notify(
   if (name === "workflow_run") return checkFailure(api, event.workflow_run);
   if (name === "pull_request_target" && event.number)
     return checkConflict(api, event.number, wait);
-  if (name === "push" && event.ref === "refs/heads/main" && event.after) {
-    const main = (await api.get("git/ref/heads/main")) as { object: { sha: string } };
-    if (main.object.sha !== event.after) return;
+  if (name === "push" && event.ref === "refs/heads/main") {
     const open = await pages<Pull>(api, "pulls?state=open&base=main");
     for (let i = 0; i < open.length; i += 5) {
       await Promise.all(
