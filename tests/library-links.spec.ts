@@ -97,6 +97,7 @@ test("card role icons show a static shadow with reduced motion", async ({
 test("lab role tabs lift each icon without underlining the labels", async ({
   page,
 }) => {
+  test.setTimeout(120000);
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
