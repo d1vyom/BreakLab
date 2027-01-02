@@ -57,10 +57,12 @@ test("Detective keeps evidence and the selected event when undo replay fails", a
   page,
 }) => {
   await page.goto("/#/lab/" + coupon + "/detective");
-  for (const name of ["₹500", "SAVE10", "Apply"])
-    await button(page, name).click();
-
   const events = page.locator("#Evidence ol li b");
+  for (const [index, name] of ["₹500", "SAVE10", "Apply"].entries()) {
+    await button(page, name).click();
+    await expect(events).toHaveCount(index + 1);
+  }
+
   const labels = ["1. ₹500", "2. SAVE10", "3. Apply"];
   const selected = page.getByLabel("First unexpected event");
   const retry = button(page, "Retry");
