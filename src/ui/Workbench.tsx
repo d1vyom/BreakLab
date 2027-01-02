@@ -111,6 +111,7 @@ export function Workbench({
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
   const checkpointHelpId = useId();
+  const draftSizeId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -918,7 +919,7 @@ export function Workbench({
                   stale={results.length > 0 && results[0].source !== p.source}
                 />
                 <div className={s.bar}>
-                  <small>
+                  <small id={draftSizeId}>
                     Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
                     then Tab to leave the editor. Draft size:{" "}
                     {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
@@ -934,6 +935,7 @@ export function Workbench({
                       ref={textareaRef}
                       spellCheck={false}
                       aria-label="JavaScript draft"
+                      aria-describedby={draftSizeId}
                       rows={14}
                       value={p.source}
                       onChange={(e) => changeSource(e.target.value)}
@@ -946,6 +948,7 @@ export function Workbench({
                         onLimit={() =>
                           report("Draft exceeds the 16 KiB limit.")
                         }
+                        describedBy={draftSizeId}
                         selectionRef={pendingSelectionRef}
                         captureSelectionRef={captureSelectionRef}
                         focusOriginRef={focusOriginRef}
