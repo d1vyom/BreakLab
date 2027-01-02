@@ -12,6 +12,9 @@ import s from "./App.module.css";
 export function formatRupees(paise: number) {
   return "₹" + paise / 100;
 }
+export function formatPercent(value: number) {
+  return value + "%";
+}
 export function Simulation({
   lab,
   actions,
@@ -98,6 +101,13 @@ export function Simulation({
           <div>
             Total <b>{formatRupees(receiptTotal(state))}</b>
           </div>
+          {lab.view.fields
+            .filter((f) => f.path === "discountPercent")
+            .map((f) => (
+              <div key={f.path}>
+                {f.label} <b>{formatPercent(Number(fields[f.path]))}</b>
+              </div>
+            ))}
         </div>
       ) : (
         <div className={s.ticket}>

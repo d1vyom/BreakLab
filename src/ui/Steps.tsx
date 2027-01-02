@@ -30,6 +30,7 @@ const expectedHints: Partial<
 > = {
   quantity: "Enter the number of items.",
   rupees: "Enter an amount in rupees, without the ₹ sign.",
+  percent: "Enter a percentage, without the % sign.",
   first: "Leave blank for no result.",
   text: "Leave blank for empty text.",
 };
@@ -420,6 +421,7 @@ export function Steps({
             <option key={f.path} value={f.path}>
               {f.label}
               {f.format === "rupees" && " (₹)"}
+              {f.format === "percent" && " (%)"}
             </option>
           ))}
         </select>

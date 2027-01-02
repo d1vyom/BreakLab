@@ -445,6 +445,14 @@ Receipt views can also opt into observing the computed total (`subtotal - discou
 { "path": "total", "label": "Total", "format": "rupees" }
 ```
 
+Receipt views can also opt into observing the derived checkout discount percentage (`Math.round((discount * 10000) / subtotal) / 100`) without storing a percentage key in state:
+
+```json
+{ "path": "discountPercent", "label": "Discount rate", "format": "percent" }
+```
+
+The percentage uses pre-discount integer `subtotal` paise as the denominator, rounds half-up to two decimal places (dropping trailing zeros, e.g. `10%`, `10.02%`, `3.13%`), returns `0` when `subtotal <= 0` or `discount <= 0`, and leaves over-discounts (`discount > subtotal`, e.g. `100.4%`) unclamped so bugs remain visible. In Tester, enter a bare non-negative decimal without the `%` sign (for example `10`, `10.00`, `3.13`, or `0`).
+
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
 
 #### Translating fixture discounts into Tester assertions

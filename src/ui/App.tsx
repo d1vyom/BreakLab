@@ -499,7 +499,7 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
     </div>
   );
 }
-function Debrief({ lab }: { lab: Lab }) {
+export function Debrief({ lab }: { lab: Lab }) {
   useSavedProgress(labs);
   const p = load(lab),
     remaining = next(p),
@@ -545,11 +545,13 @@ function Debrief({ lab }: { lab: Lab }) {
                 <code>
                   {field?.format === "rupees" && expected !== undefined
                     ? "₹" + String(expected)
-                    : field?.format === "text" && expected === ""
-                      ? "Empty"
-                      : field?.format === "first" && expected === ""
-                      ? "No results"
-                      : String(expected ?? "")}
+                    : field?.format === "percent" && expected !== undefined
+                      ? String(expected) + "%"
+                      : field?.format === "text" && expected === ""
+                        ? "Empty"
+                        : field?.format === "first" && expected === ""
+                        ? "No results"
+                        : String(expected ?? "")}
                 </code>
               </p>
               <ExportTest key={lab.id} lab={lab} accepted={accepted} />

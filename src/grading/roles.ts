@@ -159,6 +159,7 @@ export function formatTesterValue(
 ) {
   const format = lab.view.fields.find((f) => f.path === fieldPath)?.format;
   if (format === "rupees") return "₹" + result;
+  if (format === "percent") return result + "%";
   if (format === "text" && result === "") return "Empty";
   return result === "" ? "No results" : JSON.stringify(result);
 }
