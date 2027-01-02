@@ -35,7 +35,7 @@ import {
 import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
-import { Backup } from "./Backup";
+import { Backup, BookmarkBackup } from "./Backup";
 import { ExportTest } from "./ExportTest";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
@@ -466,7 +466,12 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
-      {directory && <Backup labs={labs} />}
+      {directory && (
+        <>
+          <Backup labs={labs} />
+          <BookmarkBackup labs={labs} />
+        </>
+      )}
     </section>
   );
 }
