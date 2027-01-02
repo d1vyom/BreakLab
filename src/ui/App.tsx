@@ -139,13 +139,61 @@ function completion(lab: Lab) {
       ? "Completed"
       : "In progress";
 }
-// Filters stay on the history entry so Back restores them; new visits show all.
+// Share portable filters in the URL; keep personal preferences in history.
+const maxSearchLength = 256;
+
+function invalidSearchCharacter(character: string) {
+  const code = character.charCodeAt(0);
+  return code < 32 || code === 127 || character === "\uFFFD";
+}
+
+function validSearch(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    value.length > maxSearchLength ||
+    Array.from(value).some(invalidSearchCharacter)
+  )
+    return "";
+  return value;
+}
+
+function normalizeSearch(value: string): string {
+  return Array.from(value, (character) =>
+    invalidSearchCharacter(character) ? " " : character,
+  ).join("");
+}
+
+function directoryHash(filters: {
+  difficulty: string;
+  search: string;
+  completion: string;
+}) {
+  const params = new URLSearchParams();
+  if (filters.search) params.set("search", filters.search);
+  if (filters.difficulty !== "All")
+    params.set("difficulty", filters.difficulty);
+  if (filters.completion !== "All")
+    params.set("completion", filters.completion);
+  const query = params.toString();
+  return query ? "#/labs?" + query : "#/labs";
+}
+
 function savedFilters() {
-  const { difficulty, search, completion, order, bookmarks } =
-    history.state ?? {};
+  let { difficulty, search, completion } = history.state ?? {};
+  const { order, bookmarks } = history.state ?? {};
+  const queryStart = location.hash.indexOf("?");
+  if (queryStart !== -1) {
+    const params = new URLSearchParams(location.hash.slice(queryStart + 1));
+    const single = (key: string) =>
+      params.getAll(key).length === 1 ? params.get(key) : null;
+
+    difficulty = single("difficulty");
+    search = single("search");
+    completion = single("completion");
+  }
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
-    search: typeof search === "string" ? search : "",
+    search: validSearch(search),
     completion: completions.includes(completion) ? completion : "All",
     order: libraryOrders.includes(order)
       ? (order as LibraryOrder)
@@ -180,8 +228,10 @@ function Library({ directory = false }: { directory?: boolean }) {
   } | null>(null);
   const flushSave = () => {
     if (!directory || !pendingSave.current) return;
-    history.replaceState(pendingSave.current, "");
+    const filters = pendingSave.current;
     pendingSave.current = null;
+    if (currentHash() !== "#/labs") return;
+    history.replaceState(filters, "", directoryHash(filters));
   };
   const saveFilters = (
     nextDifficulty: string,
@@ -205,10 +255,30 @@ function Library({ directory = false }: { directory?: boolean }) {
     const follow = ({ target }: MouseEvent) => {
       if (target instanceof Element && target.closest("a")) flushSave();
     };
+    const restore = () => {
+      if (currentHash() !== "#/labs") return;
+      pendingSave.current = null;
+      const saved = savedFilters();
+      // Older directory entries stored portable filters only in history.state.
+      if (!location.hash.includes("?")) {
+        const hash = directoryHash(saved);
+        if (hash !== "#/labs") history.replaceState(history.state, "", hash);
+      }
+      setDifficulty(saved.difficulty);
+      setSearch(saved.search);
+      setCompletionFilter(saved.completion);
+      setOrder(saved.order);
+      setBookmarksOnly(saved.bookmarks);
+    };
+    restore();
+    window.addEventListener("hashchange", restore);
+    window.addEventListener("popstate", restore);
     window.addEventListener("click", follow, true);
     window.addEventListener("beforeunload", flushSave);
     return () => {
       flushSave();
+      window.removeEventListener("hashchange", restore);
+      window.removeEventListener("popstate", restore);
       window.removeEventListener("click", follow, true);
       window.removeEventListener("beforeunload", flushSave);
     };
@@ -325,7 +395,10 @@ function Library({ directory = false }: { directory?: boolean }) {
             Completion{" "}
             <select
               value={completionFilter}
-              onChange={(e) => setCompletionFilter(e.target.value)}
+              onChange={(e) => {
+                setCompletionFilter(e.target.value);
+                saveFilters(difficulty, search, e.target.value);
+              }}
               aria-describedby="completion-help"
             >
               {completions.map((value) => (
@@ -357,13 +430,15 @@ function Library({ directory = false }: { directory?: boolean }) {
           <input
             ref={searchRef}
             type="search"
+            maxLength={maxSearchLength}
             placeholder="Search labs, topics or authors"
             aria-label="Search labs"
             aria-describedby="lab-search-help"
             value={search}
             onChange={(e) => {
-              setSearch(e.target.value);
-              saveFilters(difficulty, e.target.value, completionFilter);
+              const next = normalizeSearch(e.target.value);
+              setSearch(next);
+              saveFilters(difficulty, next, completionFilter);
             }}
           />
         )}
@@ -475,9 +550,17 @@ function Library({ directory = false }: { directory?: boolean }) {
     </section>
   );
 }
-export function Diff({ lab, source }: { lab: Lab; source: string }) {
-  const old = lab.original.trimEnd().split(/\r?\n/),
-    updated = source.trimEnd().split(/\r?\n/);
+export function Diff({
+  lab,
+  source,
+  labels = ["Removed", "Added"],
+}: {
+  lab: Lab;
+  source: string;
+  labels?: [string, string];
+}) {
+  const old = lab.original.replace(/\r?\n$/, "").split(/\r?\n/),
+    updated = source.replace(/\r?\n$/, "").split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
     updated.shift();
@@ -489,11 +572,11 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   return (
     <div className={s.diff}>
       <div>
-        <span>Removed</span>
+        <span>{labels[0]}</span>
         <pre>{old.join("\n") || "—"}</pre>
       </div>
       <div>
-        <span>Added</span>
+        <span>{labels[1]}</span>
         <pre>{updated.join("\n") || "—"}</pre>
       </div>
     </div>
@@ -508,12 +591,15 @@ function Debrief({ lab }: { lab: Lab }) {
     field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
     expected = accepted && expectation(lab, accepted);
   return (
-    <article className={s.paper}>
+    <article className={`${s.paper} ${s.debrief}`}>
       <Count p={p} />
       <h1 tabIndex={-1}>{lab.title} · Debrief</h1>
       {remaining ? (
         <>
-          <a className={s.primary} href={link(lab, remaining)}>
+          <a
+            className={`${s.primary} ${s.printHidden}`}
+            href={link(lab, remaining)}
+          >
             Resume {title(remaining)}
           </a>
           <Credits lab={lab} />
@@ -548,8 +634,8 @@ function Debrief({ lab }: { lab: Lab }) {
                     : field?.format === "text" && expected === ""
                       ? "Empty"
                       : field?.format === "first" && expected === ""
-                      ? "No results"
-                      : String(expected ?? "")}
+                        ? "No results"
+                        : String(expected ?? "")}
                 </code>
               </p>
               <ExportTest key={lab.id} lab={lab} accepted={accepted} />
@@ -563,7 +649,7 @@ function Debrief({ lab }: { lab: Lab }) {
             </p>
           ))}
           <Credits lab={lab} />
-          <div className={s.actions}>
+          <div className={`${s.actions} ${s.printHidden}`}>
             {other ? (
               <a className={s.primary} href={link(other, next(load(other))!)}>
                 Next lab · {other.title}
@@ -575,7 +661,7 @@ function Debrief({ lab }: { lab: Lab }) {
             <a href="#/">Library</a>
             <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
-          <p>
+          <p className={s.printHidden}>
             Detective keeps your saved evidence. Choose Restart simulation there
             to start a new trace.
           </p>
@@ -702,6 +788,8 @@ function currentSection(hash: string) {
 }
 const currentHash = () => {
   const hash = location.hash || "#/";
+  // Filter parameters do not change the directory's route identity.
+  if (/^#\/labs\/?\?/.test(hash)) return "#/labs";
   return hash.length > 2 && hash.endsWith("/") ? hash.slice(0, -1) : hash;
 };
 function onHashChange(change: () => void) {
