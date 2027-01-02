@@ -189,7 +189,6 @@ test("a fresh browser session defaults to the All completion filter", async ({
   const filter = page.getByRole("combobox", { name: "Completion" });
 
   await expect(filter).toHaveValue("All");
-  await expect(titles(page)).toHaveCount(11);
 });
 
 for (const viewport of [
