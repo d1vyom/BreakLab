@@ -1,0 +1,52 @@
+{
+  "id": "duplicate-pending",
+  "revision": 1,
+  "author": {
+    "name": "d1vyom",
+    "url": "https://github.com/d1vyom"
+  },
+  "title": "Duplicate pending requests",
+  "difficulty": "Intermediate",
+  "concept": "Request identity",
+  "report": "Delivering one search response removes another pending request for the same query.",
+  "hints": [
+    "Search ca twice before delivering either response. Check the pending requests.",
+    "Deliver request #1. Should request #2 still be pending?",
+    "A query identifies what was searched. A request ID identifies which request was delivered."
+  ],
+  "causes": [
+    {
+      "id": "query",
+      "label": "Pending requests are removed by query text."
+    },
+    {
+      "id": "id",
+      "label": "Each request receives the same ID."
+    },
+    {
+      "id": "latest",
+      "label": "Only the latest request is allowed to leave pending."
+    }
+  ],
+  "cause": "query",
+  "reasons": [
+    {
+      "id": "repeat",
+      "label": "Different requests can have the same query text."
+    },
+    {
+      "id": "older",
+      "label": "Every older request is safe to discard."
+    },
+    {
+      "id": "latest",
+      "label": "Only the latest request should remain pending."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results"]
+  },
+  "example": "duplicate",
+  "debrief": "A query is not a unique request identity. Two searches for ca can both be pending with different IDs. When request #1 arrives, remove only request #1 from pending; keep request #2. When #2 arrives, it should still be deliverable and produce ca #2. Use request IDs for cleanup, not query text."
+}

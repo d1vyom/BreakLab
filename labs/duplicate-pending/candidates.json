@@ -1,0 +1,9 @@
+[
+  {
+    "id": "query",
+    "title": "Remove older requests too",
+    "approve": false,
+    "reason": "repeat",
+    "pitfall": "Search ca, then cat. Deliver #2 first. Request #1 has a different query, but this policy removes it anyway."
+  }
+]

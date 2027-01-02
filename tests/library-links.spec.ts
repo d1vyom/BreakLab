@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { labs, labCount } from "./expected-labs";
 
+
 for (const width of [1440, 390]) {
   test(`every lab's role strip fits its card at ${width}px`, async ({
     page,

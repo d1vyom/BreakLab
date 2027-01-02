@@ -220,6 +220,7 @@ async function completeOtherLabs(page: Page) {
     ["invalid-coupon", "discount", "0"],
     ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
+    ["duplicate-pending", "results", "ca #2"],
     ["mixed-cart", "cart.pencil", "1"],
     ["pencil-removal", "cart.pencil", "0"],
     ["remove-cart", "cart.notebook", "0"],

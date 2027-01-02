@@ -1,0 +1,123 @@
+
+[
+  {
+    "id": "duplicate",
+    "title": "Two pending requests for ca",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "search", "id": 2, "query": "ca" },
+      { "type": "deliver", "id": 1 },
+      { "type": "deliver", "id": 2 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 2,
+        "pending": [
+          { "id": 1, "query": "ca" },
+          { "id": 2, "query": "ca" }
+        ],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 2,
+        "pending": [{ "id": 2, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 2,
+        "pending": [],
+        "results": ["ca #2"]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "pending",
+        "value": []
+      },
+      "query": "pass"
+    }
+  },
+  {
+    "id": "single",
+    "title": "Only one pending request",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "query": "pass"
+    }
+  },
+  {
+    "id": "different-query",
+    "title": "Different queries remain independent",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "search", "id": 2, "query": "cat" },
+      { "type": "deliver", "id": 2 },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          { "id": 1, "query": "ca" },
+          { "id": 2, "query": "cat" }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": ["cat #2"]
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "query": {
+        "step": 3,
+        "path": "pending",
+        "value": []
+      }
+    }
+  }
+]
