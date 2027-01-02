@@ -194,5 +194,45 @@
       "original": "pass",
       "hide-delivered": { "step": 4, "path": "results", "value": [] }
     }
+  },
+  {
+    "id": "double-clear-after-deliver",
+    "title": "Clear twice after a completed search",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 },
+      { "type": "clear" },
+      { "type": "clear" }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "hide-delivered": { "step": 2, "path": "results", "value": [] }
+    }
   }
 ]
