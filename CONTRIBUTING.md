@@ -42,6 +42,33 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+### Moving a draft PR to ready for review
+
+Open a linked draft PR when you need early feedback
+or your contribution is not yet ready for review.
+For a bot-confirmed claim, an open linked draft PR
+protects the assignment from the five-day inactivity
+sweep described above. If you need more time before
+opening a PR, post a progress update on the issue.
+
+Before marking the PR ready for review:
+
+- [ ] Confirm that the changes address the assigned issue.
+- [ ] Review the diff and remove unrelated changes.
+- [ ] Run the relevant checks and record their results.
+- [ ] Explain skipped checks and any remaining risks.
+- [ ] Include the verification evidence in the PR description.
+- [ ] Complete the applicable PR template checklist.
+- [ ] Use `Closes #123` for complete work or `Refs #123`
+      for partial work, outside HTML comments.
+
+Keep the PR in draft while required work or verification
+is incomplete. Once the checklist is satisfied, mark it
+ready for review.
+
+See the [pull request template](.github/PULL_REQUEST_TEMPLATE.md)
+for the review requirements.
+
 ### When an expired claim is not released
 
 The [Assign issue](.github/workflows/assign-issue.yml) workflow scans hourly at minute 23. GitHub can start a scheduled run late, so check what happened before reporting a fault. These commands only read:
@@ -346,6 +373,15 @@ To search a single approved patch, name its candidate ID. It gets the whole budg
 npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 ```
 
+Rejected patches and the original are left out, because they are meant to fail. When you design a rejection exercise, name one with `--variant` to find the shortest case that tells it apart from the reference:
+
+```sh
+npm run find-divergence -- coupon-boundary --variant original
+npm run find-divergence -- coupon-boundary --variant lower
+```
+
+Short traces are tried first, so no finding is shorter than the first one. The limits work the same way as for a patch.
+
 To see only what a learner can observe, or only another kind of finding, add `--kind`. You can repeat it:
 
 ```sh
@@ -380,7 +416,7 @@ npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000
 
 Open the matching lab's Tester and import `trace.json`. It contains only the
 ordered actions, not an accepted assertion, expected values or graded result.
-The export mode requires `--patch`, cannot be combined with `--json`, and
+The export mode requires `--patch` or `--variant`, cannot be combined with `--json`, and
 exits nonzero without JSON when the selected divergence does not exist.
 With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
@@ -733,11 +769,19 @@ git archive --prefix=before/ origin/main:labs/coupon-boundary | tar -x
 npm run compare-labs -- before labs/coupon-boundary
 ```
 
+If both revisions are commits, branches or tags, you can name them instead. This reads the files from Git, so you need no extra folder and your working tree, staged changes and current branch stay as they are:
+
+```sh
+npm run compare-labs -- --refs origin/main my-branch coupon-boundary
+```
+
+Changes that you have not committed are not part of this comparison. Use the folders for those.
+
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
-The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+The command only reads the two revisions. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. If you made a `before` folder, delete it when you are done.
 
 ### Checklist for comparing lab revisions
 

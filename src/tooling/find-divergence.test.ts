@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { catalog, observe, validateLab, type Lab } from "../content";
+import { catalog, controls, observe, same, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
 import { parseImportedCase } from "../grading/exportCase";
 import { execute, type Action } from "../runner/engine";
@@ -711,4 +711,108 @@ test("a search prefix preserves pending request IDs and rejects illegal delivery
     ]),
   ).rejects.toThrow("Invalid event 2");
   expect(vi.mocked(execute)).not.toHaveBeenCalled();
+});
+
+const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
+
+// Every legal trace of up to `length` steps, without the search under test.
+async function shortestDifference(lab: Lab, source: string, length: number) {
+  let level: Action[][] = [[]];
+  for (let size = 1; size <= length; size++) {
+    level = level.flatMap((actions) =>
+      controls(lab, actions).map(({ action }) => [...actions, action]),
+    );
+    for (const actions of level) {
+      const [reference, actual] = await Promise.all(
+        [lab.reference, source].map((code) =>
+          execute(code, lab.view.initial, actions),
+        ),
+      );
+      if (!same(reference, actual)) return size;
+    }
+  }
+}
+
+test.each([
+  ["original", cart.original],
+  ["seed", cart.candidates.find(({ id }) => id === "seed")!.source],
+])("--variant %s finds the shortest case against the reference", async (variant, source) => {
+  const before = structuredClone(cart);
+  vi.mocked(execute).mockClear();
+  const report = await findDivergences(cart, { steps: 3, traces: 200 }, undefined, undefined, variant);
+  expect(new Set(vi.mocked(execute).mock.calls.map(([code]) => code))).toEqual(
+    new Set([cart.reference, source]),
+  );
+  expect(report).toMatchObject({
+    labId: cart.id,
+    variant,
+    patches: [{ id: variant, complete: true }],
+  });
+  expect(report).not.toHaveProperty("only");
+  expect(report.patches).toHaveLength(1);
+
+  const [first] = report.patches[0].divergences;
+  expect(first.actions).toHaveLength((await shortestDifference(cart, source, 3))!);
+  expect(cart).toEqual(before);
+});
+
+test("the original and a rejected patch give separate reports", async () => {
+  const run1 = await run([coupon.id, "--variant", "original"]);
+  const run2 = await run([coupon.id, "--variant", "lower"]);
+  expect(run1).toMatch(
+    /^Lab: coupon-boundary\nOnly variant: original\nBudget: up to 4 steps and 200 traces\n\noriginal: \d+ traces/,
+  );
+  expect(run2).toMatch(/^Lab: coupon-boundary\nOnly variant: lower\n/);
+  expect(run2).toContain("\nlower: ");
+  expect(run1.split("\n")[5]).toMatch(/^- (hidden|visible|failure): /);
+  expect(run2.split("\n")[5]).toMatch(/^- (hidden|visible|failure): /);
+  expect(run1).not.toBe(run2.replaceAll("lower", "original"));
+});
+
+test("--variant says when its budget ended early", async () => {
+  const output = await run([cart.id, "--variant", "original", "--traces", "1"]);
+  expect(output).toBe(`Lab: vanishing-cart
+Only variant: original
+Budget: up to 4 steps and 1 traces
+
+original: 1 traces of up to 4 steps
+- No difference from the reference in these traces.
+- Stopped at 1 traces, so longer traces were not all tried.`);
+});
+
+test("--variant works with --prefix", async () => {
+  const prefix: Action[] = [{ type: "add", sku: "notebook" }];
+  await withPrefixFile(JSON.stringify(prefix), async (path) => {
+    const report = JSON.parse(
+      await run([cart.id, "--variant", "original", "--prefix", path, "--json"]),
+    );
+    expect(report).toMatchObject({ variant: "original", prefix });
+    const [{ divergences }] = report.patches;
+    expect(divergences.length).toBeGreaterThan(0);
+    for (const { actions } of divergences)
+      expect(actions.slice(0, 1)).toEqual(prefix);
+  });
+});
+
+test("--variant works with --kind and --export-trace", async () => {
+  const args = [cart.id, "--variant", "original"];
+  const { patches } = JSON.parse(await run([...args, "--json"]));
+  const [first] = patches[0].divergences;
+  const raw = await run([...args, "--kind", first.kind, "--export-trace", "1"]);
+  expect(parseImportedCase(cart, raw)).toEqual(first.actions);
+  await expect(run([...args, "--export-trace", "9999"])).rejects.toThrow(
+    'Variant "original" has',
+  );
+});
+
+test.each([
+  [["--variant", "nope"], 'Unknown variant "nope" in coupon-boundary. For --variant choose from original, lower.'],
+  [["--variant", "reference"], 'Unknown variant "reference"'],
+  [["--variant", "strict"], 'Patch "strict" of coupon-boundary is approved. Use --patch strict instead.'],
+  [["--patch", "strict", "--variant", "original"], "--patch and --variant cannot be used together."],
+  [["--patch", "original"], 'Unknown patch "original"'],
+])("refuses %j before running the engine", async (args, message) => {
+  vi.mocked(execute).mockClear();
+  await expect(run([coupon.id, ...args])).rejects.toThrow(message);
+  expect(execute).not.toHaveBeenCalled();
 });

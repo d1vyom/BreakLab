@@ -215,6 +215,26 @@ describe("expiring idle self-assign claims", () => {
     }
   });
 
+  it("skips a pull request in the issue list even with the self-assign label", async () => {
+    const api = setup();
+    const pullRequest = { ...issue, number: 43, pull_request: {} };
+    api.listClaimableIssues.mockResolvedValue([pullRequest, issue]);
+    api.getIssue.mockImplementation(async (number) =>
+      number === 43 ? pullRequest : issue,
+    );
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      inspected: 1,
+      released: 1,
+    });
+    // Comments are read twice for the issue: once before and once after the PR lookup.
+    expect(api.listComments.mock.calls).toEqual([[42], [42]]);
+    expect(api.getIssue).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listEvents).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listLinkedPulls).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(42, expect.any(String));
+  });
+
   it("leaves assignments alone if the linked PR lookup fails", async () => {
     const api = setup();
     api.listLinkedPulls.mockRejectedValue(
@@ -349,5 +369,60 @@ describe("expiring idle self-assign claims", () => {
     api.unassign.mockResolvedValue(false);
     await expect(expireAssignments(api, now)).rejects.toThrow(/expiration/);
     expect(api.reply).not.toHaveBeenCalled();
+  });
+});
+
+describe("sweeps with no candidate work", () => {
+  it("reports that nothing was found and changes nothing", async () => {
+    const api = setup();
+    api.listClaimableIssues.mockResolvedValue([]);
+
+    const summary = await expireAssignments(api, now);
+
+    expect(summary).toEqual({
+      inspected: 0,
+      insideWindow: 0,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      failed: [],
+    });
+    expect(api.unassign).not.toHaveBeenCalled();
+    expect(api.reply).not.toHaveBeenCalled();
+
+    const text = formatSweepSummary(summary);
+    expect(text).toContain("No candidate work found");
+    expect(text).not.toContain("The sweep failed");
+    expect(text).not.toContain("| Outcome | Count |");
+  });
+
+  it("keeps the in-window count when every claim is still inside the window", () => {
+    const text = formatSweepSummary({
+      inspected: 0,
+      insideWindow: 3,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      failed: [],
+    });
+
+    expect(text).toContain("No claim is past the 5-day inactivity window");
+    expect(text).toContain("3 claim(s) are still inside it");
+    expect(text).toContain("Still inside the 5-day inactivity window");
+    expect(text).not.toContain("No candidate work found");
+  });
+
+  it("still reports a failure when the sweep could not run", () => {
+    const text = formatSweepSummary({
+      inspected: 0,
+      insideWindow: 0,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      failed: ["42: 500 Server Error"],
+    });
+
+    expect(text).toContain("The sweep failed on 1 issue(s)");
+    expect(text).not.toContain("No candidate work found");
   });
 });
