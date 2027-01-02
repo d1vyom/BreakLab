@@ -13,7 +13,7 @@ function parseArgs(args: string[]): {
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles]";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] | --list";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
@@ -63,15 +63,20 @@ function parseArgs(args: string[]): {
 }
 
 try {
-  const { target, folder, format, fixture, details, controls, pairs, titles } = parseArgs(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const parsed = args.length === 1 && args[0] === "--list" ? undefined : parseArgs(args);
 
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(
     resolve(import.meta.dirname, "fixture-report.ts"),
-  );
-  const { status, output } = folder
-    ? await module.reportFolder(target, { format, details, controls, pairs, titles })
-    : await module.report(target, undefined, { format, fixture, details, controls, pairs, titles });
+  ).catch((error) => {
+    throw new Error("Invalid catalog: " + error.message);
+  });
+  const { status, output } = !parsed
+    ? module.list()
+    : parsed.folder
+      ? await module.reportFolder(parsed.target, parsed)
+      : await module.report(parsed.target, undefined, parsed);
   if (status) console.error(output);
   else console.log(output);
   process.exitCode = status;

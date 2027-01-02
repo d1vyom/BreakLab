@@ -300,6 +300,8 @@ if (import.meta.main) {
       const summary = await expireAssignments(api, new Date());
       writeSummary(formatSweepSummary(summary));
       console.log(`Released ${summary.released} expired assignment(s).`);
+      if (summary.deferred)
+        console.log(`Left ${summary.deferred} for a later sweep.`);
     } catch (error) {
       if (error instanceof ExpirySweepError) writeSummary(formatSweepSummary(error.summary));
       throw error;

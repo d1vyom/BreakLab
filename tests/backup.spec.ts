@@ -228,6 +228,45 @@ test("bulk selection applies only to the export list", async ({ page }) => {
   await expect(replace).not.toBeChecked();
 });
 
+test("the export list counts the selected labs, apart from the restore preview", async ({
+  page,
+}) => {
+  await draft(page, "another lab", "coupon-boundary");
+  await draft(page, "from the backup");
+  const exports = section(page).getByRole("group", { name: "Labs to back up" });
+  const boxes = exports.getByRole("checkbox");
+  const count = exports.getByText(/ selected$/);
+  await expect(count).toHaveText("2 of 2 labs selected");
+
+  await exports.getByRole("button", { name: "Deselect all" }).click();
+  await expect(count).toHaveText("0 of 2 labs selected");
+  await boxes.first().check();
+  await expect(count).toHaveText("1 of 2 labs selected");
+  await boxes.last().check();
+  await expect(count).toHaveText("2 of 2 labs selected");
+  // The count is plain text, so a change is not announced on top of the checkbox.
+  await expect(
+    section(page).locator("[aria-live], [role=status], [role=alert]", {
+      hasText: "selected",
+    }),
+  ).toHaveCount(0);
+
+  await boxes.last().uncheck();
+  const file = await backup(page);
+  await draft(page, "written here");
+  await open(page, file);
+  const restore = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  await expect(restore).toBeVisible();
+  await expect(restore).not.toContainText("selected");
+  const summary = restore.locator("p").first();
+  const before = await summary.innerText();
+  await exports.getByRole("button", { name: "Deselect all" }).click();
+  await expect(count).toHaveText("0 of 2 labs selected");
+  await expect(summary).toHaveText(before);
+});
+
 test("an unusable file changes nothing and says why", async ({ page }) => {
   await draft(page, "safe");
   const file = await backup(page);
