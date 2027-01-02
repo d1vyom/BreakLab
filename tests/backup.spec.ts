@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const key = "breaklab:v1:vanishing-cart:";
 const section = (page: Page) =>
   page.getByRole("region", { name: "Move your progress" });
 const stored = (page: Page) =>
   page.evaluate(() => JSON.stringify(localStorage));
 
 // Opens the lab so the app writes its own record, then adds a draft to it.
-async function draft(page: Page, text: string) {
-  await page.goto("/#/lab/vanishing-cart/detective");
+async function draft(page: Page, text: string, lab = "vanishing-cart") {
+  const key = `breaklab:v1:${lab}:`;
+  await page.goto(`/#/lab/${lab}/detective`);
   await expect
     .poll(() =>
       page.evaluate((k) => JSON.stringify(localStorage).includes(k), key),
@@ -74,6 +74,26 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("a backup too large to open again is not downloaded", async ({ page }) => {
+  await draft(page, "here");
+  const before = await stored(page);
+  // The shipped labs cannot fill a backup, so this one only reports its size.
+  await page.evaluate(() =>
+    Object.defineProperty(Blob.prototype, "size", {
+      get: () => 2 * 1024 * 1024 + 1,
+    }),
+  );
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await section(page).getByRole("button", { name: "Download backup" }).click();
+  await expect(section(page).getByRole("alert")).toContainText(
+    "Select fewer labs",
+  );
+  await expect(section(page).getByRole("status")).toHaveText("");
+  expect(downloads).toBe(0);
+  expect(await stored(page)).toBe(before);
+});
+
 test("different progress is replaced only when the learner chooses it", async ({
   page,
 }) => {
@@ -103,6 +123,38 @@ test("different progress is replaced only when the learner chooses it", async ({
   expect(await stored(page)).not.toContain("written here");
 });
 
+test("bulk selection applies only to the export list", async ({ page }) => {
+  await draft(page, "another lab", "coupon-boundary");
+  await draft(page, "from the backup");
+  const exports = section(page).getByRole("group", { name: "Labs to back up" });
+  const boxes = exports.getByRole("checkbox");
+  const download = exports.getByRole("button", { name: "Download backup" });
+  await expect(boxes).toHaveCount(2);
+  const file = await backup(page);
+  await draft(page, "written here");
+  await open(page, file);
+  const replace = section(page).getByRole("checkbox", {
+    name: /^Replace Vanishing cart/,
+  });
+  await expect(replace).not.toBeChecked();
+
+  await exports.getByRole("button", { name: "Deselect all" }).press("Enter");
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked();
+  await expect(download).toBeDisabled();
+
+  await boxes.first().check();
+  await expect(boxes.last()).not.toBeChecked();
+  const partial = JSON.parse((await backup(page)).toString());
+  expect(partial.labs).toHaveLength(1);
+
+  await exports
+    .getByRole("button", { name: "Select all", exact: true })
+    .press("Enter");
+  for (const box of await boxes.all()) await expect(box).toBeChecked();
+  await expect(download).toBeEnabled();
+  await expect(replace).not.toBeChecked();
+});
+
 test("an unusable file changes nothing and says why", async ({ page }) => {
   await draft(page, "safe");
   const file = await backup(page);
@@ -122,6 +174,29 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   await expect(
     section(page).getByRole("button", { name: "Restore 0 labs" }),
   ).toBeDisabled();
+  expect(await stored(page)).toBe(before);
+});
+
+test("a repaired file with the same name can be opened after an error", async ({
+  page,
+}) => {
+  await draft(page, "safe");
+  const file = await backup(page);
+  const before = await stored(page);
+  const alert = section(page).getByRole("alert");
+  const input = section(page).getByLabel("Open a backup");
+
+  await open(page, file.subarray(0, file.length / 2));
+  await expect(alert).toContainText("incomplete");
+  await expect(input).toHaveValue("");
+  await expect(alert).toBeVisible();
+  expect(await stored(page)).toBe(before);
+
+  await open(page, file);
+  await expect(section(page).getByRole("status")).toContainText(
+    "Nothing has changed yet",
+  );
+  await expect(alert).toBeHidden();
   expect(await stored(page)).toBe(before);
 });
 
@@ -165,4 +240,63 @@ test("the preview is accessible and fits a narrow screen", async ({ page }) => {
   ).toBe(true);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
+});
+
+test("the preview summarizes usable, unavailable and already matching labs", async ({
+  page,
+}) => {
+  const labs = ["vanishing-cart", "coupon-boundary", "mixed-cart", "remove-cart"];
+  for (const lab of labs) await draft(page, "from the backup", lab);
+  const data = JSON.parse((await backup(page)).toString());
+  expect(data.labs).toHaveLength(4);
+
+  // coupon-boundary: different progress here, so it can be replaced.
+  await draft(page, "written here", "coupon-boundary");
+  // mixed-cart: nothing here any more, so it is new.
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((n) =>
+      n.startsWith("breaklab:v1:mixed-cart:"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  // remove-cart: saved for another revision, so it cannot be restored.
+  data.labs.find((l: { id: string }) => l.id === "remove-cart").revision += 1;
+  // A lab this site does not have cannot be restored either.
+  data.labs.push({ ...data.labs[0], id: "future-lab" });
+  await page.reload();
+  const before = await stored(page);
+
+  await open(page, Buffer.from(JSON.stringify(data)));
+  const preview = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  await expect(preview.locator("p").first()).toHaveText(
+    "2 labs can be restored, 2 labs cannot be restored, and 1 lab is already the same in this browser. The labs that cannot be restored are left out, and each one says why below.",
+  );
+  // Individual reasons stay.
+  await expect(preview).toContainText(
+    "Cannot be restored. It was saved for revision",
+  );
+  await expect(preview).toContainText(
+    "Cannot be restored. This site does not have the lab.",
+  );
+  await expect(preview).toContainText("Already the same in this browser.");
+  // Replacement is still an explicit choice, and only new labs start selected.
+  const replace = preview.getByRole("checkbox", { name: /^Replace/ });
+  await expect(replace).toHaveCount(1);
+  await expect(replace).not.toBeChecked();
+  await expect(
+    preview.getByRole("checkbox", { name: /^Restore/ }),
+  ).toBeChecked();
+  await expect(
+    preview.getByRole("button", { name: "Restore 1 lab" }),
+  ).toBeEnabled();
+  expect(await stored(page)).toBe(before);
+
+  await replace.press("Space");
+  await preview.getByRole("button", { name: "Restore 2 labs" }).press("Enter");
+  await expect(section(page).getByRole("status")).toHaveText("Restored 2 labs.");
+  const after = await stored(page);
+  expect(after).toContain("from the backup");
+  expect(after).not.toContain("written here");
 });

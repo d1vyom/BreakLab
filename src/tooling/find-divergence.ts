@@ -1,0 +1,304 @@
+import { parseArgs } from "node:util";
+import {
+  actionLabel,
+  catalog,
+  controls,
+  observe,
+  same,
+  validateState,
+  type Lab,
+} from "../content";
+import { parseImportedCase } from "../grading/exportCase";
+import { firstDiff, formatAtPath } from "../grading/roles";
+import {
+  EngineError,
+  execute,
+  type Action,
+  type State,
+} from "../runner/engine";
+
+const limits = {
+  steps: { initial: 4, max: 8 },
+  traces: { initial: 200, max: 2000 },
+};
+const MAX_SHOWN = 5;
+const MAX_VALUE_LENGTH = 120;
+
+const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--steps <n>] [--traces <n>] [--json | --export-trace <n>]
+  --patch   search only this approved patch (default: every approved patch)
+  --steps   longest trace to try, 1 to ${limits.steps.max} (default ${limits.steps.initial})
+  --traces  most traces to try for each patch, 1 to ${limits.traces.max} (default ${limits.traces.initial})
+  --export-trace  export the nth divergence (1-based) of --patch as Tester import JSON`;
+
+export interface Divergence {
+  /**
+   * hidden: the visible fields agree, but the full states do not.
+   * visible: a visible field differs.
+   * failure: the patch throws or returns a state that the lab does not allow.
+   */
+  kind: "hidden" | "visible" | "failure";
+  actions: Action[];
+  steps: string[];
+  /** The first differing field and both values, except for a failure. */
+  path?: string;
+  reference?: string;
+  patch?: string;
+  message?: string;
+}
+
+export interface PatchDivergences {
+  id: string;
+  traces: number;
+  /** False when the trace budget ended before every trace was covered. */
+  complete: boolean;
+  divergences: Divergence[];
+}
+
+export interface DivergenceReport {
+  labId: string;
+  /** Each patch has this whole budget to itself. */
+  limits: { steps: number; traces: number };
+  /** The patch that was asked for. Missing when every approved patch was searched. */
+  only?: string;
+  patches: PatchDivergences[];
+}
+
+// One step at a time. The engine already gives every step a fresh context and
+// only the JSON state, so the states match a run of the whole trace. Only the
+// engine's size and time limits then count for each step instead of the trace.
+async function next(lab: Lab, source: string, state: State, action: Action) {
+  const [row] = await execute(source, state, [action]);
+  validateState(lab, row);
+  return row;
+}
+
+function reason(error: unknown) {
+  // A missing interpreter says nothing about the patch.
+  if (error instanceof EngineError && error.kind === "load") throw error;
+  return error instanceof EngineError
+    ? error.message
+    : "The state does not match the rules of this lab.";
+}
+
+async function search(
+  lab: Lab,
+  patch: Lab["candidates"][number],
+  budget: DivergenceReport["limits"],
+): Promise<PatchDivergences> {
+  const divergences: Divergence[] = [];
+  // The same states with the same next actions lead to the same results.
+  const key = (actions: Action[], reference: State, actual: State) =>
+    JSON.stringify([
+      reference,
+      actual,
+      controls(lab, actions).map((control) => control.action),
+    ]);
+  const queue = [
+    {
+      actions: [] as Action[],
+      reference: lab.view.initial,
+      patch: lab.view.initial,
+    },
+  ];
+  const seen = new Set([key([], lab.view.initial, lab.view.initial)]);
+  let traces = 0;
+  // Breadth first, in the order of the controls: short traces come first and
+  // the order never changes.
+  for (const node of queue) {
+    if (node.actions.length >= budget.steps) continue;
+    for (const { action } of controls(lab, node.actions)) {
+      if (traces >= budget.traces)
+        return { id: patch.id, traces, complete: false, divergences };
+      traces++;
+      const actions = [...node.actions, action];
+      const found = (rest: Omit<Divergence, "actions" | "steps">) =>
+        divergences.push({
+          ...rest,
+          actions,
+          steps: actions.map((_, i) => actionLabel(lab, actions, i)),
+        });
+
+      let reference: State;
+      try {
+        reference = await next(lab, lab.reference, node.reference, action);
+      } catch (error) {
+        const steps = actions.map((_, i) => actionLabel(lab, actions, i));
+        throw new Error(
+          `The reference of ${lab.id} fails after ${steps.join(" > ")}: ${reason(error)}`,
+          { cause: error },
+        );
+      }
+      let actual: State;
+      try {
+        actual = await next(lab, patch.source, node.patch, action);
+      } catch (error) {
+        found({ kind: "failure", message: reason(error) });
+        continue;
+      }
+      if (!same(actual, reference)) {
+        const path = firstDiff(actual, reference)!;
+        found({
+          kind: same(observe(lab, actual), observe(lab, reference))
+            ? "hidden"
+            : "visible",
+          path,
+          reference: formatAtPath(reference, path),
+          patch: formatAtPath(actual, path),
+        });
+        // Longer traces would only repeat this first difference.
+        continue;
+      }
+      const reached = key(actions, reference, actual);
+      if (seen.has(reached)) continue;
+      seen.add(reached);
+      queue.push({ actions, reference, patch: actual });
+    }
+  }
+  return { id: patch.id, traces, complete: true, divergences };
+}
+
+function select(lab: Lab, only: string | undefined) {
+  const approved = lab.candidates.filter((patch) => patch.approve);
+  if (only === undefined) return approved;
+  const patch = lab.candidates.find(({ id }) => id === only);
+  if (patch?.approve) return [patch];
+  throw new Error(
+    (patch
+      ? `Patch "${only}" of ${lab.id} is rejected, and only approved patches are compared. `
+      : `Unknown patch "${only}" in ${lab.id}. `) +
+      (approved.length
+        ? `Choose from ${approved.map(({ id }) => id).join(", ")}.`
+        : "This lab has no approved patch."),
+  );
+}
+
+/**
+ * Runs every approved patch, or `only` the one named, beside the reference on
+ * short legal traces. It reads the lab only: fixtures, outcomes and verdicts
+ * stay as they are.
+ */
+export async function findDivergences(
+  lab: Lab,
+  budget: DivergenceReport["limits"] = {
+    steps: limits.steps.initial,
+    traces: limits.traces.initial,
+  },
+  only?: string,
+): Promise<DivergenceReport> {
+  const patches: PatchDivergences[] = [];
+  for (const patch of select(lab, only))
+    patches.push(await search(lab, patch, budget));
+  return {
+    labId: lab.id,
+    limits: budget,
+    ...(only !== undefined && { only }),
+    patches,
+  };
+}
+
+const short = (text: string) =>
+  text.length <= MAX_VALUE_LENGTH
+    ? text
+    : text.slice(0, MAX_VALUE_LENGTH - 1) + "…";
+
+function format({ labId, limits: budget, only, patches }: DivergenceReport) {
+  const lines = [`Lab: ${labId}`];
+  if (only !== undefined)
+    lines.push(
+      `Only patch: ${only}`,
+      `Budget: up to ${budget.steps} steps and ${budget.traces} traces`,
+    );
+  if (!patches.length)
+    lines.push("", "This lab has no approved patch to compare.");
+  for (const { id, traces, complete, divergences } of patches) {
+    lines.push("", `${id}: ${traces} traces of up to ${budget.steps} steps`);
+    if (!divergences.length)
+      lines.push("- No difference from the reference in these traces.");
+    for (const d of divergences.slice(0, MAX_SHOWN))
+      lines.push(
+        `- ${d.kind}: ${d.steps.join(" > ")}`,
+        d.kind === "failure"
+          ? `  ${d.message}`
+          : `  ${d.path}: reference ${short(d.reference!)}, patch ${short(d.patch!)}`,
+      );
+    if (divergences.length > MAX_SHOWN)
+      lines.push(
+        `- ${divergences.length - MAX_SHOWN} more. Use --json to see all.`,
+      );
+    if (!complete)
+      lines.push(
+        `- Stopped at ${budget.traces} traces, so longer traces were not all tried.`,
+      );
+  }
+  return lines.join("\n");
+}
+
+function whole(name: keyof typeof limits, value: string | undefined) {
+  const { initial, max } = limits[name];
+  if (value === undefined) return initial;
+  const number = /^\d+$/.test(value) ? Number(value) : 0;
+  if (number < 1 || number > max)
+    throw new Error(`--${name} needs a whole number from 1 to ${max}.`);
+  return number;
+}
+
+export async function run(args: string[], labs = catalog): Promise<string> {
+  let id: string;
+  let only: string | undefined;
+  let budget: DivergenceReport["limits"];
+  let json: boolean | undefined;
+  let exportTrace: number | undefined;
+  try {
+    const { positionals, values } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        patch: { type: "string" },
+        steps: { type: "string" },
+        traces: { type: "string" },
+        json: { type: "boolean" },
+        "export-trace": { type: "string" },
+      },
+    });
+    if (positionals.length !== 1) throw new Error("Name one lab.");
+    id = positionals[0];
+    only = values.patch;
+    json = values.json;
+    if (values["export-trace"] !== undefined) {
+      if (only === undefined)
+        throw new Error("--export-trace requires --patch.");
+      if (json)
+        throw new Error("--export-trace cannot be combined with --json.");
+      const raw = values["export-trace"];
+      exportTrace = /^\d+$/.test(raw) ? Number(raw) : 0;
+      if (!Number.isSafeInteger(exportTrace) || exportTrace < 1)
+        throw new Error("--export-trace needs a positive whole number.");
+    }
+    budget = {
+      steps: whole("steps", values.steps),
+      traces: whole("traces", values.traces),
+    };
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
+  }
+  const lab = labs.find((entry) => entry.id === id);
+  if (!lab)
+    throw new Error(
+      `Unknown lab "${id}". Choose from ${labs.map((entry) => entry.id).join(", ")}.`,
+    );
+  const report = await findDivergences(lab, budget, only);
+  if (exportTrace !== undefined) {
+    const { divergences } = report.patches[0];
+    const selected = divergences[exportTrace - 1];
+    if (selected === undefined)
+      throw new Error(
+        `Patch "${only}" has ${divergences.length} divergence(s) within this budget; cannot export trace ${exportTrace}.`,
+      );
+    const output = JSON.stringify({ actions: selected.actions }, null, 2);
+    // The Tester accepts action-only JSON. Validate with its actual importer
+    // rather than exporting an assertion or an unearned fixture verdict.
+    parseImportedCase(lab, output);
+    return output;
+  }
+  return json ? JSON.stringify(report, null, 2) : format(report);
+}

@@ -75,6 +75,8 @@ export function fresh(lab: Lab): Progress {
 
 export const key = (p: Pick<Progress, "id" | "revision">) =>
   "breaklab:v1:" + p.id + ":" + p.revision;
+const checkpointKey = (p: Pick<Progress, "id" | "revision">) =>
+  "breaklab:checkpoint:v1:" + p.id + ":" + p.revision;
 const fallback = new Map<string, string>();
 export function read(k: string) {
   if (fallback.has(k)) return fallback.get(k)!;
@@ -83,6 +85,18 @@ export function read(k: string) {
   } catch {
     return null;
   }
+}
+function removeKey(k: string) {
+  fallback.delete(k);
+  try {
+    localStorage.removeItem(k);
+  } catch {
+    /* Storage can be disabled. */
+  }
+}
+export function loadCheckpoint(lab: Pick<Lab, "id" | "revision">): string | null {
+  const raw = read(checkpointKey(lab));
+  return raw !== null && fitsSource(raw) ? raw : null;
 }
 
 export function sameEvidence(before: string | null, after: string | null) {
@@ -252,12 +266,14 @@ export function editSource(p: Progress, source: string): Progress {
 const conflicts = new Map<string, Progress>();
 function controller(lab: Lab, role: Role) {
   const k = key(lab);
+  const ck = checkpointKey(lab);
   let baseline = read(k);
   let state = {
     progress: load(lab),
     busy: false,
     status: "saved" as Status,
     staleDraft: previousDraft(lab),
+    checkpoint: loadCheckpoint(lab),
   };
   let notify = () => {};
   const publish = (patch: Partial<typeof state>) => {
@@ -347,11 +363,32 @@ function controller(lab: Lab, role: Role) {
     )
       conflict();
   }
+  function saveCheckpoint(source: string) {
+    if (!fitsSource(source)) return;
+    write(ck, source);
+    publish({ checkpoint: source });
+  }
+  function restoreCheckpoint(): string | null {
+    const saved = loadCheckpoint(lab);
+    if (saved === null) {
+      publish({ checkpoint: null });
+      return null;
+    }
+    removeKey(ck);
+    publish({ checkpoint: null });
+    update({ source: saved });
+    return saved;
+  }
   function resolve(choice: "reload" | "keep") {
     stop();
     conflicts.delete(k);
+    const nextProgress = load(lab);
+    if (choice === "reload" && state.progress.source !== nextProgress.source) {
+      saveCheckpoint(state.progress.source);
+    }
     baseline = read(k);
-    if (choice === "reload") publish({ progress: load(lab), status: "saved" });
+    if (choice === "reload")
+      publish({ progress: nextProgress, status: "saved" });
     else {
       publish({ status: "saving" });
       flush();
@@ -360,19 +397,21 @@ function controller(lab: Lab, role: Role) {
   function reset() {
     stop();
     const prefix = "breaklab:v1:" + lab.id + ":";
+    const cpPrefix = "breaklab:checkpoint:v1:" + lab.id + ":";
     let storageModified = true;
     try {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(prefix)) keysToRemove.push(k);
+        if (k && (k.startsWith(prefix) || k.startsWith(cpPrefix)))
+          keysToRemove.push(k);
       }
       for (const k of keysToRemove) localStorage.removeItem(k);
     } catch {
       storageModified = false;
     }
     for (const k of [...fallback.keys()]) {
-      if (k.startsWith(prefix)) fallback.delete(k);
+      if (k.startsWith(prefix) || k.startsWith(cpPrefix)) fallback.delete(k);
     }
     wrote();
     conflicts.delete(key(lab));
@@ -381,6 +420,7 @@ function controller(lab: Lab, role: Role) {
     publish({
       progress: freshProgress,
       staleDraft: null,
+      checkpoint: null,
       status: storageModified ? "saved" : "session-only",
     });
   }
@@ -431,6 +471,8 @@ function controller(lab: Lab, role: Role) {
     stop,
     reset,
     resolve,
+    saveCheckpoint,
+    restoreCheckpoint,
     operate,
   };
 }

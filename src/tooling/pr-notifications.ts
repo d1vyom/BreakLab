@@ -111,13 +111,15 @@ async function checkFailure(api: GitHub, run?: Run) {
     if (matches.length !== 1) return;
     numbers = [matches[0].number];
   }
+  // Built from the IDs the API confirmed above, and never from text in the PR.
+  const link = `https://github.com/d1vyom/BreakLab/actions/runs/${latest.id}/attempts/${latest.run_attempt}`;
   for (const number of new Set(numbers)) {
     const pr = (await api.get(`pulls/${number}`)) as Pull;
     if (matchesHead(pr, run))
       await commentOnce(
         api,
         pr,
-        "CI checks are failing, please fix them!",
+        `CI checks are failing, please fix them!\n\n[See the failed Checks run](${link}).`,
         `ci:${pr.head.sha}`,
       );
   }
@@ -135,7 +137,8 @@ async function checkConflict(
       await commentOnce(
         api,
         pr,
-        "Please resolve the merge conflicts!",
+        "Please resolve the merge conflicts!\n\n" +
+          "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).",
         `conflict:${pr.head.sha}:${pr.base.sha}`,
       );
       return;

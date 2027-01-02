@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { format } from "prettier";
-import { catalog, decodeCatalog, id as labId } from "../content";
+import { catalog, decodeCatalog, id as labId, type Lab } from "../content";
 
 const placeholders = {
   title: "TODO: Name your lab",
@@ -20,8 +20,26 @@ const placeholders = {
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 const usage = `Usage: npm run new-lab -- <id> --from <lab> [--title <text>] [--dry-run]
+       npm run new-lab -- --list [shop|receipt|search]
        npm run new-lab -- --help
 Labs to start from: ${catalog.map((lab) => lab.id).join(", ")}`;
+
+const kinds: Lab["view"]["kind"][] = ["shop", "receipt", "search"];
+
+/** Lists the labs to start from by view kind, or only those of one kind. */
+function listTemplates(only?: string) {
+  const shown = only === undefined ? kinds : kinds.filter((kind) => kind === only);
+  if (!shown.length)
+    throw new Error(
+      `Unknown view kind ${JSON.stringify(only)}. Choose from ${kinds.join(", ")}.`,
+    );
+  return shown
+    .map((kind) => {
+      const labs = catalog.filter((lab) => lab.view.kind === kind);
+      return [`${kind}:`, ...labs.map((lab) => `  ${lab.id}`)].join("\n");
+    })
+    .join("\n");
+}
 
 // The manifest's own limit for its title, in src/content/index.ts.
 const titleLimit = 120;
@@ -55,13 +73,20 @@ function parse(args: string[]) {
       options: {
         from: { type: "string" },
         "dry-run": { type: "boolean" },
+        list: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
     if (values.help) return { help: true as const };
-    if (positionals.length === 1 && values.from !== undefined)
+    if (values.list) {
+      const copying =
+        values.from !== undefined || values["dry-run"] || title !== undefined;
+      if (positionals.length <= 1 && !copying)
+        return { help: false as const, list: true as const, kind: positionals[0] };
+    } else if (positionals.length === 1 && values.from !== undefined)
       return {
         help: false as const,
+        list: false as const,
         id: positionals[0],
         from: values.from,
         title,
@@ -135,6 +160,7 @@ export function createFolder(folder: string, files: Record<string, string>) {
 export async function newLab(args: string[], labs: string) {
   const parsed = parse(args);
   if (parsed.help) return usage;
+  if (parsed.list) return listTemplates(parsed.kind);
   const { id, from, title, dryRun } = parsed;
   // Checked before the template is read, so a bad title writes nothing.
   if (title !== undefined && (title.trim() === "" || title.trim().length > titleLimit))

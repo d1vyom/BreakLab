@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { report } from "./fixture-report";
+import { markdownTable, report } from "./fixture-report";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,11 +140,30 @@ test.each([
 
 test("a reference mismatch stops the report at the first incorrect event", async () => {
   const lab = { ...coupon, reference: coupon.original };
-  const { status, output } = await report(lab.id, [lab]);
+  const location = "coupon-boundary/boundary/reference diverged at event 3";
+  expect(await report(lab.id, [lab])).toEqual({ status: 1, output: location });
+  // A table filter must not hide detailed failures in other fixtures.
+  expect(await report(lab.id, [lab], { fixture: "below", details: true })).toEqual({
+    status: 1,
+    output: location + " (discount: expected 5000, observed 0)",
+  });
+});
+
+test("detailed failures bound the first difference and mark missing entries", async () => {
+  const lab = structuredClone(catalog.find((l) => l.id === "stale-search")!);
+  lab.reference = `function step() {
+    return { query: "ca", latest: 1, pending: [{ id: 1, query: "ca" }],
+      results: ["x".repeat(120)] };
+  }`;
+  const { status, output } = await report(lab.id, [lab], {
+    format: "json",
+    details: true,
+  });
   expect(status).toBe(1);
-  expect(output).toContain(
-    "coupon-boundary/boundary/reference diverged at event 3",
-  );
+  expect(output).toContain("reverse/reference diverged at event 1");
+  expect(output).toContain("results.0: expected missing, observed ");
+  expect(output).toMatch(/x+…\)$/);
+  expect(output).not.toContain("x".repeat(120));
 });
 
 test("execution errors identify the fixture, patch and event", async () => {
@@ -392,7 +411,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
 
   const before = spawnSync(
     process.execPath,
-    ["src/tooling/cli.ts", "--json", coupon.id],
+    ["src/tooling/cli.ts", "--details", "--json", coupon.id],
     { encoding: "utf8" },
   );
   expect(before.status).toBe(0);
@@ -416,7 +435,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
   expect(badFlag.status).toBe(1);
   expect(badFlag.stdout).toBe("");
   expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
-});
+}, 30_000);
 
 test("reports unreferenced JavaScript files in a lab folder without hiding valid files", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-report-"));
@@ -498,5 +517,215 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
+}, 30_000);
+
+
+test("Markdown report prints the audited fixture matrix in declaration order", async () => {
+  const expected = `Lab: coupon-boundary
+
+Expected verdicts:
+- lower: Request changes
+- strict: Approve
+
+| Fixture | original | reference | lower | strict |
+| --- | --- | --- | --- | --- |
+| boundary | fail: 3 | pass | pass | pass |
+| below | pass | pass | fail: 2 | pass |
+| twice | pass | pass | pass | pass |
+| invalid | pass | pass | pass | pass |
+| change | pass | pass | fail: 5 | pass |
+| empty | pass | pass | pass | pass |
+| recovery | fail: 5 | pass | pass | pass |
+
+Distinguishing fixtures (vs. reference):
+- lower: below, change
+- strict: none
+
+Informational (identical pass/fail patterns):
+- boundary and recovery share the same pattern across all variants.
+- below and change share the same pattern across all variants.
+- twice, invalid and empty share the same pattern across all variants.`;
+  expect(await report(coupon.id, undefined, { format: "markdown" })).toEqual({
+    status: 0,
+    output: expected,
+  });
+
+  const focused = await report(coupon.id, undefined, {
+    format: "markdown",
+    fixture: "below",
+  });
+  expect(focused.status).toBe(0);
+  expect(focused.output).toContain("| below | pass | pass | fail: 2 | pass |");
+  expect(focused.output).not.toContain("| boundary |");
+  expect(focused.output).toContain("- lower: below, change");
 });
 
+test("Markdown table escapes cell content without introducing extra rows or columns", () => {
+  expect(
+    markdownTable(["Fixture | ID", "Variant"], [
+      ["line\\pipe|value\r\nnext", "<tag> & `code` *bold* [link]"],
+    ]),
+  ).toEqual([
+    "| Fixture &#124; ID | Variant |",
+    "| --- | --- |",
+    "| line&#92;pipe&#124;value&#13;&#10;next | &#60;tag&#62; &#38; &#96;code&#96; &#42;bold&#42; &#91;link&#93; |",
+  ]);
+});
+
+const markdownCli = (...args: string[]) =>
+  spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], {
+    encoding: "utf8",
+  });
+
+test("Markdown CLI output is opt-in", () => {
+  const cli = markdownCli;
+  const after = cli(coupon.id, "--format", "markdown");
+  const before = cli("--format=markdown", coupon.id);
+  expect(after.status).toBe(0);
+  expect(after.stderr).toBe("");
+  expect(before.stdout).toBe(after.stdout);
+  expect(before.status).toBe(0);
+  expect(after.stdout).toContain("| boundary | fail: 3 | pass | pass | pass |");
+  expect(after.stdout).toContain("| twice | pass | pass | pass | pass |");
+  expect(cli(coupon.id).stdout).not.toContain("| Fixture |");
+  expect(JSON.parse(cli(coupon.id, "--json").stdout).labId).toBe(coupon.id);
+
+  const invalid = cli(coupon.id, "--format", "yaml");
+  expect(invalid.status).toBe(1);
+  expect(invalid.stdout).toBe("");
+  expect(invalid.stderr).toContain("--format");
+
+}, 30_000);
+
+test("Markdown folder reports audit before printing a table", () => {
+  const cli = markdownCli;
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-markdown-"));
+  try {
+    const extDir = join(tempRoot, coupon.id);
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+    const valid = cli("--folder", extDir, "--format", "markdown");
+    expect(valid.status).toBe(0);
+    expect(valid.stdout).toContain("| below | pass | pass | fail: 2 | pass |");
+    writeFileSync(
+      join(extDir, "unreferenced#&.js"),
+      "function step(s) { return s; }\n",
+    );
+    const diagnostic = cli("--folder", extDir, "--format", "markdown");
+    expect(diagnostic.status).toBe(0);
+    expect(diagnostic.stdout).toContain("- unreferenced&#35;&#38;.js");
+    const markers = ["- abandoned.js", "+ unused.js", "* scratch.js", "1. old.js", "2) extra.js", "    indented.js"];
+    for (const file of markers) {
+      writeFileSync(join(extDir, file), "function step(s) { return s; }\n");
+    }
+    const escaped = cli("--folder", extDir, "--format", "markdown");
+    expect(escaped.status).toBe(0);
+    expect(escaped.stdout).toContain("\n\nUnreferenced JavaScript files:\n");
+    expect(escaped.stdout).toContain("- &#45; abandoned.js");
+    expect(escaped.stdout).toContain("- &#43; unused.js");
+    expect(escaped.stdout).toContain("- &#42; scratch.js");
+    expect(escaped.stdout).toContain("- 1&#46; old.js");
+    expect(escaped.stdout).toContain("- 2&#41; extra.js");
+    expect(escaped.stdout).toContain("- &#32;&#32;&#32;&#32;indented.js");
+    writeFileSync(
+      join(extDir, "reference.js"),
+      "function step(state) { return state; }",
+    );
+    const bad = cli("--folder", extDir, "--format", "markdown");
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).toBe("");
+    expect(bad.stderr).toContain("reference");
+    const detailed = cli("--folder", extDir, "--format", "markdown", "--details");
+    expect(detailed.status).toBe(1);
+    expect(detailed.stdout).toBe("");
+    expect(detailed.stderr).toContain("expected");
+    expect(detailed.stderr).toContain("observed");
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);
+
+const unusedHeading = "Informational (controls that no fixture uses):";
+const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
+const search = catalog.find((lab) => lab.id === "stale-search")!;
+
+// The same lab with one more button, which no fixture can use yet.
+function withControl(lab: typeof cart, label: string, action: typeof cart.view.controls[number]["action"]) {
+  return {
+    ...lab,
+    id: "synthetic",
+    view: { ...lab.view, controls: [...lab.view.controls, { label, action }] },
+  };
+}
+
+async function unused(lab: typeof cart) {
+  const { status, output } = await report(lab.id, [lab], { format: "json", controls: true });
+  expect(status).toBe(0);
+  return JSON.parse(output).unusedControls;
+}
+
+test("a shop control counts as unused until a fixture presses it", async () => {
+  const pressed = cart.fixtures.flatMap(({ actions }) => actions);
+  expect(pressed).not.toContainEqual({ type: "remove", sku: "pencil" });
+  const before = await unused(cart);
+  const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
+  expect(await unused(lab)).toEqual([...before, "Take out a pencil"]);
+
+  // Every button that a fixture presses leaves the list, and no other does.
+  const expected = lab.view.controls
+    .filter(({ action }) => !pressed.some((a) => JSON.stringify(a) === JSON.stringify(action)))
+    .map(({ label }) => label);
+  expect(await unused(lab)).toEqual(expected);
+});
+
+test("search controls are matched by query, not by the generated request ID", async () => {
+  const searches = search.fixtures
+    .flatMap(({ actions }) => actions)
+    .filter(({ type }) => type === "search");
+  // A later request has an ID that the control in view.json never has.
+  expect(searches.some(({ id }) => id === 2)).toBe(true);
+  const labels = (lab: typeof search) =>
+    lab.view.controls
+      .filter(({ action }) => action.type === "search")
+      .filter(({ action }) => searches.some(({ query }) => query === action.query))
+      .map(({ label }) => label);
+  const list = await unused(search);
+  expect(labels(search).length).toBeGreaterThan(0);
+  for (const label of labels(search)) expect(list).not.toContain(label);
+
+  const lab = withControl(search, "Search cart", { type: "search", query: "cart" });
+  lab.view.queries = [...(search.view.queries ?? ["ca", "cat"]), "cart"];
+  expect(await unused(lab)).toEqual([...list, "Search cart"]);
+  expect(JSON.stringify(await unused(lab))).not.toContain("Deliver");
+});
+
+test("the unused controls are opt-in and only add a section", async () => {
+  const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
+  for (const format of ["text", "markdown"] as const) {
+    const plain = await report(lab.id, [lab], { format });
+    const full = await report(lab.id, [lab], { format, controls: true });
+    expect(plain.status).toBe(0);
+    expect(full.status).toBe(0);
+    expect(plain.output).not.toContain(unusedHeading);
+    expect(full.output.startsWith(`${plain.output}\n\n${unusedHeading}\n`)).toBe(true);
+    expect(full.output).toContain("- Take out a pencil");
+  }
+  const plain = await report(lab.id, [lab], { format: "json" });
+  expect(JSON.parse(plain.output)).not.toHaveProperty("unusedControls");
+});
+
+test("a focused report still checks the controls against every fixture", async () => {
+  const [{ id }] = cart.fixtures;
+  const all = await report(cart.id, [cart], { format: "json", controls: true });
+  const one = await report(cart.id, [cart], { format: "json", controls: true, fixture: id });
+  expect(JSON.parse(one.output).unusedControls).toEqual(JSON.parse(all.output).unusedControls);
+});
+
+test("the CLI accepts --controls", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "coupon-boundary", "--controls"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(unusedHeading);
+});

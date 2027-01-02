@@ -1,0 +1,110 @@
+[
+  {
+    "id": "zero-wrap",
+    "title": "Remove notebook at zero",
+    "actions": [
+      { "type": "remove", "sku": "notebook" },
+      { "type": "add", "sku": "pencil" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 1 },
+        "saved": { "notebook": 0, "pencil": 1 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 1 },
+        "saved": { "notebook": 0, "pencil": 1 }
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 1, "path": "cart.notebook", "value": 20 },
+      "off-by-one": "pass"
+    }
+  },
+  {
+    "id": "one-boundary",
+    "title": "Remove the last notebook",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "remove", "sku": "notebook" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "off-by-one": { "step": 2, "path": "cart.notebook", "value": 1 }
+    }
+  },
+  {
+    "id": "decrement-two",
+    "title": "Remove one of two notebooks",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "add", "sku": "notebook" },
+      { "type": "remove", "sku": "notebook" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 2, "pencil": 0 },
+        "saved": { "notebook": 2, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "off-by-one": "pass"
+    }
+  },
+  {
+    "id": "repeat-zero",
+    "title": "Remove twice after the line reaches zero",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "remove", "sku": "notebook" },
+      { "type": "remove", "sku": "notebook" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "cart.notebook", "value": 20 },
+      "off-by-one": { "step": 2, "path": "cart.notebook", "value": 1 }
+    }
+  }
+]

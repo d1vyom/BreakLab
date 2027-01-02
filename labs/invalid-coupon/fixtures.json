@@ -245,5 +245,55 @@
         "value": 0
       }
     }
+  },
+  {
+    "id": "reapply",
+    "title": "INVALID applied twice at ₹501",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "discount",
+        "value": 5010
+      },
+      "reject-all": "pass"
+    }
   }
 ]

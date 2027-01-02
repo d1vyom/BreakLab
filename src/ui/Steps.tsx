@@ -7,7 +7,7 @@ import {
   type ChangeEvent,
   type RefObject,
 } from "react";
-import { ArrowUp, ArrowDown, X } from "lucide-react";
+import { ArrowUp, ArrowDown, Copy, X } from "lucide-react";
 import {
   actionLabel,
   controls,
@@ -16,13 +16,13 @@ import {
   type Lab,
 } from "../content";
 import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
-import type { Assertion } from "../grading/roles";
+import { eventOffset, type Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import s from "./App.module.css";
 
 type FocusTarget = {
   index: number;
-  button: "up" | "down" | "remove" | "picker";
+  button: "up" | "down" | "duplicate" | "remove" | "picker";
 };
 
 const expectedHints: Partial<
@@ -31,7 +31,12 @@ const expectedHints: Partial<
   quantity: "Enter the number of items.",
   rupees: "Enter an amount in rupees, without the ₹ sign.",
   first: "Leave blank for no result.",
+  text: "Leave blank for empty text.",
 };
+
+function sameSteps(a: Action[], b: Action[]) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export function Steps({
   lab,
@@ -56,8 +61,14 @@ export function Steps({
     [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState(""),
     [importStatus, setImportStatus] = useState(""),
-    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
+    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null),
+    // The draft that Load example replaced, and what it was replaced with.
+    [replaced, setReplaced] = useState<{
+      draft: Assertion;
+      by: Assertion;
+    } | null>(null);
   const pickerRef = useRef<HTMLSelectElement | null>(null);
+  const exampleRef = useRef<HTMLButtonElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const importVersion = useRef(0);
   const focusAfterClear = useRef(false);
@@ -69,8 +80,8 @@ export function Steps({
   }, [test.actions.length]);
   const hintId = useId();
   const format = lab.view.fields.find((f) => f.path === test.field)?.format;
-  // Only a first-result field reads a blank answer as "no result".
-  const allowsBlank = format === "first";
+  // A blank answer is valid for first-result and text fields.
+  const allowsBlank = format === "first" || format === "text";
   const hint = format && expectedHints[format];
   const describedBy =
     [hint ? hintId : undefined, expectedInvalid ? expectedErrorId : undefined]
@@ -80,11 +91,16 @@ export function Steps({
     insertAt ?? test.actions.length,
     test.actions.length,
   );
+  // The step the grader reads, also when the chosen one no longer exists.
+  const observed = eventOffset(test.actions, test.event) + 1;
   const atLimit = test.actions.length >= MAX_ACTIONS;
+  // Search steps carry request numbers, and each request arrives only once.
+  const canDuplicate = lab.view.kind !== "search";
   const items = atLimit ? [] : controls(lab, test.actions.slice(0, position));
   const index = items[selection] ? selection : 0;
   const upRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const downRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const duplicateRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -104,6 +120,7 @@ export function Steps({
     let target: HTMLButtonElement | null = null;
     if (button === "up") target = upRefs.current[idx];
     else if (button === "down") target = downRefs.current[idx];
+    else if (button === "duplicate") target = duplicateRefs.current[idx];
     else if (button === "remove") target = removeRefs.current[idx];
     if (target) {
       target.focus();
@@ -171,6 +188,27 @@ export function Steps({
       setWarning(error instanceof Error ? error.message : String(error));
     }
   }
+  function loadExample() {
+    if (!replace(example)) return;
+    setReplaced(
+      test.actions.length && !sameSteps(test.actions, example)
+        ? { draft: test, by: { ...test, actions: example } }
+        : null,
+    );
+  }
+  // Any other change to the draft ends the offer, so an undo never loses newer work.
+  const canUndo =
+    replaced !== null &&
+    sameSteps(test.actions, replaced.by.actions) &&
+    test.event === replaced.by.event &&
+    test.field === replaced.by.field &&
+    test.value === replaced.by.value;
+  function undoExample() {
+    if (!replaced || !replace(replaced.draft.actions)) return;
+    edit(replaced.draft);
+    setReplaced(null);
+    exampleRef.current?.focus();
+  }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
     const item = actions.splice(i, 1)[0];
@@ -205,12 +243,24 @@ export function Steps({
       setPendingFocus(focus);
     }
   }
+  function duplicate(i: number) {
+    const actions = test.actions.slice();
+    actions.splice(i + 1, 0, actions[i]);
+    // At the limit, the new step's own Duplicate control is disabled.
+    const button = actions.length < MAX_ACTIONS ? "duplicate" : "up";
+    if (replace(actions)) setPendingFocus({ index: i + 1, button });
+  }
   return (
     <>
       <div className={s.actions}>
-        <button type="button" onClick={() => replace(example)}>
+        <button ref={exampleRef} type="button" onClick={loadExample}>
           Load example
         </button>
+        {canUndo && (
+          <button type="button" onClick={undoExample}>
+            Undo load example
+          </button>
+        )}
         <button
           type="button"
           disabled={!copy.length}
@@ -269,6 +319,19 @@ export function Steps({
             >
               <ArrowDown />
             </button>
+            {canDuplicate && (
+              <button
+                type="button"
+                ref={(el) => {
+                  duplicateRefs.current[i] = el;
+                }}
+                aria-label={"Duplicate step " + (i + 1)}
+                disabled={atLimit}
+                onClick={() => duplicate(i)}
+              >
+                <Copy />
+              </button>
+            )}
             <button
               type="button"
               ref={(el) => {
@@ -380,6 +443,15 @@ export function Steps({
         />
       </label>
       {hint && <small id={hintId}>{hint}</small>}
+      {test.actions.length > 0 && (
+        <p>
+          <small>
+            Checked after{" "}
+            {test.event === undefined ? "the last step, " : "step "}
+            {observed}: {actionLabel(lab, test.actions, observed - 1)}
+          </small>
+        </p>
+      )}
     </>
   );
 }
