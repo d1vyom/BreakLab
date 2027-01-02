@@ -8,16 +8,18 @@ function parseArgs(args: string[]): {
   details: boolean;
   controls: boolean;
   pairs: boolean;
+  titles: boolean;
   format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] | --list";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] | --list";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
   let controls = false;
   let pairs = false;
+  let titles = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -25,9 +27,7 @@ function parseArgs(args: string[]): {
     const arg = args[index];
     if (arg === "--json") {
       if (format === "markdown")
-        throw new Error(
-          `--json and --format markdown cannot be used together. ${usage}`,
-        );
+        throw new Error(`--json and --format markdown cannot be used together. ${usage}`);
       format = "json";
     } else if (arg === "--format" || arg.startsWith("--format=")) {
       const value =
@@ -35,13 +35,12 @@ function parseArgs(args: string[]): {
       if (value !== "markdown")
         throw new Error(`--format requires markdown. ${usage}`);
       if (format === "json")
-        throw new Error(
-          `--json and --format markdown cannot be used together. ${usage}`,
-        );
+        throw new Error(`--json and --format markdown cannot be used together. ${usage}`);
       format = "markdown";
     } else if (arg === "--details") details = true;
     else if (arg === "--controls") controls = true;
     else if (arg === "--pairs") pairs = true;
+    else if (arg === "--titles") titles = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture" || arg.startsWith("--fixture=")) {
       if (fixture !== undefined)
@@ -53,31 +52,19 @@ function parseArgs(args: string[]): {
         fixture = value;
         index++;
       } else fixture = arg.slice("--fixture=".length);
-    } else if (arg.startsWith("-"))
-      throw new Error(`Unknown flag "${arg}". ${usage}`);
+    } else if (arg.startsWith("-")) throw new Error(`Unknown flag "${arg}". ${usage}`);
     else positional.push(arg);
   }
 
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
-    throw new Error(
-      `--folder reports a whole lab, so --fixture does not apply. ${usage}`,
-    );
-  return {
-    target: positional[0],
-    folder,
-    format,
-    fixture,
-    details,
-    controls,
-    pairs,
-  };
+    throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
+  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles };
 }
 
 try {
   const args = process.argv.slice(2);
-  const listing = args.length === 1 && args[0] === "--list";
-  const parsed = listing ? undefined : parseArgs(args);
+  const parsed = args.length === 1 && args[0] === "--list" ? undefined : parseArgs(args);
 
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(

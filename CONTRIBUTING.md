@@ -820,6 +820,23 @@ The first part of the report lists changes that saved answers, traces, tests, dr
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
+To check one saved Tester assertion against the newer lab, put it in a JSON file and pass it with `--assertion`:
+
+```json
+{
+  "actions": [{ "type": "add", "sku": "notebook" }, { "type": "reload" }],
+  "field": "cart.notebook",
+  "value": "1",
+  "event": 2
+}
+```
+
+```sh
+npm run compare-labs -- --refs origin/main my-branch vanishing-cart --assertion assertion.json
+```
+
+The option also works with two folders. Leave out `event` to use the last one. The report names actions and fields that the newer lab no longer has, an event past the trace it can replay, and a value that no longer suits the field's format. It only reads the file you pass, never saved browser data, and it does not run lab code, so it cannot tell whether the expected value is still right.
+
 The command only reads the two revisions. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. If you made a `before` folder, delete it when you are done.
 
 ### Checklist for comparing lab revisions
