@@ -143,5 +143,77 @@
       "original": "pass",
       "notebook-only": "pass"
     }
+  },
+  {
+    "id": "remove-pencil-then-add-notebook",
+    "title": "Adding to a full notebook line after removing a pencil",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "remove",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "cart.pencil",
+        "value": 20
+      },
+      "notebook-only": "pass"
+    }
   }
 ]
