@@ -22,6 +22,22 @@ Please include:
 
 If a lab accepts a fix that should fail, or rejects a fix that should pass, please include the patch or test you submitted.
 
+### Reporting a backup or restore problem
+
+You do not need to attach a progress backup to report a storage or restore problem. Backups can contain unfinished code. Share the smallest useful details instead:
+
+```text
+Browser and version: Firefox 134
+Operating system: macOS 15
+Lab and revision: vanishing-cart, revision 3
+What I did: Opened progress saved for revision 2.
+Expected: The backup would be listed for review.
+What happened: The lab was marked unavailable.
+Error message: Cannot be restored. It was saved for revision 2, and this site has revision 3.
+```
+
+Use a synthetic reproduction when the problem depends on progress content. If you share a screenshot or small example, remove private draft code and personal information first. Do not attach the original backup file.
+
 ## Security problems
 
 Do not report security vulnerabilities in a public issue. Follow the guidance in `SECURITY.md` instead.
