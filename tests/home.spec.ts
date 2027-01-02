@@ -396,15 +396,25 @@ test("section navigation and FAQ work with browser history", async ({
   page,
 }) => {
   await page.goto("/");
+  await expect(page).toHaveTitle("Debugging labs · BreakLab");
   await page.getByRole("link", { name: "How it works", exact: true }).click();
+  await expect(page).toHaveTitle("How it works · BreakLab");
   await expect(page.locator("#how")).toBeFocused({ timeout: 2000 });
   await expect(page.locator("#how")).toBeInViewport();
   await page.getByRole("link", { name: "FAQ", exact: true }).click();
+  await expect(page).toHaveTitle("FAQ · BreakLab");
   await expect(page.locator("#faq")).toBeFocused();
+  await expect(page.locator("#faq")).toBeInViewport();
   await page.getByText("Where is my progress saved?").click();
   await expect(page.getByText(/current browser profile/)).toBeVisible();
   await page.goBack();
+  await expect(page).toHaveTitle("How it works · BreakLab");
   await expect(page.locator("#how")).toBeFocused();
+  await expect(page.locator("#how")).toBeInViewport();
+  await page.goForward();
+  await expect(page).toHaveTitle("FAQ · BreakLab");
+  await expect(page.locator("#faq")).toBeFocused();
+  await expect(page.locator("#faq")).toBeInViewport();
 });
 
 test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {

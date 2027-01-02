@@ -741,7 +741,7 @@ function resolve(hash: string) {
     return { heading: "Debugging labs", page: <Library directory /> };
   if (["#/", "#/how", "#/faq"].includes(hash))
     return {
-      heading: "Debugging labs",
+      heading: hash === "#/how" ? "How it works" : hash === "#/faq" ? "FAQ" : "Debugging labs",
       page: (
         <>
           <Hero />
