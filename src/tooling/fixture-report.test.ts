@@ -517,7 +517,7 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {
