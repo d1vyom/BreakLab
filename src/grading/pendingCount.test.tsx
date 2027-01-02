@@ -104,6 +104,10 @@ test("only search views can use the count, and only with its own format", () => 
 });
 
 test("existing search lessons do not show the count", () => {
-  for (const lab of catalog.filter((l) => l.view.kind === "search"))
+  // search-empty-pending opts in to the count to show a delivered request
+  // that an empty response left pending.
+  for (const lab of catalog.filter(
+    (l) => l.view.kind === "search" && l.id !== "search-empty-pending",
+  ))
     expect(lab.view.fields.map((f) => f.path)).not.toContain("pending.length");
 });

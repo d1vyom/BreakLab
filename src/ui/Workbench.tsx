@@ -6,11 +6,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  Copy,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -25,6 +27,7 @@ import {
   SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
+  draftCheck,
   roles,
   type Role,
   type Progress,
@@ -42,7 +45,7 @@ import {
   type TestComparison,
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
-import { Tabs, Count, Diff, next, title, link } from "./App";
+import { Tabs, Count, Diff, next, title, link, roleUrl } from "./App";
 import { Simulation, Evidence, SnapshotControls } from "./Simulation";
 import { Steps } from "./Steps";
 import { undoLastEvent } from "./undoTrace";
@@ -110,6 +113,16 @@ export function Workbench({
   const expectedErrorId = useId();
   const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
+  const [shareNotice, setShareNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const directUrl = roleUrl(lab, role);
+  const shareTargetRef = useRef(directUrl);
+  shareTargetRef.current = directUrl;
+  useEffect(() => {
+    setShareNotice(null);
+  }, [lab.id, role]);
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
@@ -170,6 +183,9 @@ export function Workbench({
     (c) => p.reviews[c.id]?.passed,
   ).length;
   const remainingCount = totalPatches - reviewedCount;
+  const selectedFixture = fixture
+    ? lab.fixtures.find((f) => f.id === fixture)
+    : undefined;
 
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
@@ -410,8 +426,40 @@ export function Workbench({
       }
     });
   }
+  // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
+  function runFromEditor(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey === e.metaKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSuite();
+  }
   function jump(id: string) {
     document.getElementById(id)?.focus();
+  }
+  async function copyRoleLink() {
+    const url = roleUrl(lab, role);
+    if (!navigator.clipboard?.writeText) {
+      setShareNotice({
+        ok: false,
+        message: `Clipboard unavailable. Copy this link manually: ${url}`,
+      });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (shareTargetRef.current !== url) return;
+      setShareNotice({
+        ok: true,
+        message: `Copied link for ${title(role)} (${lab.title}).`,
+      });
+    } catch {
+      if (shareTargetRef.current !== url) return;
+      setShareNotice({
+        ok: false,
+        message: `Could not copy automatically. Copy this link manually: ${url}`,
+      });
+    }
   }
   return (
     <>
@@ -459,7 +507,7 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
-     <p className={s.meta} role="group" aria-label="Lab metadata">
+      <p className={s.meta} role="group" aria-label="Lab metadata">
         <span>Revision {lab.revision}</span>
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
@@ -468,6 +516,22 @@ export function Workbench({
           Lab ID: <code>{lab.id}</code>
         </span>
       </p>
+      <div className={s.actions}>
+        <button type="button" onClick={() => void copyRoleLink()}>
+          <Copy aria-hidden="true" />
+          Copy role link
+        </button>
+        <span>
+          Share link: <code>{directUrl}</code>
+        </span>
+      </div>
+      <div aria-live="polite">
+        {shareNotice && (
+          <p className={shareNotice.ok ? s.pass : s.error}>
+            {shareNotice.message}
+          </p>
+        )}
+      </div>
 
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
@@ -601,6 +665,7 @@ export function Workbench({
               )}
               {isTest && (
                 <>
+                  <h3>Scratch slot</h3>
                   <button
                     type="button"
                     disabled={busy}
@@ -622,9 +687,11 @@ export function Workbench({
                       Scratch slot: {p.scratch?.actions.length ?? 0} actions
                     </small>
                   </p>
+                  <h3>Current draft</h3>
                   <Steps
                     lab={lab}
                     test={p.test}
+                    accepted={p.accepted}
                     edit={(test) => edit({ test })}
                     copy={trace.length ? trace : p.traces.detective}
                     example={example}
@@ -685,6 +752,21 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  {selectedFixture && (
+                    <section aria-label="Fixture actions">
+                      <p>
+                        <small>Actions in this fixture</small>
+                      </p>
+                      <ol className={s.events}>
+                        {selectedFixture.actions.map((_, i) => (
+                          <li key={i}>
+                            {i + 1}.{" "}
+                            {actionLabel(lab, selectedFixture.actions, i)}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   <button type="button" aria-disabled={busy} onClick={runSuite}>
                     <Play />
                     Run evidence
@@ -751,8 +833,17 @@ export function Workbench({
                   </label>
                 </>
               )}
+              {isDev && (
+                <p id="draft-check">
+                  <small>{draftCheck(lab, p)}</small>
+                </p>
+              )}
               <div className={s.actions}>
-                <button className={s.primary} aria-disabled={busy}>
+                <button
+                  className={s.primary}
+                  aria-disabled={busy}
+                  aria-describedby={isDev ? "draft-check" : undefined}
+                >
                   {isDev
                     ? "Run checks"
                     : isTest
@@ -860,6 +951,18 @@ export function Workbench({
                 Hint {i + 1} · {h}
               </p>
             ))}
+            {isTest && p.accepted && (
+              <>
+                <h3>Accepted case</h3>
+                <p>
+                  <small>
+                    {p.accepted.actions.length}{" "}
+                    {p.accepted.actions.length === 1 ? "action" : "actions"},
+                    used by the Developer checks
+                  </small>
+                </p>
+              </>
+            )}
             {isDev && (
               <>
                 <Results
@@ -868,7 +971,8 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>
-                    Escape then Tab to leave the editor. Draft size:{" "}
+                    Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
+                    then Tab to leave the editor. Draft size:{" "}
                     {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
                     (16 KiB limit).
                   </small>
@@ -876,7 +980,7 @@ export function Workbench({
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div className={s.editor} onKeyDownCapture={runFromEditor}>
                   {plain ? (
                     <textarea
                       ref={textareaRef}
@@ -946,7 +1050,9 @@ export function Workbench({
                     </button>
                     <small id={checkpointHelpId}>
                       Restore checkpoint replaces your current draft with the
-                      saved one. Run checks again before relying on the result.
+                      saved one. Current draft: {draftStats(p.source)}. Saved
+                      checkpoint: {draftStats(checkpoint)}. Run checks again
+                      before relying on the result.
                     </small>
                   </>
                 )}
@@ -1064,6 +1170,12 @@ export function Workbench({
     </>
   );
 }
+function draftStats(text: string) {
+  const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
+  const bytes = sourceByteLength(text);
+  return `${lines} ${lines === 1 ? "line" : "lines"}, ${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+}
+
 // Only a panel that scrolls sideways needs a tab stop and a name.
 function Snapshots({ label, text }: { label: string; text: string }) {
   const ref = useRef<HTMLPreElement>(null);
@@ -1103,6 +1215,11 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
       behavior: reduce ? "auto" : "smooth",
     });
   }
+  function jumpToTask() {
+    const task = document.getElementById("Task");
+    task?.focus({ preventScroll: true });
+    task?.scrollIntoView({ block: "start" });
+  }
   return (
     <>
       {stale && <p>Stale results · Run checks again.</p>}
@@ -1136,6 +1253,13 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
           />
         </details>
       ))}
+      {cases.length > 0 && (
+        <p>
+          <button type="button" onClick={jumpToTask}>
+            Return to task
+          </button>
+        </p>
+      )}
     </>
   );
 }
