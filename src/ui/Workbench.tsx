@@ -457,7 +457,7 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
-     <div className={s.meta} role="group" aria-label="Lab metadata">
+     <p className={s.meta} role="group" aria-label="Lab metadata">
         <span>Revision {lab.revision}</span>
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
@@ -465,7 +465,7 @@ export function Workbench({
         <span>
           Lab ID: <code>{lab.id}</code>
         </span>
-     </div>
+      </p>
 
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
