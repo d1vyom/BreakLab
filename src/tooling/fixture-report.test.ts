@@ -41,6 +41,7 @@ Informational (identical candidate pass/fail patterns):
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
 });
 
+
 test("expected verdicts follow each patch's approve flag, not its ID", async () => {
   const [lower, strict] = coupon.candidates;
   const lab = {
