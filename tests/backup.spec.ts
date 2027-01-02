@@ -177,6 +177,65 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   expect(await stored(page)).toBe(before);
 });
 
+for (const outcome of ["resolves", "rejects"]) {
+  test(`the latest backup stays open when an older read ${outcome} late`, async ({
+    page,
+  }) => {
+    await page.goto("/#/labs");
+    const input = section(page).getByLabel("Open a backup");
+    const preview = section(page).getByRole("group", {
+      name: "Labs in this backup",
+    });
+    const pick = (id: string) =>
+      input.setInputFiles({
+        name: `${id}.json`,
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify({
+            format: "breaklab-backup",
+            version: 1,
+            labs: [{ id, revision: 1 }],
+          }),
+        ),
+      });
+
+    // Pause only the first read, after the browser has read the actual file.
+    const older = await page.evaluateHandle((outcome) => {
+      const read = File.prototype.text;
+      let resume: () => void;
+      File.prototype.text = async function () {
+        File.prototype.text = read;
+        const text = await read.call(this);
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        if (outcome === "rejects") throw new Error("Older read failed");
+        return text;
+      };
+      return { pending: () => Boolean(resume), finish: () => resume() };
+    }, outcome);
+
+    await pick("older-lab");
+    await expect
+      .poll(() => older.evaluate((read) => read.pending()))
+      .toBe(true);
+    await pick("newer-lab");
+    await expect(preview).toContainText("newer-lab");
+
+    await older.evaluate(async (read) => {
+      read.finish();
+      // Let the stale continuation and any resulting render run before checking.
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    });
+    await expect(preview).toContainText("newer-lab");
+    await expect(preview).not.toContainText("older-lab");
+    await expect(input).toHaveValue(/newer-lab\.json$/);
+    await expect(section(page).getByRole("alert")).toBeHidden();
+  });
+}
+
 test("a repaired file with the same name can be opened after an error", async ({
   page,
 }) => {
