@@ -17,15 +17,16 @@ Expected verdicts:
 - lower: Request changes
 - strict: Approve
 
-Fixture  | original | reference | lower   | strict
----------|----------|-----------|---------|-------
-boundary | fail: 3  | pass      | pass    | pass
-below    | pass     | pass      | fail: 2 | pass
-twice    | pass     | pass      | pass    | pass
-invalid  | pass     | pass      | pass    | pass
-change   | pass     | pass      | fail: 5 | pass
-empty    | pass     | pass      | pass    | pass
-recovery | fail: 5  | pass      | pass    | pass
+Fixture    | original | reference | lower   | strict
+-----------|----------|-----------|---------|-------
+boundary   | fail: 3  | pass      | pass    | pass
+below      | pass     | pass      | fail: 2 | pass
+twice      | pass     | pass      | pass    | pass
+same-price | pass     | pass      | pass    | pass
+invalid    | pass     | pass      | pass    | pass
+change     | pass     | pass      | fail: 5 | pass
+empty      | pass     | pass      | pass    | pass
+recovery   | fail: 5  | pass      | pass    | pass
 
 Distinguishing fixtures (vs. reference):
 - lower: below, change
@@ -34,7 +35,7 @@ Distinguishing fixtures (vs. reference):
 Informational (identical pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, same-price, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
 });
 
@@ -72,10 +73,11 @@ Expected verdicts:
 - strict: Request changes
 - also-approved: Approve
 
-Fixture  | original | reference | lower | strict  | also-approved
----------|----------|-----------|-------|---------|--------------
-boundary | fail: 3  | pass      | pass  | pass    | pass
-below    | pass     | pass      | pass  | fail: 2 | pass`);
+Fixture    | original | reference | lower | strict  | also-approved
+-----------|----------|-----------|-------|---------|--------------
+boundary   | fail: 3  | pass      | pass  | pass    | pass
+below      | pass     | pass      | pass  | fail: 2 | pass
+`);
   expect(output).toContain(`Distinguishing fixtures (vs. reference):
 - lower: none
 - strict: below, change
@@ -260,6 +262,15 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
         },
       },
       {
+        id: "same-price",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
+      {
         id: "invalid",
         results: {
           original: "pass",
@@ -303,7 +314,7 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
     identicalPatternGroups: [
       ["boundary", "recovery"],
       ["below", "change"],
-      ["twice", "invalid", "empty"],
+      ["twice", "same-price", "invalid", "empty"],
     ],
   });
 });
@@ -335,8 +346,8 @@ test("a focused report prints one fixture and keeps the default output", async (
   expect(focused.output).not.toContain("twice, invalid and empty");
   expect(focused.output).toContain("- lower: below, change");
   // The unfiltered report is untouched by the new option.
-  expect(whole.output).toContain("boundary | fail: 3");
-  expect(whole.output).toContain("twice, invalid and empty");
+  expect(whole.output).toContain("boundary   | fail: 3");
+  expect(whole.output).toContain("twice, same-price, invalid and empty");
 });
 
 test("a focused json report carries one fixture", async () => {
@@ -357,7 +368,7 @@ test("an unknown fixture ID is refused with the list of IDs", async () => {
   });
   expect(status).toBe(1);
   expect(output).toBe(
-    'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty, recovery.',
+    'Unknown fixture "nope". Choose from boundary, below, twice, same-price, invalid, change, empty, recovery.',
   );
 });
 
