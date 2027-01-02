@@ -22,7 +22,12 @@ type Run = {
   head_repository: HeadRepo | null;
   pull_requests: { number: number }[];
 };
-type Event = { number?: number; ref?: string; workflow_run?: Run };
+type Event = {
+  number?: number;
+  ref?: string;
+  after?: string;
+  workflow_run?: Run;
+};
 type Comment = { body: string; user: { login: string } | null };
 export type GitHub = {
   get(path: string): Promise<unknown>;
@@ -156,7 +161,9 @@ export async function notify(
   if (name === "workflow_run") return checkFailure(api, event.workflow_run);
   if (name === "pull_request_target" && event.number)
     return checkConflict(api, event.number, wait);
-  if (name === "push" && event.ref === "refs/heads/main") {
+  if (name === "push" && event.ref === "refs/heads/main" && event.after) {
+    const main = (await api.get("git/ref/heads/main")) as { object: { sha: string } };
+    if (main.object.sha !== event.after) return;
     const open = await pages<Pull>(api, "pulls?state=open&base=main");
     for (let i = 0; i < open.length; i += 5) {
       await Promise.all(
@@ -168,9 +175,26 @@ export async function notify(
   }
 }
 
-function githubApi(repository: string, token: string): GitHub {
+function rateLimitDelay(response: Response) {
+  if (response.status !== 403 && response.status !== 429) return;
+  const retryAfter = response.headers.get("retry-after");
+  const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
+  if (!retryAfter && !exhausted && response.status !== 429) return;
+
+  const reset = response.headers.get("x-ratelimit-reset");
+  if (exhausted && !retryAfter && !reset) return Infinity;
+  const retryDelay = retryAfter ? Number(retryAfter) * 1000 : 0;
+  const resetDelay = exhausted && reset ? Number(reset) * 1000 - Date.now() : 0;
+  return retryDelay || resetDelay ? Math.max(retryDelay, resetDelay, 1000) : 60_000;
+}
+
+export function githubApi(
+  repository: string,
+  token: string,
+  wait: (ms: number) => Promise<void> = delay,
+): GitHub {
   async function request(path: string, body?: object) {
-    const response = await fetch(
+    const send = () => fetch(
       `https://api.github.com/repos/${repository}/${path}`,
       {
         method: body ? "POST" : "GET",
@@ -183,8 +207,21 @@ function githubApi(repository: string, token: string): GitHub {
         signal: AbortSignal.timeout(15_000),
       },
     );
-    if (!response.ok)
-      throw Error(`GitHub API returned HTTP ${response.status} for ${path}`);
+    let response = await send();
+    const retryDelay = rateLimitDelay(response);
+    if (!body && retryDelay !== undefined && retryDelay <= 60_000) {
+      await response.body?.cancel();
+      await wait(retryDelay);
+      response = await send();
+    }
+    if (!response.ok) {
+      const rateLimited = rateLimitDelay(response) !== undefined ? " (rate limited)" : "";
+      const requestId = response.headers.get("x-github-request-id");
+      throw Error(
+        `GitHub API returned HTTP ${response.status}${rateLimited} for ${path}` +
+          (requestId ? ` (request ${requestId})` : ""),
+      );
+    }
     return response.json();
   }
   return {

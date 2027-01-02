@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { notify, type GitHub } from "./pr-notifications";
+import { githubApi, notify, type GitHub } from "./pr-notifications";
 
 const head = {
   sha: "head-1",
@@ -34,6 +34,7 @@ function setup() {
   const get = vi.fn(async (path: string): Promise<unknown> => {
     if (path.startsWith("actions/workflows/10/runs?"))
       return { workflow_runs: [run] };
+    if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
     if (path.startsWith("pulls?")) return [pr];
     if (path === "pulls/42") return pr;
     if (path.startsWith("issues/42/comments?")) return [];
@@ -263,6 +264,12 @@ describe("failed pull request checks", () => {
 });
 
 describe("pull request conflicts", () => {
+  it("skips a queued conflict scan when main has moved beyond the push", async () => {
+    const { api, get } = setup();
+    await notify("push", { ref: "refs/heads/main", after: "old-base" }, api, merged);
+    expect(get.mock.calls).toEqual([["git/ref/heads/main"]]);
+  });
+
   it("waits for mergeability and mentions the author only on a confirmed conflict", async () => {
     const { api, get, comment } = setup();
     get
@@ -292,10 +299,14 @@ describe("pull request conflicts", () => {
 
   it("also checks open PRs when the base branch changes", async () => {
     const { api, get, comment } = setup();
-    get
-      .mockResolvedValueOnce([pr])
-      .mockResolvedValueOnce({ ...pr, mergeable: false });
-    await notify("push", { ref: "refs/heads/main" }, api, merged);
+    get.mockImplementation(async (path) => {
+      if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
+      if (path.startsWith("pulls?")) return [pr];
+      if (path === "pulls/42") return { ...pr, mergeable: false };
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    await notify("push", { ref: "refs/heads/main", after: "base-1" }, api, merged);
     expect(comment).toHaveBeenCalledWith(
       42,
       expect.stringContaining("resolve the merge conflicts"),
@@ -467,5 +478,43 @@ describe("scoped PR notification workflow boundary", () => {
       "copied.yml: unexpectedly uses a scoped notification trigger",
       "other-labeler.yml: unexpectedly references src/tooling/pr-labels.ts",
     ]);
+  });
+});
+
+describe("GitHub notification API throttling", () => {
+  it("honors Retry-After and retries a throttled read", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, {
+        status: 403,
+        headers: { "retry-after": "2" },
+      }))
+      .mockResolvedValueOnce(Response.json([pr]));
+    const wait = vi.fn(async () => {});
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await expect(githubApi("d1vyom/BreakLab", "test-token", wait).get("pulls"))
+        .resolves.toEqual([pr]);
+      expect(wait).toHaveBeenCalledExactlyOnceWith(2000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ["a forbidden read", (api: GitHub) => api.get("pulls"), {}],
+    ["a throttled comment", (api: GitHub) => api.comment(42, "notice"), { "retry-after": "2" }],
+    ["a rate limit beyond the retry window", (api: GitHub) => api.get("pulls"), { "retry-after": "120" }],
+  ] as const)("surfaces %s without replaying the request", async (_, request, headers) => {
+    const fetch = vi.fn(async () => new Response(null, { status: 403, headers }));
+    const wait = vi.fn(async () => {});
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await expect(request(githubApi("d1vyom/BreakLab", "test-token", wait)))
+        .rejects.toThrow("GitHub API returned HTTP 403");
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(wait).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
