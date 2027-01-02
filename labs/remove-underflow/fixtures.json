@@ -133,5 +133,32 @@
       "original": { "step": 2, "path": "cart.pencil", "value": 20 },
       "off-by-one": "pass"
     }
+  },
+  {
+    "id": "zero-wrap-clear",
+    "title": "Clear after removing a notebook at zero",
+    "actions": [
+      { "type": "remove", "sku": "notebook" },
+      { "type": "clear" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 1, "path": "cart.notebook", "value": 20 },
+      "off-by-one": "pass"
+    }
   }
 ]
