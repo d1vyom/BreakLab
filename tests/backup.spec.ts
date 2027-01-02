@@ -635,3 +635,46 @@ test("bookmark import rejects damaged and oversized files and cancel does not wr
   await expect(region.getByRole("status")).toContainText("Nothing was changed");
   expect(await stored(page)).toBe(before);
 });
+
+test("canceling a valid backup preview keeps progress unchanged and returns focus", async ({
+  page,
+}) => {
+  await draft(page, "backup draft");
+  const file = await backup(page);
+  await draft(page, "keep this draft", "coupon-boundary");
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) =>
+      k.startsWith("breaklab:v1:vanishing-cart:"),
+    )!;
+    localStorage.removeItem(key);
+  });
+  await page.reload();
+
+  const before = await stored(page);
+  await page.evaluate(() => {
+    const writes: string[] = [];
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("breaklab:v1:")) writes.push(key);
+      return set.call(this, key, value);
+    };
+    Object.assign(window, { backupWrites: writes });
+  });
+  const region = section(page);
+  const input = region.getByLabel("Open a backup");
+  await open(page, file);
+  await expect(region.getByRole("checkbox", { name: /^Restore Vanishing cart/ })).toBeChecked();
+  expect(await stored(page)).toBe(before);
+
+  await region.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(region.getByRole("status")).toHaveText("Closed the backup. Nothing was changed.");
+  await expect(region.getByRole("group", { name: "Labs in this backup" })).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  expect(await stored(page)).toBe(before);
+  expect(await page.evaluate(() =>
+    (window as unknown as { backupWrites: string[] }).backupWrites,
+  )).toEqual([]);
+  await page.reload();
+  expect(await stored(page)).toBe(before);
+});

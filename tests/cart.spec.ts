@@ -1463,6 +1463,58 @@ test("developer can switch the same trace between Draft and Original without los
   await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
 });
 
+for (const destination of ["Library", "browser Back"] as const) {
+  test(`a pending Developer draft survives navigation to ${destination}`, async ({
+    page,
+  }) => {
+    const otherSource = "function step(state) { return state; } // second lab";
+    const source = "function step(state) { return state; } // first lab";
+    const key = (id: string) => `breaklab:v1:${id}:`;
+    const saved = (id: string) =>
+      page.evaluate((prefix) => {
+        const k = Object.keys(localStorage).find((name) => name.startsWith(prefix));
+        return k ? JSON.parse(localStorage.getItem(k)!) : null;
+      }, key(id));
+
+    await page.goto("/#/lab/coupon-boundary/developer");
+    await button(page, "Plain text").click();
+    await page.getByLabel("JavaScript draft").fill(otherSource);
+    await expect.poll(async () => (await saved("coupon-boundary"))?.source).toBe(otherSource);
+    await page.getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Labs", exact: true }).click();
+    const otherBefore = await saved("coupon-boundary");
+    expect(otherBefore.source).toBe(otherSource);
+
+    // Hold only the draft debounce so navigation always happens while saving.
+    await page.evaluate(() => {
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        timeout(handler, delay === 300 ? 60000 : delay, ...args)) as typeof window.setTimeout;
+      location.hash = "/lab/vanishing-cart/developer";
+    });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    const editor = page.getByLabel("JavaScript draft");
+    const previous = (await saved("vanishing-cart")).source;
+    await editor.fill(source);
+    expect((await saved("vanishing-cart")).source).toBe(previous);
+
+    if (destination === "Library") {
+      await page.getByRole("navigation", { name: "Main" })
+        .getByRole("link", { name: "Labs", exact: true }).click();
+    } else {
+      await page.goBack();
+    }
+    await expect(page).toHaveURL(/#\/labs$/);
+    await expect.poll(async () => (await saved("vanishing-cart"))?.source).toBe(source);
+    await page.evaluate(() => { location.hash = "/lab/vanishing-cart/developer"; });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    await expect(page.getByLabel("JavaScript draft")).toHaveValue(source);
+    expect(await saved("coupon-boundary")).toEqual(otherBefore);
+    await page.evaluate(() => { location.hash = "/lab/coupon-boundary/developer"; });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    await expect(page.getByLabel("JavaScript draft")).toHaveValue(otherSource);
+  });
+}
 test("Developer says whether the exact draft has passed", async ({ page }) => {
   const untouched = page.getByText(/^This is the original code\./);
   const pending = page.getByText(/^This draft has no passing result\./);

@@ -242,12 +242,14 @@ async function completeOtherLabs(page: Page) {
     ["replace-cart-item", "cart.notebook", "1"],
     ["premature-search-result", "results", ""],
     ["receipt-reset-basket", "discount", "5010"],
+    ["receipt-coupon-selection", "total", "501"],
     ["search-count-duplicate", "results.length", "1"],
     ["search-query-reset", "query", "pine"],
     ["cart-spill", "cart.pencil", "19"],
     ["mixed-cart-clear", "cart.pencil", "0"],
     ["reload-swap", "cart.notebook", "2"],
     ["zero-line-reload", "cart.notebook", "2"],
+    ["search-empty-pending", "pending.length", "0"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");

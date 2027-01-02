@@ -9,17 +9,19 @@ function parseArgs(args: string[]): {
   controls: boolean;
   pairs: boolean;
   titles: boolean;
+  groupFailures: boolean;
   format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] | --list";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] | --list";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
   let controls = false;
   let pairs = false;
   let titles = false;
+  let groupFailures = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -41,6 +43,7 @@ function parseArgs(args: string[]): {
     else if (arg === "--controls") controls = true;
     else if (arg === "--pairs") pairs = true;
     else if (arg === "--titles") titles = true;
+    else if (arg === "--group-failures") groupFailures = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture" || arg.startsWith("--fixture=")) {
       if (fixture !== undefined)
@@ -59,7 +62,7 @@ function parseArgs(args: string[]): {
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
     throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
-  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles };
+  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles, groupFailures };
 }
 
 try {
