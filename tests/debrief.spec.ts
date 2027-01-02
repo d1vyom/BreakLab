@@ -603,7 +603,28 @@ test("home points to completed Debrief and Contribute when all labs are complete
     const manifest: Pick<Lab, "id" | "revision"> = JSON.parse(
       readFileSync(`labs/${id}/manifest.json`, "utf8"),
     );
+    const candidates: Array<{ id: string; approve: boolean; reason: string }> =
+      JSON.parse(readFileSync(`labs/${id}/candidates.json`, "utf8"));
+    const view: Pick<Lab["view"], "fields"> = JSON.parse(
+      readFileSync(`labs/${id}/view.json`, "utf8"),
+    );
+    const fixtures: Array<{ actions: Progress["test"]["actions"] }> =
+      JSON.parse(readFileSync(`labs/${id}/fixtures.json`, "utf8"));
+    const field = view.fields[0];
+    const value =
+      field.format === "first" || field.format === "text" ? "ok" : "0";
     const key = `breaklab:v1:${manifest.id}:${manifest.revision}`;
+    const reviews = Object.fromEntries(
+      candidates.map((c) => [
+        c.id,
+        { approve: c.approve, reason: c.reason, passed: true },
+      ]),
+    );
+    const accepted = {
+      actions: fixtures[0].actions.slice(0, 1),
+      field: field.path,
+      value,
+    };
     const progress: Progress = {
       id: manifest.id,
       revision: manifest.revision,
@@ -615,10 +636,10 @@ test("home points to completed Debrief and Contribute when all labs are complete
       earned: { detective: true, tester: true, developer: true, reviewer: true },
       event: 0,
       cause: "",
-      test: { actions: [], field: "", value: "" },
-      accepted: null,
+      test: accepted,
+      accepted,
       candidate: "",
-      reviews: {},
+      reviews,
     };
     return { key, raw: JSON.stringify(progress) };
   });
@@ -629,7 +650,7 @@ test("home points to completed Debrief and Contribute when all labs are complete
   }, entries);
   await page.reload();
 
-  const nextSteps = page.getByLabel("Next steps");
+  const nextSteps = page.getByRole("navigation", { name: "Next steps" });
   await expect(nextSteps).toBeVisible();
   await expect(
     nextSteps.getByRole("link", { name: "Review Vanishing cart debrief" }),

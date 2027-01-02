@@ -349,11 +349,11 @@ function Library({ directory = false }: { directory?: boolean }) {
         )}
       </div>
       {!directory && allCompleted && (
-        <p className={s.catalogProgress} aria-label="Next steps">
+        <nav className={s.catalogProgress} aria-label="Next steps">
           <span>All labs completed.</span>{" "}
           <a href={link(first, "debrief")}>Review {first.title} debrief</a>{" "}
           <a href="#/contribute">Contribute a lab</a>
-        </p>
+        </nav>
       )}
       {directory && (
         <section className={s.catalogProgress} aria-label="Catalog progress">
