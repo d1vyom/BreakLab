@@ -383,6 +383,40 @@ test("Tester names the step that the expected value is checked after", async ({
   await expect(note).toHaveText("Checked after step 1: Add pencil");
 });
 
+test("Tester keeps the selected event when an insertion is invalid", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/stale-search/tester");
+  const add = async (label: string) => {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  };
+  for (const label of ["Search ca", "Deliver ca #1", "Search cat"])
+    await add(label);
+  const steps = page.locator('ol[class*="steps"] li');
+  const event = page.getByRole("combobox", { name: /^Event/ });
+  const field = page.getByLabel("Field");
+  const expected = page.getByLabel("Expected value");
+  const note = page.getByText(/^Checked after/);
+  const own = ["1. Search ca", "2. Deliver ca #1", "3. Search cat"];
+  await event.selectOption({ label: "After step 2" });
+  await expected.fill("ca #1");
+  await expect(steps).toHaveText(own);
+
+  // Request 1 is still pending before step 2, but step 2 would deliver it again.
+  await page
+    .getByLabel("Insert position")
+    .selectOption({ label: "Before step 2" });
+  await add("Deliver ca #1");
+
+  await expect(page.getByRole("alert")).toContainText("Invalid event 3");
+  await expect(steps).toHaveText(own);
+  await expect(event).toHaveValue("2");
+  await expect(field).toHaveValue("results");
+  await expect(expected).toHaveValue("ca #1");
+  await expect(note).toHaveText("Checked after step 2: Deliver ca #1");
+});
+
 test("imported sequence preview preserves pending and accepted tests until confirmed", async ({ page }) => {
   await page.goto("/#/lab/stale-search/tester");
   await button(page, "Load example").click();
