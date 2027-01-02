@@ -1,0 +1,58 @@
+{
+  "kind": "receipt",
+  "initial": {
+    "subtotal": 49900,
+    "code": "",
+    "discount": 0
+  },
+  "fields": [
+    {
+      "path": "discount",
+      "label": "Discount",
+      "format": "rupees"
+    }
+  ],
+  "controls": [
+    {
+      "label": "₹499",
+      "action": {
+        "type": "subtotal",
+        "value": 49900
+      }
+    },
+    {
+      "label": "₹500",
+      "action": {
+        "type": "subtotal",
+        "value": 50000
+      }
+    },
+    {
+      "label": "₹501",
+      "action": {
+        "type": "subtotal",
+        "value": 50100
+      }
+    },
+    {
+      "label": "SAVE10",
+      "action": {
+        "type": "code",
+        "value": "SAVE10"
+      }
+    },
+    {
+      "label": "INVALID",
+      "action": {
+        "type": "code",
+        "value": "INVALID"
+      }
+    },
+    {
+      "label": "Apply",
+      "action": {
+        "type": "apply"
+      }
+    }
+  ]
+}

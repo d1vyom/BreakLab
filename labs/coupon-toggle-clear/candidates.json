@@ -1,0 +1,16 @@
+[
+  {
+    "id": "always-save10",
+    "title": "Always select SAVE10",
+    "approve": false,
+    "reason": "forces-save10",
+    "pitfall": "Hardcoding SAVE10 passes single and repeated SAVE10 tests, but it silently replaces INVALID with a valid discount."
+  },
+  {
+    "id": "set-code",
+    "title": "Assign the selected code directly",
+    "approve": true,
+    "reason": "idempotent-set",
+    "pitfall": "Assign action.value without toggling so selecting SAVE10 twice keeps the coupon selected and preserves integer paise calculations."
+  }
+]

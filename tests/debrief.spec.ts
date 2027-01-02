@@ -217,6 +217,7 @@ async function completeOtherLabs(page: Page) {
   const cases = [
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
+    ["coupon-toggle-clear", "discount", "50"],
     ["invalid-coupon", "discount", "0"],
     ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
@@ -228,7 +229,9 @@ async function completeOtherLabs(page: Page) {
     ["premature-search-result", "results", ""],
     ["receipt-reset-basket", "discount", "5010"],
     ["search-count-duplicate", "results.length", "1"],
+    ["search-query-reset", "query", "pine"],
     ["cart-spill", "cart.pencil", "19"],
+    ["mixed-cart-clear", "cart.pencil", "0"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");

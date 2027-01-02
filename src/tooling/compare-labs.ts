@@ -12,9 +12,11 @@ import {
   type Lab,
 } from "../content";
 import { eventOffset, expectation, type Assertion } from "../grading/roles";
+import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--assertion <file>] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--assertion <file>] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--assertion <file>] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -376,6 +378,36 @@ function format({
   ].join("\n");
 }
 
+function decode(owner: string, files: Record<string, string>): Lab {
+  const [lab] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `labs/${owner}/${file}`,
+        // Git can check out the same file with other line endings on Windows.
+        text.replace(/\r\n/g, "\n"),
+      ]),
+    ),
+  );
+  if (!lab) throw new Error("There are no lab files here.");
+  return lab;
+}
+
+function loadRef(
+  name: "before" | "after",
+  ref: string,
+  id: string,
+  cwd: string,
+): Lab {
+  try {
+    return decode(id, readLabAtRef(ref, id, cwd));
+  } catch (error) {
+    throw new Error(
+      `Cannot read ${id} at the "${name}" ref ${ref}\n${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function load(name: "before" | "after", folder: string): Lab {
   const path = resolve(folder);
   try {
@@ -383,11 +415,7 @@ function load(name: "before" | "after", folder: string): Lab {
     const files: Record<string, string> = {};
     for (const entry of readdirSync(path, { withFileTypes: true }))
       if (entry.isFile() && [".json", ".js"].includes(extname(entry.name)))
-        // Git can check out the same file with other line endings on Windows.
-        files[entry.name] = readFileSync(join(path, entry.name), "utf8").replace(
-          /\r\n/g,
-          "\n",
-        );
+        files[entry.name] = readFileSync(join(path, entry.name), "utf8");
     // The catalog wants a folder named after the lab. Two revisions side by
     // side cannot both have that name, so take it from the manifest instead.
     let owner = basename(path);
@@ -397,16 +425,7 @@ function load(name: "before" | "after", folder: string): Lab {
     } catch {
       // decodeCatalog explains a missing or invalid manifest.
     }
-    const [lab] = decodeCatalog(
-      Object.fromEntries(
-        Object.entries(files).map(([file, text]) => [
-          `labs/${owner}/${file}`,
-          text,
-        ]),
-      ),
-    );
-    if (!lab) throw new Error("There are no lab files here.");
-    return lab;
+    return decode(owner, files);
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
     throw new Error(
@@ -416,12 +435,12 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
-function loadAssertion(file: string): Assertion {
+function loadAssertion(file: string, cwd: string): Assertion {
   const fail = (reason: string) =>
     new Error(`Cannot read the assertion ${file}\n${reason}`);
   let text: string;
   try {
-    text = readFileSync(resolve(file), "utf8");
+    text = readFileSync(resolve(cwd, file), "utf8");
   } catch (error) {
     throw fail(
       (error as NodeJS.ErrnoException).code === "ENOENT"
@@ -447,9 +466,13 @@ function loadAssertion(file: string): Assertion {
   return parsed.data;
 }
 
-/** Reads two lab folders and returns the report. It never writes a file. */
-export function compareFolders(args: string[]): string {
-  let folders: string[];
+/**
+ * Reads two revisions of a lab, from two folders or with --refs from two Git
+ * refs, and returns the report. It never writes a file.
+ */
+export function compareFolders(args: string[], cwd = process.cwd()): string {
+  let names: string[];
+  let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
   let assertion: string | undefined;
@@ -459,25 +482,33 @@ export function compareFolders(args: string[]): string {
       allowPositionals: true,
       options: {
         json: { type: "boolean" },
+        refs: { type: "boolean" },
         sections: { type: "boolean" },
         assertion: { type: "string" },
       },
     });
-    folders = positionals;
-    ({ json, sections, assertion } = values);
+    names = positionals;
+    ({ json, refs, sections, assertion } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
-  if (folders.length !== 2) throw new Error(usage);
-  const before = load("before", folders[0]);
-  const after = load("after", folders[1]);
-  const comparison = compareLabs(before, after);
+  if (names.length !== (refs ? 3 : 2)) throw new Error(usage);
+  const [before, after, id] = names;
+  if (refs && !labId.safeParse(id).success)
+    throw new Error(`"${id}" is not a valid lab ID.\n${usage}`);
+  const [older, newer] = refs
+    ? [
+        loadRef("before", before, id, cwd),
+        loadRef("after", after, id, cwd),
+      ]
+    : [load("before", before), load("after", after)];
+  const comparison = compareLabs(older, newer);
   if (sections) comparison.sections = countSections(comparison.evidence);
   if (assertion !== undefined)
     comparison.assertion = checkAssertion(
-      before,
-      after,
-      loadAssertion(assertion),
+      older,
+      newer,
+      loadAssertion(assertion, cwd),
     );
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }

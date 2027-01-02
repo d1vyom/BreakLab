@@ -1,0 +1,9 @@
+[
+  {
+    "id": "clear-first-line",
+    "title": "Clear the product lines",
+    "approve": false,
+    "reason": "saved",
+    "pitfall": "Add a notebook and a pencil, clear, then reload. The cart looks empty but the saved copy still holds the pencil, so the reload brings it back."
+  }
+]

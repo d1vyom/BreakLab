@@ -86,6 +86,40 @@ Wording, labels, credits and order
   expect(contents()).toEqual(files);
 });
 
+test("a changed difficulty is not evidence", () => {
+  const manifest = json(before, "manifest.json");
+  expect(manifest.difficulty).toBe("Easy");
+  write(after, "manifest.json", { ...manifest, difficulty: "Intermediate" });
+
+  const only = `Wording, labels, credits and order
+- changed: difficulty
+
+This report does not decide the revision. That is up to the author.`;
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+- none
+
+${only}`);
+
+  // Control: next to a real change, each one stays in its own part.
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  write(
+    after,
+    "fixtures.json",
+    fixtures.filter(({ id }) => id !== "single"),
+  );
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+Fixtures:
+- removed: single
+
+${only}`);
+});
+
 test("a change to a graded fixture names the case, the events and the outcomes", async () => {
   // The single case now adds a pencil, so the seed patch fails it too.
   const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
@@ -455,6 +489,62 @@ test("--assertion refuses a file that is not an assertion of the older lab", () 
     'no valid expected value for field "cart.notebook"',
   );
 });
+
+test("--assertion checks the labs that --refs reads", () => {
+  const git = (...args: string[]) => {
+    const { status, stderr } = spawnSync(
+      "git",
+      [
+        ...["-c", "user.name=Test", "-c", "user.email=test@example.com"],
+        ...["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"],
+        ...args,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(status, stderr).toBe(0);
+  };
+  const lab = join(root, "labs", cart.id);
+  cpSync(join("labs", cart.id), lab, { recursive: true });
+  git("init", "-q");
+  git("add", "labs");
+  git("commit", "-q", "-m", "first");
+  // The next revision has no Clear cart control, nor the cases that use it.
+  const view = json(lab, "view.json") as Lab["view"];
+  write(lab, "view.json", {
+    ...view,
+    controls: view.controls.filter(({ action }) => action.type !== "clear"),
+  });
+  const fixtures = json(lab, "fixtures.json") as Lab["fixtures"];
+  write(
+    lab,
+    "fixtures.json",
+    fixtures.filter(({ actions }) => actions.every((a) => a.type !== "clear")),
+  );
+  git("commit", "-q", "-a", "-m", "second");
+  write(root, "assertion.json", {
+    ...accepted,
+    actions: [add, { type: "clear" }],
+    value: "0",
+  });
+
+  // A relative assertion path starts at the same folder as the refs.
+  const args = [
+    ...["--refs", "HEAD~1", "HEAD", cart.id],
+    ...["--assertion", "assertion.json"],
+  ];
+  expect(compareFolders(args, root)).toContain(`
+Previous assertion on cart.notebook at event 2
+- event 2 (Clear cart) is not an action of the newer lab
+- event 2 is outside the 1 event that the newer lab can replay
+The lab code was not run, so check the expected value yourself.
+`);
+  expect(
+    JSON.parse(compareFolders([...args, "--sections", "--json"], root)),
+  ).toMatchObject({
+    sections: { actions: 1 },
+    assertion: { field: "cart.notebook", event: 2 },
+  });
+}, 30_000);
 
 test("refuses folders that it cannot compare, and says which one", () => {
   const missing = join(root, "missing");
