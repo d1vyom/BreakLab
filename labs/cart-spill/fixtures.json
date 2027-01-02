@@ -1,0 +1,147 @@
+[
+  {
+    "id": "notebook-full",
+    "title": "Two adds on a nearly full notebook line",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.pencil",
+        "value": 20
+      },
+      "notebook-only": "pass"
+    }
+  },
+  {
+    "id": "pencil-full",
+    "title": "Two adds on a nearly full pencil line",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 19,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 19,
+          "pencil": 20
+        }
+      },
+      {
+        "cart": {
+          "notebook": 19,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 19,
+          "pencil": 20
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 20
+      },
+      "notebook-only": {
+        "step": 2,
+        "path": "cart.notebook",
+        "value": 20
+      }
+    }
+  },
+  {
+    "id": "below-cap",
+    "title": "One add of each below the cap",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "notebook-only": "pass"
+    }
+  }
+]

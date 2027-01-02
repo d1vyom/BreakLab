@@ -46,13 +46,18 @@ test("a fresh catalog shows no completed or in-progress labs", async ({
   ).toHaveCount(0);
 });
 
-async function seedCompletion(page: Page) {
-  await page.goto("/#/contribute");
-  for (const [id, state] of [
+type SeededLab = readonly [id: string, state: "visited" | "partial" | "complete"];
+
+async function seedCompletion(
+  page: Page,
+  seeded: readonly SeededLab[] = [
     ["vanishing-cart", "visited"],
     ["cart-capacity", "partial"],
     ["coupon-boundary", "complete"],
-  ] as const) {
+  ],
+) {
+  await page.goto("/#/contribute");
+  for (const [id, state] of seeded) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
     const manifest: Lab = JSON.parse(read("manifest.json"));
     const candidates: Lab["candidates"] = JSON.parse(read("candidates.json"));
@@ -193,6 +198,7 @@ for (const width of [1280, 390]) {
     await page.reload();
     await expect(filter).toHaveValue("In progress");
     await expectFilters(page, "cart", "Intermediate");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
       stored,
     );
@@ -225,6 +231,16 @@ for (const width of [1280, 390]) {
     await expect(filter).toBeFocused();
   });
 }
+
+test("a fresh browser session defaults to the All completion filter", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const filter = page.getByRole("combobox", { name: "Completion" });
+
+  await expect(filter).toHaveValue("All");
+});
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -604,6 +620,38 @@ test("selecting a role synchronizes artwork, task and destination", async ({
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
 });
 
+test("role explorer buttons describe the roles they will open", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const previous = page.getByRole("button", {
+    name: "Previous role",
+    exact: true,
+  });
+  const next = page.getByRole("button", { name: "Next role", exact: true });
+  const selected = page.getByRole("tab", { selected: true });
+
+  await expect(selected).toContainText("Detective");
+  await expect(previous).toHaveAccessibleDescription("Reviewer");
+  await expect(next).toHaveAccessibleDescription("Tester");
+  await previous.click();
+  await expect(selected).toContainText("Reviewer");
+  await expect(previous).toHaveAccessibleDescription("Developer");
+  await expect(next).toHaveAccessibleDescription("Detective");
+  await next.click();
+  await expect(selected).toContainText("Detective");
+
+  await expect(next).toHaveAccessibleDescription("Tester");
+  await next.click();
+  await expect(selected).toContainText("Tester");
+  await selected.press("End");
+  await expect(selected).toContainText("Reviewer");
+  await expect(previous).toHaveAccessibleDescription("Developer");
+  await expect(next).toHaveAccessibleDescription("Detective");
+  await previous.click();
+  await expect(selected).toContainText("Developer");
+});
+
 test("role explorer supports End, Home and arrow wraparound keys", async ({
   page,
 }) => {
@@ -637,9 +685,12 @@ test("role explorer supports End, Home and arrow wraparound keys", async ({
 const titles = (page: Page) => page.locator("article h2");
 const cartCards = [
   "Cart at capacity",
+  "One line survives Clear",
   "The half-restored order",
   "Twenty notebooks from zero",
   "The replaced cart",
+  
+
 ];
 async function expectFilters(page: Page, search: string, difficulty: string) {
   await expect(page.getByRole("searchbox")).toHaveValue(search);
@@ -678,13 +729,13 @@ test("active directory filters can be reset while results remain", async ({
 
   // Apply a search that still returns matching labs.
   await search.fill("cart");
-  await expect(titles(page)).toHaveCount(5);
+  await expect(titles(page)).toHaveCount(6);
   await expect(reset).toBeVisible();
 
   // Apply another filter while results still exist.
   await page.getByRole("button", { name: "Intermediate", exact: true }).click();
 
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(5);
   await expect(reset).toBeVisible();
 
   // Reset all filters.
@@ -725,6 +776,41 @@ test("Back from a lab restores the directory filters without extra history entri
   await page.goBack();
   await expectFilters(page, "cart", "Intermediate");
   await expect(titles(page)).toHaveText(cartCards);
+});
+
+test("Back from a lab restores title order together with the completion filter", async ({
+  page,
+}) => {
+  await seedCompletion(page, [
+    ["vanishing-cart", "partial"],
+    ["stale-search", "partial"],
+    ["cart-capacity", "partial"],
+    ["coupon-boundary", "complete"],
+  ]);
+  const filter = page.getByRole("combobox", { name: "Completion" });
+  const order = page.getByRole("combobox", { name: "Order" });
+  const byTitle = ["Cart at capacity", "Stale search", "Vanishing cart"];
+  const expectRestored = async () => {
+    await expect(filter).toHaveValue("In progress");
+    await expect(order).toHaveValue("title");
+    await expect(titles(page)).toHaveText(byTitle);
+  };
+
+  await filter.selectOption("In progress");
+  await expect(titles(page)).toHaveCount(byTitle.length);
+  // The recommended order must differ, or the title order would prove nothing.
+  expect(await titles(page).allTextContents()).not.toEqual(byTitle);
+  await order.selectOption("title");
+  await expectRestored();
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectRestored();
+
+  await page.goForward();
+  await expectLab(page);
+  await page.goBack();
+  await expectRestored();
 });
 
 test("a reload keeps the directory filters and a new visit starts unfiltered", async ({
@@ -877,7 +963,7 @@ test("fast typing saves the latest search without flooding browser history", asy
   await openCartCapacity(page);
   await page.goBack();
   await expectFilters(page, "cart", "All");
-  await expect(titles(page)).toHaveCount(5);
+  await expect(titles(page)).toHaveCount(6);
   expect(
     await page.evaluate(() => (window as Window & { saves?: number }).saves),
   ).toBeLessThan(100);
@@ -1009,6 +1095,57 @@ test("directory bookmarks persist, filter saved labs and survive clearing a lab"
   ).toBe(JSON.stringify(["coupon-boundary"]));
 });
 
+test("bookmark count follows known bookmarks independently of directory search", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "breaklab:bookmarks",
+      JSON.stringify(["unavailable-lab"]),
+    );
+  });
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const search = library.getByRole("searchbox", { name: "Search labs" });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const count = (value: number) =>
+    expect(saved).toHaveText(new RegExp(`Bookmarks\\s*\\(${value}\\)`));
+
+  await search.fill("Coupon boundary");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  await bookmark("Coupon boundary").click();
+  await count(1);
+
+  await search.fill("vanishing cart");
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await count(1);
+  await bookmark("Vanishing cart").click();
+  await count(2);
+
+  await search.fill("no lab matches this");
+  await expect(titles(page)).toHaveCount(0);
+  await count(2);
+  await saved.click();
+  await count(2);
+
+  await search.fill("Coupon boundary");
+  await bookmark("Coupon boundary").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(1);
+  await search.fill("vanishing cart");
+  await bookmark("Vanishing cart").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["unavailable-lab"]));
+});
+
 test("the Bookmarks filter shows an empty state before anything is saved", async ({
   page,
 }) => {
@@ -1022,4 +1159,212 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   ).toContainText("No labs match these filters.");
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
+});
+
+test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await saved.click();
+  await expect(titles(page)).toHaveCount(2);
+
+  // The focused card leaves the page, so focus moves to the stable search box.
+  await bookmark("Vanishing cart").focus();
+  await page.keyboard.press("Enter");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(search).toBeFocused();
+
+  // Control: when the card stays visible, focus stays on its bookmark button.
+  await saved.click();
+  await bookmark("Coupon boundary").focus();
+  await page.keyboard.press("Enter");
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark("Coupon boundary")).toBeFocused();
+});
+
+test("a bookmarked unvisited lab still shows zero completed roles and opens Detective", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab Library" });
+  const coupon = library
+    .locator("article")
+    .filter({ hasText: "Coupon boundary" });
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  await coupon
+    .getByRole("button", { name: "Bookmark: Coupon boundary" })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  const openLab = coupon.getByRole("link", {
+    name: "Open lab: Detective: Coupon boundary",
+  });
+  await expect(openLab).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  await openLab.click();
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+
+  const roleNavigation = page.getByRole("navigation", {
+    name: "Coupon boundary roles",
+  });
+  await expect(
+    roleNavigation.getByRole("link", { name: "Detective" }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+test("a shared directory URL restores filters in a fresh browser", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart");
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Completion" })
+    .selectOption("Not started");
+
+  await expect(titles(page)).toHaveText(cartCards);
+  await expect
+    .poll(() => {
+      const params = new URLSearchParams(
+        new URL(page.url()).hash.split("?")[1],
+      );
+      return Object.fromEntries(params);
+    })
+    .toEqual({
+      search: "cart",
+      difficulty: "Intermediate",
+      completion: "Not started",
+    });
+
+  const fresh = await browser.newContext();
+  try {
+    const shared = await fresh.newPage();
+    await shared.goto(page.url());
+    await expectFilters(shared, "cart", "Intermediate");
+    await expect(
+      shared.getByRole("combobox", { name: "Completion" }),
+    ).toHaveValue("Not started");
+    await expect(titles(shared)).toHaveText(cartCards);
+    await expect(shared).toHaveTitle("Debugging labs · BreakLab");
+    await expect(
+      shared.getByRole("link", { name: "Labs", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+  } finally {
+    await fresh.close();
+  }
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(page.getByRole("combobox", { name: "Completion" })).toHaveValue(
+    "Not started",
+  );
+
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page).toHaveURL(/#\/labs$/);
+  await expect(titles(page)).toHaveCount(labCount);
+});
+
+test("malformed directory URL parameters fall back independently", async ({
+  page,
+}) => {
+  await page.goto("/#/labs?search=cart&difficulty=unknown&completion=unknown");
+  await expectFilters(page, "cart", "All");
+  await expect(page.getByRole("combobox", { name: "Completion" })).toHaveValue(
+    "All",
+  );
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
+
+  for (const search of [
+    "search=%00",
+    "search=%FF",
+    "search=one&search=two",
+    "search=" + "x".repeat(257),
+  ]) {
+    await page.goto("/#/labs?" + search);
+    await expectFilters(page, "", "All");
+    await expect(titles(page)).toHaveCount(labCount);
+  }
+
+  await page.goto("/#/labs");
+  await expectFilters(page, "", "All");
+  await expect(titles(page)).toHaveCount(labCount);
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(page).toHaveTitle("Detective · Vanishing cart · BreakLab");
+});
+
+test("search input normalization keeps live and restored filters consistent", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart\uFFFD");
+  await expectFilters(page, "cart ", "All");
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
+  await expect
+    .poll(() =>
+      new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("search"),
+    )
+    .toBe("cart ");
+  await page.reload();
+  await expectFilters(page, "cart ", "All");
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
+});
+
+test("legacy directory history filters migrate to a shareable URL", async ({
+  page,
+}) => {
+  await page.goto("/#/contribute");
+  const state = {
+    difficulty: "Intermediate",
+    search: "cart",
+    completion: "Not started",
+    order: "title",
+    bookmarks: true,
+    extra: "preserved",
+  };
+  const length = await page.evaluate((value) => {
+    history.pushState(value, "", "#/labs");
+    return history.length;
+  }, state);
+  await page.reload();
+  const library = page.getByRole("region", { name: "Lab library" });
+  await expect(library.getByRole("searchbox")).toHaveValue("cart");
+  await expect(
+    library.getByRole("button", { name: "Intermediate", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    library.getByRole("combobox", { name: "Completion" }),
+  ).toHaveValue("Not started");
+  await expect(library.getByRole("combobox", { name: "Order" })).toHaveValue(
+    "title",
+  );
+  await expect(
+    library.getByRole("button", { name: "Bookmarks", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() =>
+      Object.fromEntries(new URLSearchParams(new URL(page.url()).hash.split("?")[1])),
+    )
+    .toEqual({ search: "cart", difficulty: "Intermediate", completion: "Not started" });
+  expect(await page.evaluate(() => history.state)).toEqual(state);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/contribute$/);
+  await page.goForward();
+  await expect(library.getByRole("searchbox")).toHaveValue("cart");
 });
