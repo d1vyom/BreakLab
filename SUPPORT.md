@@ -29,11 +29,11 @@ You do not need to attach a progress backup to report a storage or restore probl
 ```text
 Browser and version: Firefox 134
 Operating system: macOS 15
-Lab and revision: vanishing-cart, revision 3
+Lab and revision: vanishing-cart, revision 1
 What I did: Opened progress saved for revision 2.
 Expected: The backup would be listed for review.
 What happened: The lab was marked unavailable.
-Error message: Cannot be restored. It was saved for revision 2, and this site has revision 3.
+Error message: Cannot be restored. It was saved for revision 2, and this site has revision 1.
 ```
 
 Use a synthetic reproduction when the problem depends on progress content. If you share a screenshot or small example, remove private draft code and personal information first. Do not attach the original backup file.
