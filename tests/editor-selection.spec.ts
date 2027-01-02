@@ -160,6 +160,12 @@ test("runs the checks with Ctrl or Cmd and Enter from either editor mode", async
 });
 
 test("ignores the run shortcut while checks are running", async ({ page }) => {
+  // Keep the worker's execution deadline from winning the race with Stop.
+  await page.addInitScript(() => {
+    const timeout = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+      timeout(handler, delay === 2000 ? 60000 : delay, ...args)) as typeof window.setTimeout;
+  });
   const draft = "function step() { while (true) {} }";
   await page.goto(devUrl);
   const cm = page.locator(codeMirrorSelector);
