@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ExpirySweepError,
+  claimableQueueUrl,
   expireAssignments,
   formatSweepSummary,
   writeStepSummary,
@@ -63,8 +64,24 @@ describe("expiring idle self-assign claims", () => {
     expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
     expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       42,
-      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.",
+      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit. [Pick another open issue](" +
+        claimableQueueUrl +
+        ").",
     );
+  });
+
+  it("links to the open, unassigned self-assign issues", () => {
+    const url = new URL(claimableQueueUrl);
+    expect(url.origin + url.pathname).toBe("https://github.com/d1vyom/BreakLab/issues");
+    expect([...url.searchParams.keys()]).toEqual(["q"]);
+    expect(url.searchParams.get("q")?.split(" ").sort()).toEqual([
+      "is:issue",
+      "is:open",
+      "label:self-assign",
+      "no:assignee",
+    ]);
+    // Markdown would end the link at a bracket or a space.
+    expect(claimableQueueUrl).not.toMatch(/[\s()<>]/);
   });
 
   it("keeps the claim until the contributor has had a full five days", async () => {
