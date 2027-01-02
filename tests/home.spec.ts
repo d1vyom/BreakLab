@@ -59,10 +59,10 @@ async function seedCompletion(page: Page) {
     const complete = state === "complete";
     const accepted = complete
       ? {
-        actions: [{ type: "subtotal", value: 50000 }],
-        field: "discount",
-        value: "50",
-      }
+          actions: [{ type: "subtotal", value: 50000 }],
+          field: "discount",
+          value: "50",
+        }
       : null;
     const progress: Progress = {
       id,
@@ -1131,4 +1131,11 @@ test("a bookmarked unvisited lab still shows zero completed roles and opens Dete
   );
   await openLab.click();
   await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+
+  const roleNavigation = page.getByRole("navigation", {
+    name: "Coupon boundary roles",
+  });
+  await expect(
+    roleNavigation.getByRole("link", { name: "Detective" }),
+  ).toHaveAttribute("aria-current", "page");
 });
