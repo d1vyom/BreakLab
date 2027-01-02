@@ -473,8 +473,8 @@ export function Diff({
   source: string;
   labels?: [string, string];
 }) {
-  const old = lab.original.trimEnd().split(/\r?\n/),
-    updated = source.trimEnd().split(/\r?\n/);
+  const old = lab.original.replace(/\r?\n$/, "").split(/\r?\n/),
+    updated = source.replace(/\r?\n$/, "").split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
     updated.shift();

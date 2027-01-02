@@ -883,11 +883,13 @@ export function Workbench({
                 <details onToggle={(e) => setComparing(e.currentTarget.open)}>
                   <summary>Compare with original</summary>
                   {comparing && (
-                    <Diff
-                      lab={lab}
-                      source={p.source}
-                      labels={["Original code", "Your draft"]}
-                    />
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
                   )}
                 </details>
                 <button

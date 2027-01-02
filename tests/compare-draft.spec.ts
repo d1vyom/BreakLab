@@ -48,4 +48,15 @@ test("both panes stay visible on a narrow screen", async ({ page }) => {
   await expect(panes).toHaveCount(2);
   await expect(panes.nth(0)).toBeVisible();
   await expect(panes.nth(1)).toBeVisible();
+  for (const i of [0, 1]) {
+    const box = await panes.nth(i).boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(375);
+  }
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
 });
