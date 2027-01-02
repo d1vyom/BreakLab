@@ -524,11 +524,13 @@ export function Workbench({
           Share link: <code>{directUrl}</code>
         </span>
       </div>
-      {shareNotice && (
-        <p aria-live="polite" className={shareNotice.ok ? s.pass : s.error}>
-          {shareNotice.message}
-        </p>
-      )}
+      <div aria-live="polite">
+        {shareNotice && (
+          <p className={shareNotice.ok ? s.pass : s.error}>
+            {shareNotice.message}
+          </p>
+        )}
+      </div>
 
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
