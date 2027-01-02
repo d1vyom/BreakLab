@@ -399,6 +399,22 @@ test("the CLI accepts --fixture in either position", () => {
   expect(bad.stderr).toContain('Unknown fixture "nope"');
 });
 
+test.each([
+  ["--fixture", "below", "--fixture", "boundary"],
+  ["--fixture=below", "--fixture=boundary"],
+  ["--fixture", "below", "--fixture=boundary"],
+  ["--fixture=below", "--fixture", "boundary"],
+])("the CLI refuses a second fixture: %s %s %s %s", (...flags) => {
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, ...flags],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("--fixture can only be given once.");
+});
+
 test("the CLI supports --json in either position and rejects unknown flags", () => {
   const after = spawnSync(
     process.execPath,
@@ -659,7 +675,7 @@ test("Markdown folder reports audit before printing a table", () => {
     const diagnostic = cli("--folder", extDir, "--format", "markdown");
     expect(diagnostic.status).toBe(0);
     expect(diagnostic.stdout).toContain("- unreferenced&#35;&#38;.js");
-    const markers = ["- abandoned.js", "+ unused.js", "* scratch.js", "1. old.js", "2) extra.js", "    indented.js"];
+    const markers = ["- abandoned.js", "+ unused.js", "1. old.js", "2) extra.js", "    indented.js"];
     for (const file of markers) {
       writeFileSync(join(extDir, file), "function step(s) { return s; }\n");
     }
@@ -668,7 +684,6 @@ test("Markdown folder reports audit before printing a table", () => {
     expect(escaped.stdout).toContain("\n\nUnreferenced JavaScript files:\n");
     expect(escaped.stdout).toContain("- &#45; abandoned.js");
     expect(escaped.stdout).toContain("- &#43; unused.js");
-    expect(escaped.stdout).toContain("- &#42; scratch.js");
     expect(escaped.stdout).toContain("- 1&#46; old.js");
     expect(escaped.stdout).toContain("- 2&#41; extra.js");
     expect(escaped.stdout).toContain("- &#32;&#32;&#32;&#32;indented.js");
@@ -742,6 +757,13 @@ test("search controls are matched by query, not by the generated request ID", as
   lab.view.queries = [...(search.view.queries ?? ["ca", "cat"]), "cart"];
   expect(await unused(lab)).toEqual([...list, "Search cart"]);
   expect(JSON.stringify(await unused(lab))).not.toContain("Deliver");
+});
+
+test("Markdown escapes a leading asterisk in an unused control label", async () => {
+  const lab = withControl(cart, "* Remove pencil", { type: "remove", sku: "pencil" });
+  const result = await report(lab.id, [lab], { format: "markdown", controls: true });
+  expect(result.status).toBe(0);
+  expect(result.output).toContain("- &#42; Remove pencil");
 });
 
 test("the unused controls are opt-in and only add a section", async () => {

@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { notify, type GitHub } from "./pr-notifications";
+import { githubApi, notify, type GitHub } from "./pr-notifications";
 
 const head = {
   sha: "head-1",
@@ -92,6 +93,62 @@ describe("failed pull request checks", () => {
       merged,
     );
     expect(comment).toHaveBeenCalledWith(
+      42,
+      expect.stringContaining("@learner CI checks"),
+    );
+  });
+
+  it("ignores an unlinked stale fork run when the PR branch moved to a newer commit", async () => {
+    const staleRun = {
+      ...run,
+      pull_requests: [],
+      head_sha: "old-head",
+    };
+    const { api, get, comment } = setup();
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith("actions/workflows/10/runs?")) {
+        return { workflow_runs: [staleRun] };
+      }
+      if (path.startsWith("pulls?")) {
+        return [pr];
+      }
+      if (path === "pulls/42") {
+        return pr;
+      }
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    await notify("workflow_run", { workflow_run: staleRun }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+
+    // Even if the branch list still held the old SHA, re-fetching pulls/42 rejects the moved head.
+    const movedRun = { ...run, pull_requests: [], head_sha: "old-head" };
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith("actions/workflows/10/runs?")) {
+        return { workflow_runs: [movedRun] };
+      }
+      if (path.startsWith("pulls?")) {
+        return [{ ...pr, head: { ...head, sha: "old-head" } }];
+      }
+      if (path === "pulls/42") {
+        return pr;
+      }
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    await notify("workflow_run", { workflow_run: movedRun }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+
+    // Control: a run matching the current head on the same fork branch notifies the author.
+    const fresh = setup();
+    await notify(
+      "workflow_run",
+      { workflow_run: { ...run, pull_requests: [] } },
+      fresh.api,
+      merged,
+    );
+    expect(fresh.comment).toHaveBeenCalledOnce();
+    expect(fresh.comment).toHaveBeenCalledWith(
       42,
       expect.stringContaining("@learner CI checks"),
     );
@@ -206,6 +263,23 @@ describe("failed pull request checks", () => {
 });
 
 describe("pull request conflicts", () => {
+  it("checks conflicts against current main even when the queued push is older", async () => {
+    const { api, get, comment } = setup();
+    get.mockImplementation(async (path) => {
+      if (path === "git/ref/heads/main") return { object: { sha: "base-1" } };
+      if (path.startsWith("pulls?")) return [pr];
+      if (path === "pulls/42") return { ...pr, mergeable: false };
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    const olderPush = { ref: "refs/heads/main", after: "old-base" };
+    await notify("push", olderPush, api, merged);
+    expect(comment).toHaveBeenCalledExactlyOnceWith(
+      42,
+      expect.stringContaining("<!-- breaklab-pr-notification:conflict:head-1:base-1 -->"),
+    );
+  });
+
   it("waits for mergeability and mentions the author only on a confirmed conflict", async () => {
     const { api, get, comment } = setup();
     get
@@ -231,18 +305,6 @@ describe("pull request conflicts", () => {
 
     expect(get.mock.calls).toEqual([["pulls/42"], ["pulls/42"]]);
     expect(comment).not.toHaveBeenCalled();
-  });
-
-  it("also checks open PRs when the base branch changes", async () => {
-    const { api, get, comment } = setup();
-    get
-      .mockResolvedValueOnce([pr])
-      .mockResolvedValueOnce({ ...pr, mergeable: false });
-    await notify("push", { ref: "refs/heads/main" }, api, merged);
-    expect(comment).toHaveBeenCalledWith(
-      42,
-      expect.stringContaining("resolve the merge conflicts"),
-    );
   });
 
   it.each([
@@ -334,5 +396,119 @@ it("allows only the notification workflow and the events it uses", () => {
         },
       },
     ],
+  });
+});
+
+function findWorkflowScopeViolations(
+  workflows: Record<string, string>,
+  allowedPath = ".github/workflows/pr-notifications.yml",
+): string[] {
+  const violations: string[] = [];
+  const allowedName = allowedPath.split("/").pop()!;
+  const scopedScripts = [
+    "src/tooling/pr-notifications.ts",
+    "src/tooling/pr-labels.ts",
+  ];
+  const privilegedTriggers = /\b(pull_request_target|workflow_run)\s*:/;
+
+  for (const [name, content] of Object.entries(workflows)) {
+    if (name === allowedName) {
+      if (!content.includes("ref: ${{ github.workflow_sha }}")) {
+        violations.push(`${name}: missing trusted ref: \${{ github.workflow_sha }}`);
+      }
+      if (!content.includes("persist-credentials: false")) {
+        violations.push(`${name}: missing persist-credentials: false`);
+      }
+      continue;
+    }
+    for (const script of scopedScripts) {
+      if (content.includes(script)) {
+        violations.push(`${name}: unexpectedly references ${script}`);
+      }
+    }
+    if (privilegedTriggers.test(content)) {
+      violations.push(`${name}: unexpectedly uses a scoped notification trigger`);
+    }
+  }
+  return violations;
+}
+
+describe("scoped PR notification workflow boundary", () => {
+  it("passes for all repository workflows and keeps policy scope aligned", () => {
+    const policy = JSON.parse(
+      readFileSync(".github/policies/pr-notifications.json", "utf8"),
+    );
+    expect(policy.conditions.workflow_path.include).toEqual([
+      ".github/workflows/pr-notifications.yml",
+    ]);
+    const dir = ".github/workflows";
+    const workflows: Record<string, string> = {};
+    for (const file of readdirSync(dir)) {
+      if (file.endsWith(".yml") || file.endsWith(".yaml")) {
+        workflows[file] = readFileSync(join(dir, file), "utf8");
+      }
+    }
+    expect(findWorkflowScopeViolations(workflows)).toEqual([]);
+  });
+
+  it("allows an ordinary workflow and rejects wrongly wired synthetic references", () => {
+    const ordinary = {
+      "pr-notifications.yml":
+        "ref: ${{ github.workflow_sha }}\npersist-credentials: false\n",
+      "checks.yml": "on:\n  pull_request:\nrun: npm test\n",
+    };
+    expect(findWorkflowScopeViolations(ordinary)).toEqual([]);
+
+    const wronglyWired = {
+      "pr-notifications.yml": "run: node src/tooling/pr-notifications.ts\n",
+      "copied.yml":
+        "on:\n  pull_request_target:\nrun: node src/tooling/pr-notifications.ts\n",
+      "other-labeler.yml": "run: node src/tooling/pr-labels.ts\n",
+    };
+    expect(findWorkflowScopeViolations(wronglyWired)).toEqual([
+      "pr-notifications.yml: missing trusted ref: ${{ github.workflow_sha }}",
+      "pr-notifications.yml: missing persist-credentials: false",
+      "copied.yml: unexpectedly references src/tooling/pr-notifications.ts",
+      "copied.yml: unexpectedly uses a scoped notification trigger",
+      "other-labeler.yml: unexpectedly references src/tooling/pr-labels.ts",
+    ]);
+  });
+});
+
+describe("GitHub notification API throttling", () => {
+  it("honors Retry-After and retries a throttled read", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, {
+        status: 403,
+        headers: { "retry-after": "2" },
+      }))
+      .mockResolvedValueOnce(Response.json([pr]));
+    const wait = vi.fn(async () => {});
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await expect(githubApi("d1vyom/BreakLab", "test-token", wait).get("pulls"))
+        .resolves.toEqual([pr]);
+      expect(wait).toHaveBeenCalledExactlyOnceWith(2000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ["a forbidden read", (api: GitHub) => api.get("pulls"), {}],
+    ["a throttled comment", (api: GitHub) => api.comment(42, "notice"), { "retry-after": "2" }],
+    ["a rate limit beyond the retry window", (api: GitHub) => api.get("pulls"), { "retry-after": "120" }],
+  ] as const)("surfaces %s without replaying the request", async (_, request, headers) => {
+    const fetch = vi.fn(async () => new Response(null, { status: 403, headers }));
+    const wait = vi.fn(async () => {});
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await expect(request(githubApi("d1vyom/BreakLab", "test-token", wait)))
+        .rejects.toThrow("GitHub API returned HTTP 403");
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(wait).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
