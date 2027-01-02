@@ -96,6 +96,7 @@ export function checkPolicy(
   file: string,
   payload: unknown,
   get: Get,
+  options: { quiet?: boolean } = {},
 ): PolicyReport {
   const expected = settings(payload, file);
   const policies = listPolicies(repo, get);
@@ -120,7 +121,9 @@ export function checkPolicy(
   if (!differences.length)
     return {
       status: 0,
-      output: `"${expected.name}" (${matches[0].id}) matches ${file}.`,
+      output: options.quiet
+        ? ""
+        : `"${expected.name}" (${matches[0].id}) matches ${file}.`,
     };
   return {
     status: 1,

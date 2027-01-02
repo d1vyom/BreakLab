@@ -162,10 +162,12 @@ const formats: Record<string, Record<string, string>> = {
     "cart.notebook": "quantity",
     "cart.pencil": "quantity",
     "cart.count": "count",
+    "saved.count": "count",
   },
   receipt: {
     discount: "rupees",
     total: "rupees",
+    code: "text",
     discountPercent: "percent",
   },
   search: {
@@ -196,12 +198,16 @@ export function cartCount(state: State): number {
   const { notebook, pencil } = state.cart as z.infer<typeof quantities>;
   return notebook + pencil;
 }
+function savedCartCount(state: State): number {
+  const { notebook, pencil } = state.saved as z.infer<typeof quantities>;
+  return notebook + pencil;
+}
 // Fields that a state does not store. They can be observed, but not declared as
 // the path of a fixture outcome.
 const computed: Partial<
   Record<Lab["view"]["kind"], Record<string, (state: State) => number>>
 > = {
-  shop: { "cart.count": cartCount },
+  shop: { "cart.count": cartCount, "saved.count": savedCartCount },
   receipt: { total: receiptTotal, discountPercent: receiptDiscountPercent },
 };
 export function validateState(lab: Lab, state: State) {
