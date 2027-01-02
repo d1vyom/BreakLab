@@ -191,6 +191,21 @@ describe("expiring idle self-assign claims", () => {
     }
   });
 
+  it("skips an expired claim when the assignee disappears before release", async () => {
+    const api = setup();
+    api.getIssue.mockResolvedValue({ ...issue, assignees: [] });
+
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      inspected: 1,
+      unverifiable: 1,
+      released: 0,
+      failed: [],
+    });
+    expect(api.getIssue).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.unassign).not.toHaveBeenCalled();
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
   it("leaves assignments alone if the linked PR lookup fails", async () => {
     const api = setup();
     api.listLinkedPulls.mockRejectedValue(
