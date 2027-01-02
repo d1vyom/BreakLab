@@ -936,5 +936,30 @@
       },
       "discard": "pass"
     }
+  },
+
+   {
+    "id": "pencil-readd",
+    "title": "Remove the only pencil, reload and add it again",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "add", "sku": "pencil" },
+      { "type": "remove", "sku": "pencil" },
+      { "type": "reload" },
+      { "type": "add", "sku": "pencil" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      { "cart": { "notebook": 1, "pencil": 0 }, "saved": { "notebook": 1, "pencil": 0 } },
+      { "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } },
+      { "cart": { "notebook": 1, "pencil": 0 }, "saved": { "notebook": 1, "pencil": 0 } },
+      { "cart": { "notebook": 1, "pencil": 0 }, "saved": { "notebook": 1, "pencil": 0 } },
+      { "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } },
+      { "cart": { "notebook": 1, "pencil": 1 }, "saved": { "notebook": 1, "pencil": 1 } }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "saved.pencil", "value": 1 },
+      "discard": "pass"
+    }
   }
 ]

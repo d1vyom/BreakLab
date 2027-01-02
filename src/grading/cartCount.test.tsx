@@ -192,3 +192,204 @@ test("shipped shop labs do not show the count", () => {
       "cart.pencil",
     ]);
 });
+
+const savedCountField = {
+  path: "saved.count",
+  label: "Saved items",
+  format: "count" as const,
+};
+
+// In this synthetic clone, pencils stay unsaved until the next notebook add.
+// The original saves every add; live quantities match the reference at the
+// first mismatch, so only the saved observation can reveal the timing bug.
+const saveTimingSource = (
+  saveCondition: string,
+) => `function step(state, action) {
+  if (action.type === "add") {
+    state.cart[action.sku]++;
+    if (${saveCondition}) state.saved = { ...state.cart };
+  } else if (action.type === "reload") {
+    state.cart = { ...state.saved };
+  } else if (action.type === "clear") {
+    state.cart = { notebook: 0, pencil: 0 };
+    state.saved = { ...state.cart };
+  }
+  return state;
+}`;
+
+function savedCountLab(): Lab {
+  const lab = structuredClone(shop);
+  const reference = saveTimingSource('action.sku === "notebook"');
+  lab.original = saveTimingSource("true");
+  lab.reference = reference;
+  lab.cause = "early-save";
+  lab.causes[0] = { id: lab.cause, label: "Pencils are saved too early." };
+  lab.target = { action: "add", fields: [savedCountField.path] };
+  lab.example = "mixed-timing";
+  lab.view.fields.push(countField, savedCountField);
+  lab.candidates = [
+    {
+      ...lab.candidates[0],
+      id: "defer",
+      title: "Save on notebook add",
+      approve: true,
+      reason: "copies",
+      pitfall: "Keeps pencil changes live until the next notebook save.",
+      source: reference,
+    },
+  ];
+  lab.fixtures = [
+    {
+      id: lab.example,
+      title: "Compare live and saved totals",
+      actions: [
+        add("notebook"),
+        add("pencil"),
+        add("notebook"),
+        { type: "clear" },
+      ],
+      expected: [
+        holds(1, 0),
+        { cart: { notebook: 1, pencil: 1 }, saved: { notebook: 1, pencil: 0 } },
+        holds(2, 1),
+        holds(0, 0),
+      ],
+      outcomes: {
+        original: { step: 2, path: "saved.pencil", value: 1 },
+        defer: "pass",
+      },
+    },
+    {
+      id: "control",
+      title: "Notebooks save and reload",
+      actions: [add("notebook"), { type: "reload" }],
+      expected: [holds(1, 0), holds(1, 0)],
+      outcomes: { original: "pass", defer: "pass" },
+    },
+  ];
+  return validateLab(lab);
+}
+
+test("the saved count is an independent observation in a cloned shop lab", async () => {
+  const lab = savedCountLab();
+  await audit(lab);
+  const { actions, expected } = lab.fixtures[0];
+  const reference = await execute(lab.reference, lab.view.initial, actions);
+  const original = await execute(lab.original, lab.view.initial, actions);
+  expect(reference).toEqual(expected);
+  expect(original[1].cart).toEqual(reference[1].cart);
+  expect(observe(lab, lab.view.initial)).toMatchObject({
+    "cart.count": 0,
+    "saved.count": 0,
+  });
+  const totals = (rows: State[]) =>
+    rows.map((row) => {
+      const seen = observe(lab, row);
+      return [seen["cart.count"], seen["saved.count"]];
+    });
+  expect(totals(reference)).toEqual([
+    [1, 1],
+    [2, 1],
+    [3, 3],
+    [0, 0],
+  ]);
+  expect(totals(original)).toEqual([
+    [1, 1],
+    [2, 2],
+    [3, 3],
+    [0, 0],
+  ]);
+});
+
+test("Detective and Tester distinguish the saved count at the right event", async () => {
+  const lab = savedCountLab();
+  const { actions } = lab.fixtures[0];
+  expect(
+    await diagnose(lab, actions, 2, lab.cause, signal, execute),
+  ).toMatchObject({
+    passed: true,
+  });
+  const check = (field: string, value: string, event?: number) =>
+    checkTest(lab, { actions, field, value, event }, signal, execute);
+  expect(await check("saved.count", "1", 2)).toMatchObject({
+    passed: true,
+    original: 2,
+    reference: 1,
+  });
+  expect(await check("cart.count", "2", 2)).toMatchObject({ passed: false });
+  expect(await check("saved.count", "0")).toMatchObject({ passed: false });
+});
+
+test("Simulation and Evidence show both totals without adding state keys", async () => {
+  const lab = savedCountLab();
+  const { actions } = lab.fixtures[0];
+  const rows = await execute(lab.reference, lab.view.initial, actions);
+  const { container } = render(
+    <Simulation
+      lab={lab}
+      actions={actions.slice(0, 2)}
+      state={rows[1]}
+      play={() => {}}
+      busy={false}
+    />,
+  );
+  expect(container.textContent).toContain("Items in cart 2");
+  expect(container.textContent).toContain("Saved items 1");
+  cleanup();
+  render(<Evidence lab={lab} actions={actions} rows={rows} />);
+  const events = screen.getAllByRole("listitem");
+  expect(events[1].textContent).toContain("Items in cart 1 → 2");
+  expect(events[1].textContent).toContain("Saved items 1 → 1");
+  expect(events[2].textContent).toContain("Saved items 1 → 3");
+  expect(events[3].textContent).toContain("Saved items 3 → 0");
+  expect(() =>
+    observe(lab, {
+      ...holds(1, 1),
+      saved: { notebook: 1, pencil: 1, count: 2 },
+    }),
+  ).toThrow();
+});
+
+test("saved count follows the shop count format and remains opt-in", () => {
+  const lab = savedCountLab();
+  const typed = (value: string): Assertion => ({
+    actions: lab.fixtures[0].actions,
+    field: savedCountField.path,
+    value,
+  });
+  expect(expectation(lab, typed("0"))).toBe(0);
+  expect(expectation(lab, typed("40"))).toBe(40);
+  expect(
+    observe(lab, { ...holds(0, 0), saved: { notebook: 20, pencil: 20 } }),
+  ).toMatchObject({
+    "cart.count": 0,
+    "saved.count": 40,
+  });
+  for (const value of ["", "2.5", "-1", "three"])
+    expect(expectation(lab, typed(value))).toBeUndefined();
+  expect(hasInvalidExpected(lab, typed("2.5"))).toBe(true);
+
+  const wrongFormat = structuredClone(lab);
+  wrongFormat.view.fields.at(-1)!.format = "quantity";
+  expect(() => validateLab(wrongFormat)).toThrow(
+    'Expected \\"count\\" for saved.count',
+  );
+  for (const kind of ["receipt", "search"]) {
+    const wrongKind = structuredClone(
+      catalog.find((l) => l.view.kind === kind)!,
+    );
+    wrongKind.view.fields.push(savedCountField);
+    expect(() => validateLab(wrongKind)).toThrow("Unknown field");
+  }
+  expect(observe(limitLab(), holds(1, 1))).not.toHaveProperty("saved.count");
+  const savedOnly = structuredClone(lab);
+  savedOnly.view.fields = [savedCountField];
+  expect(observe(validateLab(savedOnly), holds(1, 1))).toEqual({ "saved.count": 2 });
+  expect(expectation(shop, typed("2"))).toBeUndefined();
+});
+
+test("a derived saved count is not a fixture outcome path", async () => {
+  const lab = savedCountLab();
+  lab.fixtures[0].outcomes.original = { step: 2, path: "saved.count", value: 2 };
+  await expect(audit(lab)).rejects.toThrow('invalid failure path "saved.count"');
+});
