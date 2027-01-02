@@ -584,6 +584,7 @@ export function Diff({
 }
 function Debrief({ lab }: { lab: Lab }) {
   useSavedProgress(labs);
+  const bookmarked = useBookmarks().includes(lab.id);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
@@ -660,6 +661,19 @@ function Debrief({ lab }: { lab: Lab }) {
             )}
             <a href="#/">Library</a>
             <a href={link(lab, "detective")}>Return to Detective</a>
+            <button
+              type="button"
+              className={s.bookmark}
+              aria-label={"Bookmark: " + lab.title}
+              aria-pressed={bookmarked}
+              onClick={() => toggleBookmark(lab.id)}
+            >
+              <Bookmark
+                aria-hidden="true"
+                fill={bookmarked ? "currentColor" : "none"}
+              />
+              Bookmark
+            </button>
           </div>
           <p className={s.printHidden}>
             Detective keeps your saved evidence. Choose Restart simulation there
