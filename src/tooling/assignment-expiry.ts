@@ -9,6 +9,11 @@ const actionsBot = "github-actions[bot]";
 export const expiryNotice =
   `Open a linked pull request within ${inactivityDays} days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after ${inactivityDays} days without an update if you have no linked open or merged pull request.`;
 
+/** Open self-assign issues that nobody has claimed. */
+export const claimableQueueUrl =
+  "https://github.com/d1vyom/BreakLab/issues?q=" +
+  encodeURIComponent("is:issue is:open no:assignee label:self-assign");
+
 const normalLogin = (login: string) => login.toLowerCase();
 export const claimMarker = (login: string) =>
   `<!-- breaklab-assignment-expiry:v1:${normalLogin(login)} -->`;
@@ -339,7 +344,7 @@ async function release(
     : "";
   await api.reply(
     number,
-    `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink}`,
+    `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink} [Pick another open issue](${claimableQueueUrl}).`,
   );
 }
 
