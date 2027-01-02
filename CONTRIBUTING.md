@@ -442,6 +442,19 @@ A shop view can also show the number of items in the whole cart. Add this field 
 
 It is `cart.notebook + cart.pencil`, computed from the state. Don't add a `count` key to `cart` or `saved`, and keep using a stored path such as `cart.pencil` in fixture `outcomes`. `target.fields` in `manifest.json` can name `cart.count`, and Testers enter a non-negative whole number for it.
 
+For lessons about save timing, a shop can also opt into the separate persisted count:
+
+```json
+{ "path": "saved.count", "label": "Saved items", "format": "count" }
+```
+
+It is `saved.notebook + saved.pencil`, so it may differ from `cart.count` while
+a live change has not yet been persisted. Both observations can be declared
+together, and either can be a target field. Keep the same two state objects
+and use the actual stored quantity path (for example `saved.pencil`) for
+fixture outcomes; neither computed count is a state key. As with the live
+count, enter a non-negative whole number in the Tester.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
@@ -646,6 +659,10 @@ npm run report -- coupon-boundary --controls
 
 It adds a list of their labels at the end. The list always covers every fixture of the lab, also with `--fixture`. In a search lab, a search control counts as used when a fixture searches for the same query, whatever request ID it got. Deliver buttons come from those searches, so they are not listed. This is only information: an unused control never fails the audit, and some labs leave one untested on purpose. The option also works with `--json` and `--format markdown`.
 
+To find missing transitions, run `npm run report -- vanishing-cart --pairs`. A fixture that adds a notebook and then reloads covers that order only. Two consecutive presses of the same button also count. The report checks all fixtures separately, even with `--fixture`. It ignores generated search IDs. A dynamic Deliver button interrupts the sequence because it is outside the declared controls.
+
+The list follows the declaration order of the first button and then the second. It shows up to 20 missing pairs and indicates when more are omitted. The option works with folder reports, Markdown and JSON. It leaves the audit verdict unchanged.
+
 For scripts, pass `--json` (before or after the lab ID) after the same audit:
 
 ```sh
@@ -661,6 +678,7 @@ JSON fields:
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
 - `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
+- `uncoveredPairs` (only with `--pairs`) contains `pairs` as ordered label pairs, `limit` and `truncated`
 
 For Markdown evidence in GitHub reviews, pass `--format markdown` (or
 `--format=markdown`). This prints the same audited matrix as a Markdown table

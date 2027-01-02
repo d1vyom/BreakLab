@@ -524,6 +524,8 @@ export function Workbench({
                       }}
                     />
                     <SnapshotControls
+                      lab={lab}
+                      actions={trace}
                       total={rows.length}
                       viewingStep={viewingStep}
                       busy={busy}

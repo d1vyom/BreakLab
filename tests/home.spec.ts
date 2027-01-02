@@ -1153,3 +1153,146 @@ test("a bookmarked unvisited lab still shows zero completed roles and opens Dete
     roleNavigation.getByRole("link", { name: "Detective" }),
   ).toHaveAttribute("aria-current", "page");
 });
+
+test("a shared directory URL restores filters in a fresh browser", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart");
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Completion" })
+    .selectOption("Not started");
+
+  await expect(titles(page)).toHaveText(cartCards);
+  await expect
+    .poll(() => {
+      const params = new URLSearchParams(
+        new URL(page.url()).hash.split("?")[1],
+      );
+      return Object.fromEntries(params);
+    })
+    .toEqual({
+      search: "cart",
+      difficulty: "Intermediate",
+      completion: "Not started",
+    });
+
+  const fresh = await browser.newContext();
+  try {
+    const shared = await fresh.newPage();
+    await shared.goto(page.url());
+    await expectFilters(shared, "cart", "Intermediate");
+    await expect(
+      shared.getByRole("combobox", { name: "Completion" }),
+    ).toHaveValue("Not started");
+    await expect(titles(shared)).toHaveText(cartCards);
+    await expect(shared).toHaveTitle("Debugging labs · BreakLab");
+    await expect(
+      shared.getByRole("link", { name: "Labs", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+  } finally {
+    await fresh.close();
+  }
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(page.getByRole("combobox", { name: "Completion" })).toHaveValue(
+    "Not started",
+  );
+
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page).toHaveURL(/#\/labs$/);
+  await expect(titles(page)).toHaveCount(labCount);
+});
+
+test("malformed directory URL parameters fall back independently", async ({
+  page,
+}) => {
+  await page.goto("/#/labs?search=cart&difficulty=unknown&completion=unknown");
+  await expectFilters(page, "cart", "All");
+  await expect(page.getByRole("combobox", { name: "Completion" })).toHaveValue(
+    "All",
+  );
+  await expect(titles(page)).toHaveCount(5);
+
+  for (const search of [
+    "search=%00",
+    "search=%FF",
+    "search=one&search=two",
+    "search=" + "x".repeat(257),
+  ]) {
+    await page.goto("/#/labs?" + search);
+    await expectFilters(page, "", "All");
+    await expect(titles(page)).toHaveCount(labCount);
+  }
+
+  await page.goto("/#/labs");
+  await expectFilters(page, "", "All");
+  await expect(titles(page)).toHaveCount(labCount);
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(page).toHaveTitle("Detective · Vanishing cart · BreakLab");
+});
+
+test("search input normalization keeps live and restored filters consistent", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("cart\uFFFD");
+  await expectFilters(page, "cart ", "All");
+  await expect(titles(page)).toHaveCount(5);
+  await expect
+    .poll(() =>
+      new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("search"),
+    )
+    .toBe("cart ");
+  await page.reload();
+  await expectFilters(page, "cart ", "All");
+  await expect(titles(page)).toHaveCount(5);
+});
+
+test("legacy directory history filters migrate to a shareable URL", async ({
+  page,
+}) => {
+  await page.goto("/#/contribute");
+  const state = {
+    difficulty: "Intermediate",
+    search: "cart",
+    completion: "Not started",
+    order: "title",
+    bookmarks: true,
+    extra: "preserved",
+  };
+  const length = await page.evaluate((value) => {
+    history.pushState(value, "", "#/labs");
+    return history.length;
+  }, state);
+  await page.reload();
+  const library = page.getByRole("region", { name: "Lab library" });
+  await expect(library.getByRole("searchbox")).toHaveValue("cart");
+  await expect(
+    library.getByRole("button", { name: "Intermediate", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    library.getByRole("combobox", { name: "Completion" }),
+  ).toHaveValue("Not started");
+  await expect(library.getByRole("combobox", { name: "Order" })).toHaveValue(
+    "title",
+  );
+  await expect(
+    library.getByRole("button", { name: "Bookmarks", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() =>
+      Object.fromEntries(new URLSearchParams(new URL(page.url()).hash.split("?")[1])),
+    )
+    .toEqual({ search: "cart", difficulty: "Intermediate", completion: "Not started" });
+  expect(await page.evaluate(() => history.state)).toEqual(state);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/contribute$/);
+  await page.goForward();
+  await expect(library.getByRole("searchbox")).toHaveValue("cart");
+});
