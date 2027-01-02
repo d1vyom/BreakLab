@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--outcomes] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -17,6 +17,18 @@ export interface Change {
   parts?: string[];
 }
 
+type Declared = "pass" | { failStep: number };
+
+/** A declared outcome that is pass in one revision and a failure in the other. */
+export interface OutcomeFlip {
+  fixture: string;
+  variant: string;
+  /** For a patch, its verdict in the later revision. */
+  role: "original" | "approved" | "rejected";
+  before: Declared;
+  after: Declared;
+}
+
 export interface LabComparison {
   labId: string;
   revision: { before: number; after: number };
@@ -24,6 +36,8 @@ export interface LabComparison {
   evidence: Change[];
   /** Wording, labels, credits and order. */
   presentation: string[];
+  /** Metadata from fixtures.json, no code was run. Only with --outcomes. */
+  declaredOutcomeFlips?: OutcomeFlip[];
 }
 
 const areas: Record<Area, string> = {
@@ -228,7 +242,62 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
-function format({ labId, revision, evidence, presentation }: LabComparison) {
+/**
+ * Lists the declared outcomes that changed from pass to fail or the reverse.
+ * A fixture or patch that only one revision has is already listed as evidence.
+ */
+export function flippedOutcomes(before: Lab, after: Lab): OutcomeFlip[] {
+  const declared = (
+    outcome: Lab["fixtures"][number]["outcomes"][string],
+  ): Declared => (outcome === "pass" ? "pass" : { failStep: outcome.step });
+  const variants = [
+    { id: "original", role: "original" as const },
+    ...after.candidates.map(({ id, approve }) => ({
+      id,
+      role: approve ? ("approved" as const) : ("rejected" as const),
+    })),
+  ];
+  return pair(before.fixtures, after.fixtures, (f) => f.id).kept.flatMap(
+    (fixture) =>
+      variants.flatMap(({ id, role }) => {
+        if (!Object.hasOwn(fixture.before.outcomes, id)) return [];
+        const old = fixture.before.outcomes[id];
+        const next = fixture.after.outcomes[id];
+        if ((old === "pass") === (next === "pass")) return [];
+        return {
+          fixture: fixture.name,
+          variant: id,
+          role,
+          before: declared(old),
+          after: declared(next),
+        };
+      }),
+  );
+}
+
+function formatFlips(flips: OutcomeFlip[]) {
+  const text = (outcome: Declared) =>
+    outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
+  return [
+    "Declared outcomes that changed between pass and fail",
+    "This is metadata from fixtures.json. No code was run, so use npm run report for the audit.",
+    ...(flips.length
+      ? flips.map(
+          ({ fixture, variant, role, before, after }) =>
+            `- ${fixture}, ${role === "original" ? role : `${role} patch ${variant}`}: ${text(before)} -> ${text(after)}`,
+        )
+      : ["- none"]),
+    "",
+  ];
+}
+
+function format({
+  labId,
+  revision,
+  evidence,
+  presentation,
+  declaredOutcomeFlips,
+}: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
     return changes.length
@@ -248,6 +317,7 @@ function format({ labId, revision, evidence, presentation }: LabComparison) {
     "Changes that can affect saved evidence",
     ...(groups.length ? groups : ["- none"]),
     "",
+    ...(declaredOutcomeFlips ? formatFlips(declaredOutcomeFlips) : []),
     "Wording, labels, credits and order",
     ...(presentation.length
       ? presentation.map((item) => `- changed: ${item}`)
@@ -301,21 +371,22 @@ function load(name: "before" | "after", folder: string): Lab {
 export function compareFolders(args: string[]): string {
   let folders: string[];
   let json: boolean | undefined;
+  let outcomes: boolean | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" } },
+      options: { json: { type: "boolean" }, outcomes: { type: "boolean" } },
     });
     folders = positionals;
-    json = values.json;
+    ({ json, outcomes } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
   if (folders.length !== 2) throw new Error(usage);
-  const comparison = compareLabs(
-    load("before", folders[0]),
-    load("after", folders[1]),
-  );
+  const before = load("before", folders[0]);
+  const after = load("after", folders[1]);
+  const comparison = compareLabs(before, after);
+  if (outcomes) comparison.declaredOutcomeFlips = flippedOutcomes(before, after);
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }

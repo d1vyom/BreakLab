@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { catalog, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
-import { compareFolders, compareLabs } from "./compare-labs";
+import { compareFolders, compareLabs, flippedOutcomes } from "./compare-labs";
 
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
@@ -253,6 +253,95 @@ test("other line endings are not a change", () => {
 test("shows a changed revision without judging it", () => {
   write(after, "manifest.json", { ...json(after, "manifest.json"), revision: 2 });
   expect(compareFolders([before, after])).toContain("Revision: 1 -> 2\n");
+});
+
+test("--outcomes names the patch and the original whose outcome flipped", async () => {
+  // The single case now adds a pencil, so the seed patch fails it too. The
+  // mixed case becomes a fresh start, where the original works.
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  const single = fixtures.find(({ id }) => id === "single")!;
+  const pencil = { notebook: 0, pencil: 1 };
+  single.actions[0] = { type: "add", sku: "pencil" };
+  single.expected = [
+    { cart: pencil, saved: pencil },
+    { cart: pencil, saved: pencil },
+  ];
+  single.outcomes = {
+    original: { step: 2, path: "cart.pencil", value: 0 },
+    seed: { step: 2, path: "cart.pencil", value: 0 },
+  };
+  const mixed = fixtures.find(({ id }) => id === "mixed")!;
+  const fresh = fixtures.find(({ id }) => id === "fresh")!;
+  mixed.actions = fresh.actions;
+  mixed.expected = fresh.expected;
+  mixed.outcomes = fresh.outcomes;
+  // The changed lesson is a real one, not only one that parses.
+  await audit({ ...structuredClone(cart), fixtures: structuredClone(fixtures) });
+  write(after, "fixtures.json", fixtures);
+  const files = contents();
+
+  const plain = compareFolders([before, after]);
+  const summary = `Declared outcomes that changed between pass and fail
+This is metadata from fixtures.json. No code was run, so use npm run report for the audit.
+- single, rejected patch seed: pass -> fail at event 2
+- mixed, original: fail at event 4 -> pass
+
+`;
+  const output = compareFolders([before, after, "--outcomes"]);
+  expect(output).toContain(`\n\n${summary}Wording, labels`);
+  // The rest of the report stays as it is.
+  expect(output.replace(summary, "")).toBe(plain);
+  expect(contents()).toEqual(files);
+
+  const data = JSON.parse(compareFolders([before, after, "--json"]));
+  expect(data).not.toHaveProperty("declaredOutcomeFlips");
+  expect(
+    JSON.parse(compareFolders([before, after, "--json", "--outcomes"])),
+  ).toEqual({
+    ...data,
+    declaredOutcomeFlips: [
+      {
+        fixture: "single",
+        variant: "seed",
+        role: "rejected",
+        before: "pass",
+        after: { failStep: 2 },
+      },
+      {
+        fixture: "mixed",
+        variant: "original",
+        role: "original",
+        before: { failStep: 4 },
+        after: "pass",
+      },
+    ],
+  });
+});
+
+test("only a change between pass and fail is a flip", () => {
+  const lab = structuredClone(cart);
+  const [twice, single] = lab.fixtures;
+  // The same verdict, seen at another event.
+  twice.outcomes.original = { step: 2, path: "cart.pencil", value: 1 };
+  // A patch and a case that only one revision has.
+  lab.candidates.push({ ...lab.candidates[0], id: "extra", approve: true });
+  for (const fixture of lab.fixtures) fixture.outcomes.extra = "pass";
+  lab.fixtures.push({ ...structuredClone(single), id: "extra-case" });
+  expect(flippedOutcomes(cart, lab)).toEqual([]);
+  expect(flippedOutcomes(lab, cart)).toEqual([]);
+
+  // Two revisions that both have the approved patch.
+  const next = structuredClone(lab);
+  next.fixtures[1].outcomes.extra = { step: 1, path: "cart.pencil", value: 1 };
+  expect(flippedOutcomes(lab, next)).toMatchObject([
+    { fixture: "single", variant: "extra", role: "approved" },
+  ]);
+  next.candidates.find(({ id }) => id === "extra")!.approve = false;
+  expect(flippedOutcomes(lab, next)).toMatchObject([{ role: "rejected" }]);
+
+  expect(compareFolders([before, after, "--outcomes"])).toContain(
+    "for the audit.\n- none\n\nWording",
+  );
 });
 
 test("refuses folders that it cannot compare, and says which one", () => {
