@@ -474,6 +474,8 @@ test("leaving the Debrief during export cancels it without a download or stale e
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let finishRoute = () => {};
+  const handled = new Promise<void>((resolve) => { finishRoute = resolve; });
   let intercepted = false;
   let downloads = 0;
   page.on("download", () => downloads++);
@@ -481,7 +483,11 @@ test("leaving the Debrief during export cancels it without a download or stale e
     if (!intercepted) {
       intercepted = true;
       await gate;
-      await route.continue().catch(() => {});
+      try {
+        await route.continue().catch(() => {});
+      } finally {
+        finishRoute();
+      }
       return;
     }
     await route.continue();
@@ -500,7 +506,7 @@ test("leaving the Debrief during export cancels it without a download or stale e
   } finally {
     release();
   }
-  await page.waitForLoadState("networkidle");
+  await handled;
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(downloads).toBe(0);
 
@@ -511,7 +517,7 @@ test("leaving the Debrief during export cancels it without a download or stale e
   const downloading = page.waitForEvent("download");
   await exportButton.click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(download.suggestedFilename()).toBe(`vanishing-cart-r${cartManifest.revision}-case.json`);
   expect(downloads).toBe(1);
 });
 
