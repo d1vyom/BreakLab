@@ -4,6 +4,24 @@
 
 BreakLab is a set of interactive mini apps for practising debugging in the browser. You reproduce a bug, write a regression test, fix the JavaScript, and review the patch.
 
+## Glossary
+
+- **Trace:** An ordered sequence of actions replayed against a lab from its initial state. Each action produces a state snapshot, allowing BreakLab to track how the application behaves at each step.
+
+- **Fixture:** An author-defined regression test stored in `labs/<lab-id>/fixtures.json`. It contains an action sequence, the full expected state snapshot after each action, and the recorded outcomes for the original implementation and candidate patches.
+
+**Accepted case:** A learner-created regression test from the Tester role. A case is accepted when the selected field's expected value differs from the original implementation and matches the reference implementation at the selected event. The selected event defaults to the final event in the trace, but the Tester can select another event for comparison.
+
+### Example: Vanishing cart
+
+In the Vanishing cart lab:
+
+1. **Trace:** Add two notebooks and reload the cart. This produces a three-action sequence.
+2. **Fixture:** The shipped `twice` fixture stores these actions and the expected state after each step. It records that the original implementation loses the notebooks after reloading.
+3. **Accepted case:** A learner can reproduce the same sequence, assert that the notebook quantity should be 2, and have the regression test accepted because the original produces 0 while the reference produces 2.
+
+*Note: A BreakLab replay trace is different from a Playwright `trace.zip`, which is used to debug browser tests.*
+
 ## Do I need to install anything to try it?
 
 No. The labs are designed to run in the browser. To work on the code locally, follow the setup steps in the README.

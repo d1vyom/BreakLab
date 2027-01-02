@@ -167,6 +167,10 @@ function Library({ directory = false }: { directory?: boolean }) {
   );
   const [bookmarksOnly, setBookmarksOnly] = useState(saved?.bookmarks ?? false);
   const bookmarks = useBookmarks();
+  // Count saved IDs in the whole catalog, not just the filtered cards.
+  const bookmarkedCount = labs.filter((lab) =>
+    bookmarks.includes(lab.id),
+  ).length;
   const pendingSave = useRef<{
     difficulty: string;
     search: string;
@@ -299,6 +303,8 @@ function Library({ directory = false }: { directory?: boolean }) {
         {directory && (
           <button
             aria-pressed={bookmarksOnly}
+            aria-label="Bookmarks"
+            aria-describedby="bookmark-count"
             onClick={() => {
               setBookmarksOnly(!bookmarksOnly);
               saveFilters(
@@ -311,7 +317,7 @@ function Library({ directory = false }: { directory?: boolean }) {
             }}
           >
             <Bookmark aria-hidden="true" />
-            Bookmarks
+            Bookmarks <span id="bookmark-count">({bookmarkedCount})</span>
           </button>
         )}
         {directory && (

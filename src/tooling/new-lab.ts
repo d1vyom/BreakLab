@@ -220,5 +220,11 @@ It still teaches the bug of ${from}. To make it an original lab, edit:
 
 CONTRIBUTING.md explains each file. Check the lab after every step:
   npm test -- src/content/catalog.test.ts -t "audit lab ${id}$"
-  npm run report -- ${id}`;
+  npm run report -- ${id}
+
+Role routes:
+  #/lab/${id}/detective
+  #/lab/${id}/developer
+  #/lab/${id}/tester
+  #/lab/${id}/reviewer`;
 }
