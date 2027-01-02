@@ -191,6 +191,26 @@ describe("expiring idle self-assign claims", () => {
     }
   });
 
+  it("skips a pull request in the issue list even with the self-assign label", async () => {
+    const api = setup();
+    const pullRequest = { ...issue, number: 43, pull_request: {} };
+    api.listClaimableIssues.mockResolvedValue([pullRequest, issue]);
+    api.getIssue.mockImplementation(async (number) =>
+      number === 43 ? pullRequest : issue,
+    );
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      inspected: 1,
+      released: 1,
+    });
+    // Comments are read twice for the issue: once before and once after the PR lookup.
+    expect(api.listComments.mock.calls).toEqual([[42], [42]]);
+    expect(api.getIssue).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listEvents).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listLinkedPulls).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(42, expect.any(String));
+  });
+
   it("leaves assignments alone if the linked PR lookup fails", async () => {
     const api = setup();
     api.listLinkedPulls.mockRejectedValue(
