@@ -1,0 +1,96 @@
+[
+  {
+    "id": "mixed",
+    "title": "Two lines, clear once",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "add", "sku": "pencil" },
+      { "type": "clear" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 1, "pencil": 1 },
+        "saved": { "notebook": 1, "pencil": 1 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart",
+        "value": { "notebook": 0, "pencil": 1 }
+      },
+      "clear-first-line": {
+        "step": 3,
+        "path": "saved",
+        "value": { "notebook": 0, "pencil": 1 }
+      }
+    }
+  },
+  {
+    "id": "single",
+    "title": "One line only",
+    "actions": [{ "type": "add", "sku": "notebook" }, { "type": "clear" }],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "clear-first-line": "pass"
+    }
+  },
+  {
+    "id": "reload",
+    "title": "Reload after clearing",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "add", "sku": "pencil" },
+      { "type": "clear" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 1, "pencil": 1 },
+        "saved": { "notebook": 1, "pencil": 1 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 0 },
+        "saved": { "notebook": 0, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart",
+        "value": { "notebook": 0, "pencil": 1 }
+      },
+      "clear-first-line": {
+        "step": 3,
+        "path": "saved",
+        "value": { "notebook": 0, "pencil": 1 }
+      }
+    }
+  }
+]

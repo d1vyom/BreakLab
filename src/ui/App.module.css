@@ -463,6 +463,20 @@ pre {
   background: #33232a;
   color: #ffd4c2;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.compare .diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.compare .diff > div {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .compare .diff {
+    grid-template-columns: 1fr;
+  }
 }
 .diff div + div pre {
   background: #142f27;
@@ -804,11 +818,16 @@ pre {
 .file {
   font-weight: 600;
 }
-.backup fieldset label {
+.backup fieldset label,
+.backupChoice {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   padding: 8px 0;
+}
+.backupChoice label {
+  display: inline;
+  padding: 0;
 }
 .backup [type="checkbox"] {
   flex: none;
@@ -940,4 +959,73 @@ pre {
 .backupSummary {
   margin: 8px 0 4px;
   font-weight: 600;
+}
+
+/* Debrief is a classroom handout in print; other routes keep their own layout. */
+@media print {
+  :root:has(.debrief) {
+    color: #000;
+    background: #fff;
+    --muted: #000;
+    --teal: #000;
+    --line: #aaa;
+  }
+  :root:has(.debrief) :is(header, footer),
+  .debrief :is(.paths, .printHidden) {
+    display: none;
+  }
+  :root:has(.debrief) main {
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .paper.debrief {
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+  .debrief h1,
+  .debrief h2 {
+    letter-spacing: normal;
+    break-after: avoid;
+  }
+  .debrief h1 {
+    font-size: 20pt;
+    margin-top: 8pt;
+  }
+  .debrief h2 {
+    font-size: 14pt;
+    margin-top: 12pt;
+  }
+  .debrief p {
+    margin: 6pt 0;
+  }
+  .debrief .steps {
+    margin: 6pt 0;
+  }
+  .debrief .steps li {
+    display: block;
+    padding: 3pt 0;
+  }
+  .debrief :is(.steps, .credits) li {
+    break-inside: avoid;
+  }
+  .debrief :is(.count, .credits ul, .diff, code, pre) {
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+  .debrief .diff pre {
+    color: #000;
+    background: #fff;
+    overflow: visible;
+    white-space: pre-wrap;
+    padding: 6pt;
+  }
 }

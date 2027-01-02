@@ -1,0 +1,144 @@
+[
+  {
+    "id": "final",
+    "title": "Delivering the final request resets query",
+    "actions": [
+      { "type": "search", "id": 1, "query": "pine" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "pine",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": []
+      },
+      {
+        "query": "pine",
+        "latest": 1,
+        "pending": [],
+        "results": ["pine #1"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 2, "path": "query", "value": "" },
+      "fallback-pine": "pass",
+      "preserve-query": "pass"
+    }
+  },
+  {
+    "id": "partial",
+    "title": "Delivering while another request stays pending",
+    "actions": [
+      { "type": "search", "id": 1, "query": "pine" },
+      { "type": "search", "id": 2, "query": "pear" },
+      { "type": "deliver", "id": 2 }
+    ],
+    "expected": [
+      {
+        "query": "pine",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": []
+      },
+      {
+        "query": "pear",
+        "latest": 2,
+        "pending": [
+          { "id": 1, "query": "pine" },
+          { "id": 2, "query": "pear" }
+        ],
+        "results": []
+      },
+      {
+        "query": "pear",
+        "latest": 2,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": ["pear #2"]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "fallback-pine": "pass",
+      "preserve-query": "pass"
+    }
+  },
+  {
+    "id": "overlapping",
+    "title": "Stale final delivery still resets query",
+    "actions": [
+      { "type": "search", "id": 1, "query": "pine" },
+      { "type": "search", "id": 2, "query": "pear" },
+      { "type": "deliver", "id": 2 },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "pine",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": []
+      },
+      {
+        "query": "pear",
+        "latest": 2,
+        "pending": [
+          { "id": 1, "query": "pine" },
+          { "id": 2, "query": "pear" }
+        ],
+        "results": []
+      },
+      {
+        "query": "pear",
+        "latest": 2,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": ["pear #2"]
+      },
+      {
+        "query": "pear",
+        "latest": 2,
+        "pending": [],
+        "results": ["pear #2"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 4, "path": "query", "value": "" },
+      "fallback-pine": { "step": 4, "path": "query", "value": "pine" },
+      "preserve-query": "pass"
+    }
+  },
+  {
+    "id": "cleared",
+    "title": "Clear before delivering keeps query empty",
+    "actions": [
+      { "type": "search", "id": 1, "query": "pine" },
+      { "type": "clear" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "pine",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [{ "id": 1, "query": "pine" }],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "fallback-pine": { "step": 3, "path": "query", "value": "pine" },
+      "preserve-query": "pass"
+    }
+  }
+]

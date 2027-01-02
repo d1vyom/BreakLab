@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { catalog, observe, validateLab, type Lab } from "../content";
+import { catalog, controls, observe, same, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
 import { parseImportedCase } from "../grading/exportCase";
-import { execute } from "../runner/engine";
+import { execute, type Action } from "../runner/engine";
 import { findDivergences, run } from "./find-divergence";
 
 // Keeps the real engine and records which sources it ran.
@@ -522,4 +525,294 @@ test("an error goes to stderr and exits with 1", () => {
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain('Unknown lab "missing"');
+});
+
+async function withPrefixFile<T>(
+  raw: string,
+  test: (path: string) => Promise<T>,
+) {
+  const directory = mkdtempSync(join(tmpdir(), "breaklab-prefix-"));
+  try {
+    const path = join(directory, "prefix.json");
+    writeFileSync(path, raw, "utf8");
+    return await test(path);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("an action prefix limits the search to its continuations even after repeating a state", async () => {
+  const prefix: Action[] = [{ type: "clear" }, { type: "add", sku: "notebook" }];
+  const before = structuredClone(staleClear);
+  const report = await findDivergences(
+    staleClear,
+    { steps: 3, traces: 6 },
+    "patch",
+    prefix,
+  );
+  expect(report).toMatchObject({
+    prefix,
+    patches: [
+      {
+        id: "patch",
+        traces: 6,
+        complete: true,
+        divergences: [
+          {
+            kind: "hidden",
+            actions: [...prefix, { type: "clear" }],
+            steps: ["Clear cart", "Add notebook", "Clear cart"],
+            path: "saved.notebook",
+            reference: "0",
+            patch: "1",
+          },
+        ],
+      },
+    ],
+  });
+  expect(staleClear).toEqual(before);
+  expect(report.patches[0].divergences).toHaveLength(1);
+
+  const stopped = await findDivergences(
+    staleClear,
+    { steps: 3, traces: 2 },
+    "patch",
+    prefix,
+  );
+  expect(stopped.patches[0]).toMatchObject({
+    traces: 2,
+    complete: false,
+    divergences: [],
+  });
+  const exact = await findDivergences(
+    staleClear,
+    { steps: 2, traces: 2 },
+    "patch",
+    prefix,
+  );
+  expect(exact.patches[0]).toMatchObject({
+    traces: 2,
+    complete: true,
+    divergences: [],
+  });
+});
+
+test("a difference within the prefix is reported at its first divergent step", async () => {
+  const prefix: Action[] = [
+    { type: "add", sku: "notebook" },
+    { type: "clear" },
+    { type: "reload" },
+  ];
+  const report = await findDivergences(
+    staleClear,
+    { steps: 4, traces: 50 },
+    "patch",
+    prefix,
+  );
+  expect(report.prefix).toEqual(prefix);
+  expect(report.patches[0]).toMatchObject({
+    traces: 2,
+    complete: true,
+    divergences: [{ kind: "hidden", actions: prefix.slice(0, 2) }],
+  });
+});
+
+test("reads a prefix file and exports full ordered continuations for Tester", async () => {
+  const prefix: Action[] = [{ type: "add", sku: "pencil" }];
+  for (const raw of [
+    JSON.stringify(prefix),
+    JSON.stringify({ actions: prefix }),
+  ]) {
+    await withPrefixFile(raw, async (path) => {
+      const args = [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "2",
+        "--prefix",
+        path,
+      ];
+      const result = JSON.parse(await run([...args, "--json"], [staleClear]));
+      expect(result.prefix).toEqual(prefix);
+      expect(result.patches[0].divergences).toHaveLength(1);
+      expect(await run(args, [staleClear])).toContain(
+        "Action prefix: " + JSON.stringify(prefix),
+      );
+      const exported = await run(
+        [...args, "--export-trace", "1"],
+        [staleClear],
+      );
+      expect(parseImportedCase(staleClear, exported)).toEqual([
+        ...prefix,
+        { type: "clear" },
+      ]);
+    });
+  }
+});
+
+test.each([
+  ["not JSON", "not valid JSON"],
+  ["[]", "at least one action"],
+  [JSON.stringify([{ type: "deliver", id: 1 }]), "Invalid event 1"],
+  [JSON.stringify([{ type: "add", sku: "unknown" }]), "Invalid event 1"],
+  [
+    JSON.stringify([{ type: "add", sku: "notebook" }, { type: "clear" }]),
+    "fit within both",
+  ],
+  [" ".repeat(65537), "64 KiB"],
+])(
+  "rejects invalid or out-of-budget prefix files before engine work (%#)",
+  async (raw, message) => {
+    vi.mocked(execute).mockClear();
+    await withPrefixFile(raw, async (path) => {
+      await expect(
+        run(["vanishing-cart", "--steps", "1", "--prefix", path], [staleClear]),
+      ).rejects.toThrow(message);
+      expect(vi.mocked(execute)).not.toHaveBeenCalled();
+    });
+  },
+);
+
+test("without a prefix the original report and budget are unchanged", async () => {
+  const report = await findDivergences(staleClear, { steps: 2, traces: 50 });
+  expect(report).not.toHaveProperty("prefix");
+  expect(report.patches[0]).toMatchObject({ traces: 12, complete: true });
+  expect(report.patches[0].divergences.map(({ steps }) => steps)).toEqual([
+    ["Add notebook", "Clear cart"],
+    ["Add pencil", "Clear cart"],
+  ]);
+});
+
+test("a search prefix preserves pending request IDs and rejects illegal delivery order", async () => {
+  const source = search.reference.replace(
+    "return { ...state, pending };",
+    "return state;",
+  );
+  const lab = {
+    ...search,
+    candidates: [{ ...search.candidates[0], approve: true, source }],
+  };
+  const prefix: Action[] = [
+    { type: "search", query: "ca", id: 1 },
+    { type: "search", query: "ca", id: 2 },
+  ];
+  const budget = { steps: 3, traces: 50 };
+  const report = await findDivergences(lab, budget, undefined, prefix);
+  expect(report.patches[0].divergences[0]).toMatchObject({
+    kind: "hidden",
+    actions: [...prefix, { type: "deliver", id: 1 }],
+  });
+  vi.mocked(execute).mockClear();
+  await expect(
+    findDivergences(lab, budget, undefined, [
+      { type: "search", query: "ca", id: 1 },
+      { type: "deliver", id: 2 },
+    ]),
+  ).rejects.toThrow("Invalid event 2");
+  expect(vi.mocked(execute)).not.toHaveBeenCalled();
+});
+
+const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
+
+// Every legal trace of up to `length` steps, without the search under test.
+async function shortestDifference(lab: Lab, source: string, length: number) {
+  let level: Action[][] = [[]];
+  for (let size = 1; size <= length; size++) {
+    level = level.flatMap((actions) =>
+      controls(lab, actions).map(({ action }) => [...actions, action]),
+    );
+    for (const actions of level) {
+      const [reference, actual] = await Promise.all(
+        [lab.reference, source].map((code) =>
+          execute(code, lab.view.initial, actions),
+        ),
+      );
+      if (!same(reference, actual)) return size;
+    }
+  }
+}
+
+test.each([
+  ["original", cart.original],
+  ["seed", cart.candidates.find(({ id }) => id === "seed")!.source],
+])("--variant %s finds the shortest case against the reference", async (variant, source) => {
+  const before = structuredClone(cart);
+  vi.mocked(execute).mockClear();
+  const report = await findDivergences(cart, { steps: 3, traces: 200 }, undefined, undefined, variant);
+  expect(new Set(vi.mocked(execute).mock.calls.map(([code]) => code))).toEqual(
+    new Set([cart.reference, source]),
+  );
+  expect(report).toMatchObject({
+    labId: cart.id,
+    variant,
+    patches: [{ id: variant, complete: true }],
+  });
+  expect(report).not.toHaveProperty("only");
+  expect(report.patches).toHaveLength(1);
+
+  const [first] = report.patches[0].divergences;
+  expect(first.actions).toHaveLength((await shortestDifference(cart, source, 3))!);
+  expect(cart).toEqual(before);
+});
+
+test("the original and a rejected patch give separate reports", async () => {
+  const run1 = await run([coupon.id, "--variant", "original"]);
+  const run2 = await run([coupon.id, "--variant", "lower"]);
+  expect(run1).toMatch(
+    /^Lab: coupon-boundary\nOnly variant: original\nBudget: up to 4 steps and 200 traces\n\noriginal: \d+ traces/,
+  );
+  expect(run2).toMatch(/^Lab: coupon-boundary\nOnly variant: lower\n/);
+  expect(run2).toContain("\nlower: ");
+  expect(run1.split("\n")[5]).toMatch(/^- (hidden|visible|failure): /);
+  expect(run2.split("\n")[5]).toMatch(/^- (hidden|visible|failure): /);
+  expect(run1).not.toBe(run2.replaceAll("lower", "original"));
+});
+
+test("--variant says when its budget ended early", async () => {
+  const output = await run([cart.id, "--variant", "original", "--traces", "1"]);
+  expect(output).toBe(`Lab: vanishing-cart
+Only variant: original
+Budget: up to 4 steps and 1 traces
+
+original: 1 traces of up to 4 steps
+- No difference from the reference in these traces.
+- Stopped at 1 traces, so longer traces were not all tried.`);
+});
+
+test("--variant works with --prefix", async () => {
+  const prefix: Action[] = [{ type: "add", sku: "notebook" }];
+  await withPrefixFile(JSON.stringify(prefix), async (path) => {
+    const report = JSON.parse(
+      await run([cart.id, "--variant", "original", "--prefix", path, "--json"]),
+    );
+    expect(report).toMatchObject({ variant: "original", prefix });
+    const [{ divergences }] = report.patches;
+    expect(divergences.length).toBeGreaterThan(0);
+    for (const { actions } of divergences)
+      expect(actions.slice(0, 1)).toEqual(prefix);
+  });
+});
+
+test("--variant works with --kind and --export-trace", async () => {
+  const args = [cart.id, "--variant", "original"];
+  const { patches } = JSON.parse(await run([...args, "--json"]));
+  const [first] = patches[0].divergences;
+  const raw = await run([...args, "--kind", first.kind, "--export-trace", "1"]);
+  expect(parseImportedCase(cart, raw)).toEqual(first.actions);
+  await expect(run([...args, "--export-trace", "9999"])).rejects.toThrow(
+    'Variant "original" has',
+  );
+});
+
+test.each([
+  [["--variant", "nope"], 'Unknown variant "nope" in coupon-boundary. For --variant choose from original, lower.'],
+  [["--variant", "reference"], 'Unknown variant "reference"'],
+  [["--variant", "strict"], 'Patch "strict" of coupon-boundary is approved. Use --patch strict instead.'],
+  [["--patch", "strict", "--variant", "original"], "--patch and --variant cannot be used together."],
+  [["--patch", "original"], 'Unknown patch "original"'],
+])("refuses %j before running the engine", async (args, message) => {
+  vi.mocked(execute).mockClear();
+  await expect(run([coupon.id, ...args])).rejects.toThrow(message);
+  expect(execute).not.toHaveBeenCalled();
 });

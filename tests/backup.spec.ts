@@ -74,6 +74,43 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("an empty backup says what counts as work and links to a lab", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await expect(section(page)).toContainText("no progress in this browser");
+  await expect(section(page)).not.toContainText("You have opened");
+  await expect(
+    section(page).getByRole("link", { name: /^Start / }),
+  ).toHaveCount(1);
+
+  // A visit and a bookmark are stored, but neither is work.
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.getByRole("button", { name: /bookmark/i }).click();
+  await expect
+    .poll(() => stored(page))
+    .toContain("breaklab:v1:coupon-boundary");
+  await page.goto("/#/labs");
+  await page.reload();
+  await expect(section(page)).toContainText(
+    "You have opened 1 lab, but opening or bookmarking a lab saves no work.",
+  );
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toHaveCount(0);
+  await expect(section(page).getByLabel("Open a backup")).toBeEnabled();
+  await section(page)
+    .getByRole("link", { name: /^Resume / })
+    .press("Enter");
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/tester$/);
+
+  await draft(page, "real work", "coupon-boundary");
+  await expect(section(page)).not.toContainText("no progress in this browser");
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toBeEnabled();
+});
+
 test("a backup too large to open again is not downloaded", async ({ page }) => {
   await draft(page, "here");
   const before = await stored(page);
@@ -121,6 +158,42 @@ test("different progress is replaced only when the learner chooses it", async ({
     .press("Enter");
   await expect(section(page).getByRole("status")).toHaveText("Restored 1 lab.");
   expect(await stored(page)).not.toContain("written here");
+});
+
+test("restore checkboxes use action and lab title as name and summaries as description", async ({
+  page,
+}) => {
+  await draft(page, "from backup");
+  await draft(page, "new lab", "coupon-boundary");
+  const file = await backup(page);
+
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((name) =>
+      name.includes("coupon-boundary"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  await draft(page, "written here");
+
+  await open(page, file);
+
+  const restoreNew = section(page).getByRole("checkbox", {
+    name: "Restore Coupon boundary",
+    exact: true,
+  });
+  await expect(restoreNew).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code",
+  );
+  await expect(restoreNew).toBeChecked();
+
+  const replaceConflict = section(page).getByRole("checkbox", {
+    name: "Replace Vanishing cart",
+    exact: true,
+  });
+  await expect(replaceConflict).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code This browser: 0 of 4 roles complete, edited code. Replacing deletes it.",
+  );
+  await expect(replaceConflict).not.toBeChecked();
 });
 
 test("bulk selection applies only to the export list", async ({ page }) => {
@@ -176,6 +249,65 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   ).toBeDisabled();
   expect(await stored(page)).toBe(before);
 });
+
+for (const outcome of ["resolves", "rejects"]) {
+  test(`the latest backup stays open when an older read ${outcome} late`, async ({
+    page,
+  }) => {
+    await page.goto("/#/labs");
+    const input = section(page).getByLabel("Open a backup");
+    const preview = section(page).getByRole("group", {
+      name: "Labs in this backup",
+    });
+    const pick = (id: string) =>
+      input.setInputFiles({
+        name: `${id}.json`,
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify({
+            format: "breaklab-backup",
+            version: 1,
+            labs: [{ id, revision: 1 }],
+          }),
+        ),
+      });
+
+    // Pause only the first read, after the browser has read the actual file.
+    const older = await page.evaluateHandle((outcome) => {
+      const read = File.prototype.text;
+      let resume: () => void;
+      File.prototype.text = async function () {
+        File.prototype.text = read;
+        const text = await read.call(this);
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        if (outcome === "rejects") throw new Error("Older read failed");
+        return text;
+      };
+      return { pending: () => Boolean(resume), finish: () => resume() };
+    }, outcome);
+
+    await pick("older-lab");
+    await expect
+      .poll(() => older.evaluate((read) => read.pending()))
+      .toBe(true);
+    await pick("newer-lab");
+    await expect(preview).toContainText("newer-lab");
+
+    await older.evaluate(async (read) => {
+      read.finish();
+      // Let the stale continuation and any resulting render run before checking.
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    });
+    await expect(preview).toContainText("newer-lab");
+    await expect(preview).not.toContainText("older-lab");
+    await expect(input).toHaveValue(/newer-lab\.json$/);
+    await expect(section(page).getByRole("alert")).toBeHidden();
+  });
+}
 
 test("a repaired file with the same name can be opened after an error", async ({
   page,
@@ -347,4 +479,120 @@ test("clearing one lab updates the backup export selection after revisiting the 
     "coupon-boundary",
   ]);
   expect(exported.labs[0].source).toContain("// coupon draft");
+});
+
+const bookmarkSection = (page: Page) =>
+  page.getByRole("region", { name: "Move your bookmarks" });
+const openBookmarkList = (page: Page, buffer: Buffer) =>
+  bookmarkSection(page).getByLabel("Open a bookmark list").setInputFiles({
+    name: "breaklab-bookmarks.json",
+    mimeType: "application/json",
+    buffer,
+  });
+
+test("bookmark list transfers between profiles without changing either profile's progress", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await draft(page, "source draft");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "breaklab:bookmarks",
+      JSON.stringify(["vanishing-cart", "coupon-boundary"]),
+    ),
+  );
+  await page.reload();
+  const beforeSource = await stored(page);
+  const downloading = page.waitForEvent("download");
+  await bookmarkSection(page)
+    .getByRole("button", { name: "Download bookmarks (2)" })
+    .click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("breaklab-bookmarks.json");
+  const payload = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(payload).toEqual({
+    format: "breaklab-bookmarks",
+    version: 1,
+    bookmarks: expect.arrayContaining(["vanishing-cart", "coupon-boundary"]),
+  });
+  expect(payload.bookmarks).toHaveLength(2);
+  expect(await stored(page)).toBe(beforeSource);
+  const profile = await browser.newContext({ baseURL });
+  try {
+    const other = await profile.newPage();
+    await draft(other, "destination draft");
+    await other.evaluate(() =>
+      localStorage.setItem(
+        "breaklab:bookmarks",
+        JSON.stringify(["coupon-boundary", "invalid-coupon"]),
+      ),
+    );
+    await other.reload();
+    const before = JSON.parse(await stored(other));
+    payload.bookmarks.push("missing-lab", "vanishing-cart");
+    await openBookmarkList(other, Buffer.from(JSON.stringify(payload)));
+    const region = bookmarkSection(other);
+    await expect(region).toContainText(
+      "1 lab to add, 1 lab already bookmarked, 1 lab unavailable. 1 duplicate ID ignored.",
+    );
+    await expect(region).toContainText("missing-lab");
+    expect(JSON.parse(await stored(other))).toEqual(before);
+    await region
+      .getByRole("button", { name: "Add 1 lab to bookmarks" })
+      .press("Enter");
+    await expect(region.getByRole("status")).toContainText("Added 1 lab");
+    await expect(region.getByLabel("Open a bookmark list")).toBeFocused();
+    const after = JSON.parse(await stored(other));
+    expect(JSON.parse(after["breaklab:bookmarks"])).toEqual([
+      "coupon-boundary",
+      "invalid-coupon",
+      "vanishing-cart",
+    ]);
+    expect({
+      ...after,
+      "breaklab:bookmarks": before["breaklab:bookmarks"],
+    }).toEqual(before);
+    await other.reload();
+    await expect(
+      bookmarkSection(other).getByRole("button", {
+        name: "Download bookmarks (3)",
+      }),
+    ).toBeEnabled();
+  } finally {
+    await profile.close();
+  }
+});
+
+test("bookmark import rejects damaged and oversized files and cancel does not write", async ({
+  page,
+}) => {
+  await draft(page, "keep my draft");
+  const before = await stored(page);
+  const region = bookmarkSection(page);
+  await openBookmarkList(
+    page,
+    Buffer.from('{"format":"breaklab-backup","version":1,"labs":[]}'),
+  );
+  await expect(region.getByRole("alert")).toContainText(
+    "not a valid BreakLab bookmark file",
+  );
+  await openBookmarkList(page, Buffer.alloc(65537, " "));
+  await expect(region.getByRole("alert")).toContainText("too large");
+  await openBookmarkList(
+    page,
+    Buffer.from(
+      JSON.stringify({
+        format: "breaklab-bookmarks",
+        version: 1,
+        bookmarks: ["vanishing-cart"],
+      }),
+    ),
+  );
+  await expect(
+    region.getByRole("button", { name: "Add 1 lab to bookmarks" }),
+  ).toBeEnabled();
+  await region.getByRole("button", { name: "Cancel" }).click();
+  await expect(region.getByRole("status")).toContainText("Nothing was changed");
+  expect(await stored(page)).toBe(before);
 });

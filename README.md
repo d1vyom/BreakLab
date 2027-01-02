@@ -55,12 +55,21 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 | [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
 | [Invalid coupon discount](https://breaklab-three.vercel.app/#/lab/invalid-coupon/detective) | The code INVALID gives a 10% discount on a ₹501 order. | Exact coupon matching and testing the validity of applied coupons |
+| [The replaced cart](https://breaklab-three.vercel.app/#/lab/replace-cart-item/detective) | Adding a pencil drops the notebook count to zero before reload. | Updating one cart item without replacing other quantities |
+| [Apply resets the basket](https://breaklab-three.vercel.app/#/lab/receipt-reset-basket/detective) | Applying SAVE10 at ₹501 gives ₹0 off after resetting the subtotal to the default. | Preserving input state when computing derived state |
+| [The result arrived early](https://breaklab-three.vercel.app/#/lab/premature-search-result/detective) | Searching for `ca` shows `ca #1` before the response is delivered. | Keeping search results empty while a request is pending |
+| [Lingering search results](https://breaklab-three.vercel.app/#/lab/stale-results-on-search/detective) | Starting a new search for `cat` leaves the old `ca` result visible while pending. | Resetting derived search results when starting a new query |
+| [The misplaced removal](https://breaklab-three.vercel.app/#/lab/pencil-removal/detective) | Pressing Remove pencil in a mixed cart removes a notebook instead. | Mapping removal actions to the requested product key |
+| [Twenty notebooks from zero](https://breaklab-three.vercel.app/#/lab/remove-underflow/detective) | Clicking Remove notebook on an empty cart shows 20 notebooks. | Lower boundary checks when decrementing from zero |
+| [Duplicate search result](https://breaklab-three.vercel.app/#/lab/search-count-duplicate/detective) | A search returns two identical results while the first result looks correct. | Counting results to catch duplicates after the first item |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
 ## Move progress to another browser
 
 Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **Move your progress** and download the backup. In the other browser, open that file in the same place. BreakLab checks the whole file and shows each lab before it writes anything. Labs with different progress in that browser stay as they are unless you choose to replace them. A lab saved for another revision cannot be restored.
+
+To move bookmarks without moving progress, use **Move your bookmarks** on Labs. Download the separate bookmark list, open it in another browser, and review the new, existing and unavailable labs before adding them. Existing bookmarks, drafts and grades stay in place.
 
 ## Which reset should I use?
 

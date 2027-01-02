@@ -187,6 +187,11 @@ async function completeVisited(page: Page) {
       action: { type: "subtotal", value: 50000 },
       value: "50",
     },
+    "coupon-toggle-clear": {
+      field: "discount",
+      action: { type: "subtotal", value: 50000 },
+      value: "0",
+    },
     "invalid-coupon": {
       field: "discount",
       action: { type: "subtotal", value: 50100 },
@@ -247,10 +252,20 @@ async function completeVisited(page: Page) {
       action: { type: "search", id: 1, query: "dune" },
       value: "0",
     },
+    "search-query-reset": {
+      field: "query",
+      action: { type: "search", id: 1, query: "pine" },
+      value: "",
+    },
     "cart-spill": {
       field: "cart.pencil",
       action: { type: "add", sku: "notebook" },
       value: "19",
+    },
+    "mixed-cart-clear": { 
+      field: "cart.pencil", 
+      action: { type: "clear" }, 
+      value: "0" 
     },
 
   };
