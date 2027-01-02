@@ -30,7 +30,7 @@ export function ExportTest({
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = lab.id + "-case.json";
+      link.download = `${lab.id}-r${lab.revision}-case.json`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (e) {
@@ -45,12 +45,12 @@ export function ExportTest({
 
   return (
     <>
-      <p>
+      <p className={s.printHidden}>
         <button type="button" onClick={download} disabled={busy}>
           {busy ? "Exporting…" : "Export test case"}
         </button>
       </p>
-      <p>
+      <p className={s.printHidden}>
         <small>
           The file has the actions and the full reference snapshots. Before
           adding it to <code>fixtures.json</code>, replace the <code>id</code>{" "}
@@ -59,7 +59,7 @@ export function ExportTest({
         </small>
       </p>
       {error && (
-        <p role="alert" className={s.error}>
+        <p role="alert" className={`${s.error} ${s.printHidden}`}>
           {error}
         </p>
       )}

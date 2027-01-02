@@ -31,8 +31,7 @@ test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
   const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
 
   await page.goto(devUrl);
-  const size = (source: string) =>
-    page.getByText(expectedDraftSize(source));
+  const size = (source: string) => page.getByText(expectedDraftSize(source));
   const textarea = page.locator(textareaSelector);
   const cm = page.locator(codeMirrorSelector);
 
@@ -87,7 +86,8 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
           remaining -= length;
           node = walker.nextNode();
         }
-        if (remaining === 0) return { node: line, offset: line.childNodes.length };
+        if (remaining === 0)
+          return { node: line, offset: line.childNodes.length };
         remaining -= 1; // newline between .cm-line elements
       }
       throw new Error(`Offset ${offset} out of bounds`);
@@ -114,6 +114,71 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
   );
   return offsets;
 }
+
+test("runs the checks with Ctrl or Cmd and Enter from either editor mode", async ({
+  page,
+}) => {
+  const draft = "function step(state, action) {\n  return state;\n}";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const summary = page.getByText(/\d+ of \d+ checks passed\./);
+  await expect(page.getByText(/Ctrl\+Enter or ⌘\+Enter/)).toBeVisible();
+
+  // Plain Enter only edits the draft.
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readCodeMirrorText(page)).toBe(draft + "\n");
+  await expect(summary).toHaveCount(0);
+
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await page.keyboard.press(key);
+    await expect(summary).toBeVisible();
+    expect(await readCodeMirrorText(page)).toBe(draft + "\n");
+    await expect(cm).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(summary).toHaveCount(0);
+    await page.keyboard.press("Enter");
+  }
+
+  await button(page, "Plain text").click();
+  await textarea.fill(draft);
+  await textarea.press("Enter");
+  await expect(textarea).toHaveValue(draft + "\n");
+  await expect(summary).toHaveCount(0);
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await textarea.press(key);
+    await expect(summary).toBeVisible();
+    await expect(textarea).toHaveValue(draft + "\n");
+    await expect(textarea).toBeFocused();
+    await textarea.fill(draft + "\n\n");
+    await expect(summary).toHaveCount(0);
+    await textarea.fill(draft + "\n");
+  }
+});
+
+test("ignores the run shortcut while checks are running", async ({ page }) => {
+  const draft = "function step() { while (true) {} }";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const running = page.getByText("Running JavaScript in isolation…");
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(draft);
+
+  // One Stop ends the only run.
+  await button(page, "Stop").click();
+  await expect(page.getByText("Run stopped. No score changed.")).toBeVisible();
+  await expect(running).toHaveCount(0);
+});
 
 test("preserves mid-file selection and focus across mode switches and supports Tab navigation", async ({
   page,
@@ -492,4 +557,45 @@ test("clearing one lab preserves the editor preference and other lab drafts", as
   await expect(textarea).toBeVisible();
   await expect(cm).toHaveCount(0);
   await expect(textarea).toHaveValue(couponDraft);
+});
+
+test("describes Restore checkpoint only when one is available", async ({
+  page,
+}) => {
+  const help = page.getByText("Restore checkpoint replaces your current draft");
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(page.locator(textareaSelector)).toBeVisible();
+  await expect(help).toHaveCount(0);
+
+  await page.locator(textareaSelector).fill("// my draft");
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  await expect(help).toBeVisible();
+  await expect(button(page, "Restore checkpoint")).toHaveAccessibleDescription(
+    /replaces your current draft.*Run checks again/,
+  );
+});
+
+test("shows line and byte counts comparing current draft and checkpoint", async ({
+  page,
+}) => {
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  const editor = page.locator(textareaSelector);
+  await expect(editor).toBeVisible();
+
+  const savedDraft = "// line 1\n// line 2";
+  await editor.fill(savedDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  const currentDraft = "// updated draft";
+  await editor.fill(currentDraft);
+
+  const restore = button(page, "Restore checkpoint");
+  await expect(restore).toHaveAccessibleDescription(
+    /Current draft: 1 line, 16 bytes\. Saved checkpoint: 2 lines, 19 bytes\./,
+  );
 });

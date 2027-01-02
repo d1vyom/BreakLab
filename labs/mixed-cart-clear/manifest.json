@@ -1,0 +1,48 @@
+{
+  "id": "mixed-cart-clear",
+  "revision": 1,
+  "author": {
+    "name": "Shubham Aswal",
+    "url": "https://github.com/Shubham-Aswal"
+  },
+  "title": "One line survives Clear",
+  "difficulty": "Intermediate",
+  "concept": "Clearing every line",
+  "report": "Clearing the cart leaves one product behind. The notebook line resets and the pencil line survives.",
+  "hints": [
+    "Add a notebook and a pencil, then clear. Watch Pencil quantity.",
+    "Clear empties the notebook line but not the pencil line. Compare the two numbers.",
+    "Clear has to reset every line, in the cart and in the saved copy a reload restores from."
+  ],
+  "causes": [
+    {
+      "id": "add",
+      "label": "Adding the second product writes it twice."
+    },
+    {
+      "id": "reload",
+      "label": "Reload restores an old cart."
+    },
+    {
+      "id": "one",
+      "label": "Clear only resets the first product line."
+    }
+  ],
+  "cause": "one",
+  "reasons": [
+    {
+      "id": "saved",
+      "label": "It clears the cart but not the saved copy, so a reload restores the item."
+    },
+    {
+      "id": "narrow",
+      "label": "Clear has to reset every line, not only the one the learner happened to notice."
+    }
+  ],
+  "target": {
+    "action": "clear",
+    "fields": ["cart.pencil"]
+  },
+  "example": "mixed",
+  "debrief": "Clear is a loop over every line, not a reset of one. The saved copy has to be cleared too, or a reload puts the item back."
+}

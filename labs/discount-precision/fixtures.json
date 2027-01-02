@@ -1,0 +1,134 @@
+[
+  {
+    "id": "fractional",
+    "title": "Fractional rupee discount at ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 5000 },
+      "round-up": { "step": 3, "path": "discount", "value": 5100 }
+    }
+  },
+  {
+    "id": "exact",
+    "title": "Whole rupee discount at ₹500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "round-up": "pass"
+    }
+  },
+  {
+    "id": "below",
+    "title": "Below the minimum",
+    "actions": [
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 49900, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 49900, "code": "SAVE10", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "round-up": "pass"
+    }
+  },
+  {
+    "id": "empty",
+    "title": "Apply without a code",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "round-up": "pass"
+    }
+  },
+  {
+    "id": "twice",
+    "title": "Apply twice at ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 5000 },
+      "round-up": { "step": 3, "path": "discount", "value": 5100 }
+    }
+  },
+  {
+    "id": "invalid",
+    "title": "Switch to INVALID after applying",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" },
+      { "type": "code", "value": "INVALID" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 },
+      { "subtotal": 50100, "code": "INVALID", "discount": 0 },
+      { "subtotal": 50100, "code": "INVALID", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 5000 },
+      "round-up": { "step": 3, "path": "discount", "value": 5100 }
+    }
+  },
+  {
+    "id": "change",
+    "title": "Change subtotal to ₹500 after applying",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" },
+      { "type": "subtotal", "value": 50000 },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 5000 },
+      "round-up": { "step": 3, "path": "discount", "value": 5100 }
+    }
+  }
+]
