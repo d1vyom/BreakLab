@@ -27,6 +27,7 @@ import {
   SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
+  draftCheck,
   roles,
   type Role,
   type Progress,
@@ -831,8 +832,17 @@ export function Workbench({
                   </label>
                 </>
               )}
+              {isDev && (
+                <p id="draft-check">
+                  <small>{draftCheck(lab, p)}</small>
+                </p>
+              )}
               <div className={s.actions}>
-                <button className={s.primary} aria-disabled={busy}>
+                <button
+                  className={s.primary}
+                  aria-disabled={busy}
+                  aria-describedby={isDev ? "draft-check" : undefined}
+                >
                   {isDev
                     ? "Run checks"
                     : isTest

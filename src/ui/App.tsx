@@ -300,7 +300,13 @@ function Library({ directory = false }: { directory?: boolean }) {
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
       (completionFilter === "All" || completionFilter === completion(l)) &&
-      [l.title, l.concept, l.author.name, l.report].some((v) =>
+      [
+        l.title,
+        l.concept,
+        l.author.name,
+        l.report,
+        ...(l.credits ?? []).map((person) => person.name),
+      ].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ) &&
       (!directory || !bookmarksOnly || bookmarks.includes(l.id)),
