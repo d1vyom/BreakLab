@@ -267,10 +267,15 @@ async function completeVisited(page: Page) {
       action: { type: "add", sku: "notebook" },
       value: "19",
     },
-    "mixed-cart-clear": { 
-      field: "cart.pencil", 
-      action: { type: "clear" }, 
-      value: "0" 
+    "mixed-cart-clear": {
+      field: "cart.pencil",
+      action: { type: "clear" },
+      value: "0",
+    },
+    "zero-line-reload": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+      value: "1",
     },
     "reload-swap": {
       field: "cart.notebook",
@@ -288,8 +293,7 @@ async function completeVisited(page: Page) {
   await page.evaluate((saved) => {
     for (const key of Object.keys(localStorage)) {
       const progress = JSON.parse(localStorage.getItem(key)!);
-      const { field, action, value } =
-        saved[progress.id as keyof typeof saved];
+      const { field, action, value } = saved[progress.id as keyof typeof saved];
       progress.accepted = { actions: [action], field, value };
       for (const role of Object.keys(progress.earned))
         progress.earned[role] = true;

@@ -19,6 +19,7 @@ export const labs = {
   "cart-spill": "The spilled item",
   "mixed-cart-clear": "One line survives Clear",
   "reload-swap": "The swapped quantities",
+  "zero-line-reload": "Reload forgets one-product lines",
   "search-empty-pending": "Empty search stays pending",
 };
 
