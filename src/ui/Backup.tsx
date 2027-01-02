@@ -51,6 +51,30 @@ function BackupCounts({ entries }: { entries: BackupEntry[] }) {
   );
 }
 
+function NothingToBackUp({ labs }: { labs: Lab[] }) {
+  const opened = labs
+    .map((lab) => ({ lab, ...load(lab) }))
+    .filter((p) => p.visited > 0)
+    .sort((a, b) => b.visited - a.visited);
+  const { lab, lastRole } = opened[0] ?? { lab: labs[0], lastRole: roles[0] };
+  return (
+    <>
+      <p>
+        There is no progress in this browser to back up yet.
+        {opened.length > 0 &&
+          ` You have opened ${labCount(opened.length)}, but opening or bookmarking a lab saves no work.`}{" "}
+        A lab appears here after you run an action, change its code or test, use
+        a hint or complete a role.
+      </p>
+      <p>
+        <a href={`#/lab/${lab.id}/${lastRole}`}>
+          {opened.length ? "Resume" : "Start"} {lab.title}
+        </a>
+      </p>
+    </>
+  );
+}
+
 export function Backup({ labs }: { labs: Lab[] }) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [entries, setEntries] = useState<BackupEntry[]>();
@@ -194,7 +218,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
           </button>
         </fieldset>
       ) : (
-        <p>There is no progress in this browser to back up yet.</p>
+        <NothingToBackUp labs={labs} />
       )}
       <label className={s.file}>
         Open a backup

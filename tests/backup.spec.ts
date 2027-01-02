@@ -74,6 +74,43 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("an empty backup says what counts as work and links to a lab", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await expect(section(page)).toContainText("no progress in this browser");
+  await expect(section(page)).not.toContainText("You have opened");
+  await expect(
+    section(page).getByRole("link", { name: /^Start / }),
+  ).toHaveCount(1);
+
+  // A visit and a bookmark are stored, but neither is work.
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.getByRole("button", { name: /bookmark/i }).click();
+  await expect
+    .poll(() => stored(page))
+    .toContain("breaklab:v1:coupon-boundary");
+  await page.goto("/#/labs");
+  await page.reload();
+  await expect(section(page)).toContainText(
+    "You have opened 1 lab, but opening or bookmarking a lab saves no work.",
+  );
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toHaveCount(0);
+  await expect(section(page).getByLabel("Open a backup")).toBeEnabled();
+  await section(page)
+    .getByRole("link", { name: /^Resume / })
+    .press("Enter");
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/tester$/);
+
+  await draft(page, "real work", "coupon-boundary");
+  await expect(section(page)).not.toContainText("no progress in this browser");
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toBeEnabled();
+});
+
 test("a backup too large to open again is not downloaded", async ({ page }) => {
   await draft(page, "here");
   const before = await stored(page);
