@@ -83,6 +83,7 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 | No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
 | A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
 | A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
+| A successful run that ends `Left N for a later sweep.` | The run reached its limit of 10 releases | Wait for the next run |
 
 [assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
 
@@ -90,6 +91,8 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 - Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
 - The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
 - They have no open linked pull request in this repository, and no merged one opened after the assignment.
+
+One run releases at most 10 claims, starting with the lowest issue numbers. A release that fails counts toward the limit too. The run summary shows how many idle claims were left, and the next run checks each of them again before releasing it.
 
 The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
 
@@ -665,6 +668,29 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
 
+### When to change the revision
+
+Saved progress is stored under `breaklab:v1:<lab id>:<revision>`. Increase `revision` in `manifest.json` when a change makes saved answers, actions or earned credit wrong.
+
+No new revision is needed for copy-only changes that keep the same meaning:
+
+- Rewording the title, report, hints, debrief, or the label of a cause or reason.
+- Renaming a fixture ID. Saved progress stores actions, not fixture IDs. Update `example` in `manifest.json` if it uses the old ID.
+
+Use a new revision when you:
+
+- Change `original.js`. Otherwise learners with saved progress keep the old code.
+- Rename or remove a cause, reason or candidate ID, or add a candidate.
+- Change controls, actions or view fields that saved traces and tests use.
+- Change the correct answer or grading: `cause`, `target`, `reference.js`, or a candidate's code, verdict or reason. Otherwise old credit can remain.
+
+A new revision starts with fresh progress. The older JavaScript draft can be restored in the Developer role with **Recover older draft**, if it differs from the new `original.js`. If `original.js` changed, this can be the old starting code, even if the learner never edited it.   Traces, hints, tests, reviews and earned credit are not carried over.
+
+Without a new revision, saved IDs or actions that no longer exist can reset all progress for that lab, including the draft.
+
+Reviewers: check changes against the saved fields in [src/session/index.ts](src/session/index.ts): `source`, `traces`, `event`, `cause`, `test`, `accepted`, `candidate`, `reviews`, `hints` and `earned`.
+
+
 ### Choose a canonical fixture
 
 The `example` field in `manifest.json` names one fixture in `fixtures.json`. Developer and Reviewer replay its actions with **Load example**. Before choosing it:
@@ -719,6 +745,8 @@ npm run report -- coupon-boundary
 ```
 
 The command runs the same bounded QuickJS audit before printing the table. The list above the table shows the expected Reviewer verdict for each patch, taken from `approve` in `candidates.json`. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
+
+To get the exact IDs, `npm run --silent report -- --list` prints every catalog lab ID, one per line, sorted alphabetically. It does not run any lab code.
 
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 
@@ -817,6 +845,23 @@ Changes that you have not committed are not part of this comparison. Use the fol
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
+
+To check one saved Tester assertion against the newer lab, put it in a JSON file and pass it with `--assertion`:
+
+```json
+{
+  "actions": [{ "type": "add", "sku": "notebook" }, { "type": "reload" }],
+  "field": "cart.notebook",
+  "value": "1",
+  "event": 2
+}
+```
+
+```sh
+npm run compare-labs -- --refs origin/main my-branch vanishing-cart --assertion assertion.json
+```
+
+The option also works with two folders. Leave out `event` to use the last one. The report names actions and fields that the newer lab no longer has, an event past the trace it can replay, and a value that no longer suits the field's format. It only reads the file you pass, never saved browser data, and it does not run lab code, so it cannot tell whether the expected value is still right.
 
 The command only reads the two revisions. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. If you made a `before` folder, delete it when you are done.
 
