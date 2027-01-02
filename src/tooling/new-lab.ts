@@ -20,14 +20,14 @@ const placeholders = {
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 const usage = `Usage: npm run new-lab -- <id> --from <lab> [--title <text>] [--dry-run]
-       npm run new-lab -- --list [shop|receipt|search]
+       npm run new-lab -- --list [shop|receipt|search] [--details]
        npm run new-lab -- --help
 Labs to start from: ${catalog.map((lab) => lab.id).join(", ")}`;
 
 const kinds: Lab["view"]["kind"][] = ["shop", "receipt", "search"];
 
 /** Lists the labs to start from by view kind, or only those of one kind. */
-function listTemplates(only?: string) {
+function listTemplates(only?: string, details = false) {
   const shown = only === undefined ? kinds : kinds.filter((kind) => kind === only);
   if (!shown.length)
     throw new Error(
@@ -36,7 +36,15 @@ function listTemplates(only?: string) {
   return shown
     .map((kind) => {
       const labs = catalog.filter((lab) => lab.view.kind === kind);
-      return [`${kind}:`, ...labs.map((lab) => `  ${lab.id}`)].join("\n");
+      return [
+        `${kind}:`,
+        ...labs.map((lab) => {
+          if (!details) return `  ${lab.id}`;
+          const example = lab.fixtures.find((fixture) => fixture.id === lab.example);
+          if (!example) return `  ${lab.id}`;
+          return `  ${lab.id} (example: ${example.id} — ${example.title})`;
+        }),
+      ].join("\n");
     })
     .join("\n");
 }
@@ -74,6 +82,7 @@ function parse(args: string[]) {
         from: { type: "string" },
         "dry-run": { type: "boolean" },
         list: { type: "boolean" },
+        details: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -82,8 +91,17 @@ function parse(args: string[]) {
       const copying =
         values.from !== undefined || values["dry-run"] || title !== undefined;
       if (positionals.length <= 1 && !copying)
-        return { help: false as const, list: true as const, kind: positionals[0] };
-    } else if (positionals.length === 1 && values.from !== undefined)
+        return {
+          help: false as const,
+          list: true as const,
+          kind: positionals[0],
+          details: values.details === true,
+        };
+    } else if (
+      positionals.length === 1 &&
+      values.from !== undefined &&
+      !values.details
+    )
       return {
         help: false as const,
         list: false as const,
@@ -160,7 +178,7 @@ export function createFolder(folder: string, files: Record<string, string>) {
 export async function newLab(args: string[], labs: string) {
   const parsed = parse(args);
   if (parsed.help) return usage;
-  if (parsed.list) return listTemplates(parsed.kind);
+  if (parsed.list) return listTemplates(parsed.kind, parsed.details);
   const { id, from, title, dryRun } = parsed;
   // Checked before the template is read, so a bad title writes nothing.
   if (title !== undefined && (title.trim() === "" || title.trim().length > titleLimit))
@@ -220,5 +238,11 @@ It still teaches the bug of ${from}. To make it an original lab, edit:
 
 CONTRIBUTING.md explains each file. Check the lab after every step:
   npm test -- src/content/catalog.test.ts -t "audit lab ${id}$"
-  npm run report -- ${id}`;
+  npm run report -- ${id}
+
+Role routes:
+  #/lab/${id}/detective
+  #/lab/${id}/developer
+  #/lab/${id}/tester
+  #/lab/${id}/reviewer`;
 }

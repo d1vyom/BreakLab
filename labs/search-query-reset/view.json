@@ -1,0 +1,49 @@
+{
+  "kind": "search",
+  "queries": ["pine", "pear"],
+  "initial": {
+    "query": "",
+    "latest": null,
+    "pending": [],
+    "results": []
+  },
+  "fields": [
+    {
+      "path": "query",
+      "label": "Search query",
+      "format": "text"
+    },
+    {
+      "path": "results",
+      "label": "First result",
+      "format": "first"
+    },
+    {
+      "path": "results.length",
+      "label": "Number of results",
+      "format": "count"
+    }
+  ],
+  "controls": [
+    {
+      "label": "Search pine",
+      "action": {
+        "type": "search",
+        "query": "pine"
+      }
+    },
+    {
+      "label": "Search pear",
+      "action": {
+        "type": "search",
+        "query": "pear"
+      }
+    },
+    {
+      "label": "Clear",
+      "action": {
+        "type": "clear"
+      }
+    }
+  ]
+}

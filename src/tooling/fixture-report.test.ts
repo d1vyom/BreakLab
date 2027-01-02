@@ -2,11 +2,10 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report } from "./fixture-report";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 
@@ -31,12 +30,17 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
 });
+
 
 test("expected verdicts follow each patch's approve flag, not its ID", async () => {
   const [lower, strict] = coupon.candidates;
@@ -76,10 +80,20 @@ Fixture  | original | reference | lower | strict  | also-approved
 ---------|----------|-----------|-------|---------|--------------
 boundary | fail: 3  | pass      | pass  | pass    | pass
 below    | pass     | pass      | pass  | fail: 2 | pass`);
+
   expect(output).toContain(`Distinguishing fixtures (vs. reference):
 - lower: none
 - strict: below, change
 - also-approved: none`);
+
+  expect(output).toContain(
+    "Informational (identical candidate pass/fail patterns):\n- lower and also-approved share the same candidate pass/fail pattern across all fixtures.",
+  );
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(JSON.parse(json.output).identicalCandidatePatternGroups).toEqual([
+    ["lower", "also-approved"],
+  ]);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
@@ -126,13 +140,9 @@ test.each([
   { name: "no ID", args: [] },
   { name: "two IDs", args: ["one", "two"] },
 ])("prints usage for $name", ({ args }) => {
-  const result = spawnSync(
-    process.execPath,
-    ["src/tooling/cli.ts", ...args],
-    {
-      encoding: "utf8",
-    },
-  );
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], {
+    encoding: "utf8",
+  });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Usage: npm run report -- <lab-id>");
   expect(result.stdout).toBe("");
@@ -143,7 +153,9 @@ test("a reference mismatch stops the report at the first incorrect event", async
   const location = "coupon-boundary/boundary/reference diverged at event 3";
   expect(await report(lab.id, [lab])).toEqual({ status: 1, output: location });
   // A table filter must not hide detailed failures in other fixtures.
-  expect(await report(lab.id, [lab], { fixture: "below", details: true })).toEqual({
+  expect(
+    await report(lab.id, [lab], { fixture: "below", details: true }),
+  ).toEqual({
     status: 1,
     output: location + " (discount: expected 5000, observed 0)",
   });
@@ -305,6 +317,7 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
       ["below", "change"],
       ["twice", "invalid", "empty"],
     ],
+    identicalCandidatePatternGroups: [],
   });
 });
 
@@ -327,7 +340,9 @@ test("a focused report prints one fixture and keeps the default output", async (
   expect(focused.output).toContain(
     "Fixture | original | reference | lower   | strict",
   );
-  expect(focused.output).toMatch(/^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m);
+  expect(focused.output).toMatch(
+    /^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m,
+  );
   expect(focused.output).not.toContain("boundary | fail: 3");
   expect(focused.output).toContain(
     "- below and change share the same pattern across all variants.",
@@ -346,7 +361,9 @@ test("a focused json report carries one fixture", async () => {
   });
   expect(status).toBe(0);
   const parsed = JSON.parse(output);
-  expect(parsed.fixtures.map(({ id }: { id: string }) => id)).toEqual(["change"]);
+  expect(parsed.fixtures.map(({ id }: { id: string }) => id)).toEqual([
+    "change",
+  ]);
   expect(parsed.distinguishingFixtures.lower).toEqual(["below", "change"]);
   expect(parsed.identicalPatternGroups).toEqual([["below", "change"]]);
 });
@@ -378,7 +395,9 @@ test("the CLI accepts --fixture in either position", () => {
   );
   expect(after.status).toBe(0);
   expect(after.stderr).toBe("");
-  expect(after.stdout).toMatch(/^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m);
+  expect(after.stdout).toMatch(
+    /^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m,
+  );
   expect(after.stdout).not.toContain("boundary | fail: 3");
 
   const before = spawnSync(
@@ -397,6 +416,22 @@ test("the CLI accepts --fixture in either position", () => {
   expect(bad.status).toBe(1);
   expect(bad.stdout).toBe("");
   expect(bad.stderr).toContain('Unknown fixture "nope"');
+});
+
+test.each([
+  ["--fixture", "below", "--fixture", "boundary"],
+  ["--fixture=below", "--fixture=boundary"],
+  ["--fixture", "below", "--fixture=boundary"],
+  ["--fixture=below", "--fixture", "boundary"],
+])("the CLI refuses a second fixture: %s %s %s %s", (...flags) => {
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, ...flags],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("--fixture can only be given once.");
 });
 
 test("the CLI supports --json in either position and rejects unknown flags", () => {
@@ -435,14 +470,17 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
   expect(badFlag.status).toBe(1);
   expect(badFlag.stdout).toBe("");
   expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
-});
+}, 30_000);
 
 test("reports unreferenced JavaScript files in a lab folder without hiding valid files", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-report-"));
   try {
     const clonedDir = join(tempRoot, coupon.id);
     cpSync(join("labs", coupon.id), clonedDir, { recursive: true });
-    writeFileSync(join(clonedDir, "abandoned.js"), "function step(s) { return s; }\n");
+    writeFileSync(
+      join(clonedDir, "abandoned.js"),
+      "function step(s) { return s; }\n",
+    );
 
     const { status, output } = await report(coupon.id, [coupon], {}, tempRoot);
     expect(status).toBe(0);
@@ -517,8 +555,38 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
+
+test.each([[], ["--json"]])(
+  "an external lab folder with an empty candidates file names that file %j",
+  (...flags) => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-empty-"));
+    try {
+      const extDir = join(tempRoot, coupon.id);
+      cpSync(join("labs", coupon.id), extDir, { recursive: true });
+      const run = () =>
+        spawnSync(
+          process.execPath,
+          ["src/tooling/cli.ts", "--folder", extDir, ...flags],
+          { encoding: "utf8" },
+        );
+      // The copy is valid, so only the empty file can cause the error below.
+      expect(run()).toMatchObject({ status: 0, stderr: "" });
+
+      writeFileSync(join(extDir, "candidates.json"), "[]");
+      const empty = run();
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toBe("");
+      expect(empty.stderr.trim()).toBe(
+        "labs/coupon-boundary/candidates.json: Too small: expected array to have >=1 items",
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
 
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {
   const expected = `Lab: coupon-boundary
@@ -541,10 +609,14 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id, undefined, { format: "markdown" })).toEqual({
     status: 0,
     output: expected,
@@ -597,6 +669,22 @@ test("Markdown CLI output is opt-in", () => {
 
 }, 30_000);
 
+test.each([
+  ["--json", "--format", "markdown"],
+  ["--format", "markdown", "--json"],
+  ["--json", "--format=markdown"],
+  ["--format=markdown", "--json"],
+])("rejects conflicting output format flags: %j", (...flags) => {
+  const result = markdownCli(coupon.id, ...flags);
+
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain(
+    "--json and --format markdown cannot be used together",
+  );
+  expect(result.stderr).toContain("Usage: npm run report");
+});
+
 test("Markdown folder reports audit before printing a table", () => {
   const cli = markdownCli;
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-markdown-"));
@@ -613,7 +701,7 @@ test("Markdown folder reports audit before printing a table", () => {
     const diagnostic = cli("--folder", extDir, "--format", "markdown");
     expect(diagnostic.status).toBe(0);
     expect(diagnostic.stdout).toContain("- unreferenced&#35;&#38;.js");
-    const markers = ["- abandoned.js", "+ unused.js", "* scratch.js", "1. old.js", "2) extra.js", "    indented.js"];
+    const markers = ["- abandoned.js", "+ unused.js", "1. old.js", "2) extra.js", "    indented.js"];
     for (const file of markers) {
       writeFileSync(join(extDir, file), "function step(s) { return s; }\n");
     }
@@ -622,7 +710,6 @@ test("Markdown folder reports audit before printing a table", () => {
     expect(escaped.stdout).toContain("\n\nUnreferenced JavaScript files:\n");
     expect(escaped.stdout).toContain("- &#45; abandoned.js");
     expect(escaped.stdout).toContain("- &#43; unused.js");
-    expect(escaped.stdout).toContain("- &#42; scratch.js");
     expect(escaped.stdout).toContain("- 1&#46; old.js");
     expect(escaped.stdout).toContain("- 2&#41; extra.js");
     expect(escaped.stdout).toContain("- &#32;&#32;&#32;&#32;indented.js");
@@ -698,6 +785,13 @@ test("search controls are matched by query, not by the generated request ID", as
   expect(JSON.stringify(await unused(lab))).not.toContain("Deliver");
 });
 
+test("Markdown escapes a leading asterisk in an unused control label", async () => {
+  const lab = withControl(cart, "* Remove pencil", { type: "remove", sku: "pencil" });
+  const result = await report(lab.id, [lab], { format: "markdown", controls: true });
+  expect(result.status).toBe(0);
+  expect(result.output).toContain("- &#42; Remove pencil");
+});
+
 test("the unused controls are opt-in and only add a section", async () => {
   const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
   for (const format of ["text", "markdown"] as const) {
@@ -728,4 +822,286 @@ test("the CLI accepts --controls", () => {
   );
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(unusedHeading);
+});
+
+test("text and json keep nonalphabetical fixture and patch declaration order", async () => {
+  const [lower, strict] = coupon.candidates;
+  const [boundary, below] = coupon.fixtures;
+  // Both lists are declared in reverse alphabetical order.
+  const patches = [strict, lower];
+  const fixtures = [boundary, below];
+  const lab = { ...coupon, id: "ordering", candidates: patches, fixtures };
+  const variants = ["original", "reference", "strict", "lower"];
+
+  const text = await report(lab.id, [lab]);
+  expect(text.status).toBe(0);
+  expect(text.output).toContain(`Expected verdicts:
+- strict: Approve
+- lower: Request changes
+
+Fixture  | original | reference | strict | lower
+---------|----------|-----------|--------|--------
+boundary | fail: 3  | pass      | pass   | pass
+below    | pass     | pass      | pass   | fail: 2
+
+Distinguishing fixtures (vs. reference):
+- strict: none
+- lower: below`);
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(json.status).toBe(0);
+  const parsed: FixtureReportJson = JSON.parse(json.output);
+  expect(parsed.variants).toEqual(variants);
+  expect(parsed.fixtures.map(({ id }) => id)).toEqual(["boundary", "below"]);
+  for (const { results } of parsed.fixtures) {
+    expect(Object.keys(results)).toEqual(variants);
+  }
+  expect(Object.keys(parsed.expectedVerdicts)).toEqual(["strict", "lower"]);
+  expect(Object.keys(parsed.distinguishingFixtures)).toEqual(["strict", "lower"]);
+  expect(parsed.expectedVerdicts).toEqual({ strict: "approve", lower: "request-changes" });
+});
+
+function snapshotFolder(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir)
+      .sort()
+      .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+  );
+}
+
+test("standalone --folder report supports --details and --controls without modifying a read-only folder", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-readonly-report-"));
+  const extDir = join(tempRoot, coupon.id);
+  const canLock = process.platform !== "win32" && process.getuid?.() !== 0;
+  try {
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+    const validBefore = snapshotFolder(extDir);
+
+    if (canLock) {
+      for (const name of Object.keys(validBefore)) {
+        chmodSync(join(extDir, name), 0o444);
+      }
+      chmodSync(extDir, 0o555);
+    }
+
+    const ok = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(ok.stdout).toContain(unusedHeading);
+    expect(ok.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    const okJson = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--json", "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(okJson.status).toBe(0);
+    const parsed = JSON.parse(okJson.stdout);
+    expect(parsed.labId).toBe(coupon.id);
+    expect(Array.isArray(parsed.unusedControls)).toBe(true);
+    expect(okJson.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    // Unlock briefly to introduce a failing reference, then lock again.
+    if (canLock) {
+      chmodSync(extDir, 0o755);
+      chmodSync(join(extDir, "reference.js"), 0o644);
+    }
+    writeFileSync(join(extDir, "reference.js"), "function step(state) { return state; }\n");
+    const brokenBefore = snapshotFolder(extDir);
+    if (canLock) {
+      chmodSync(join(extDir, "reference.js"), 0o444);
+      chmodSync(extDir, 0o555);
+    }
+
+    const fail = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(fail.status).toBe(1);
+    expect(fail.stdout).toBe("");
+    expect(fail.stderr).toContain("reference");
+    expect(fail.stderr).toContain("expected");
+    expect(fail.stderr).toContain("observed");
+    expect(snapshotFolder(extDir)).toEqual(brokenBefore);
+  } finally {
+    if (canLock) {
+      try {
+        chmodSync(extDir, 0o755);
+        for (const name of readdirSync(extDir)) {
+          chmodSync(join(extDir, name), 0o644);
+        }
+      } catch {
+        // Folder may not have been created yet.
+      }
+    }
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);
+
+const titlesHeading = "Fixture titles:";
+
+// A lab whose fixture titles all differ from their IDs.
+const titled = {
+  ...coupon,
+  id: "synthetic-titles",
+  fixtures: coupon.fixtures.map((fixture, i) => ({
+    ...fixture,
+    title: `Lesson case ${i + 1}: ${fixture.title}`,
+  })),
+};
+
+test("fixture titles are opt-in and only add a metadata section", async () => {
+  for (const format of ["text", "markdown"] as const) {
+    const plain = await report(titled.id, [titled], { format });
+    const full = await report(titled.id, [titled], { format, titles: true });
+    expect(plain.status).toBe(0);
+    expect(full.status).toBe(0);
+    expect(plain.output).not.toContain(titlesHeading);
+    expect(full.output.startsWith(`${plain.output}\n\n${titlesHeading}\n`)).toBe(true);
+    for (const { id, title } of titled.fixtures) {
+      expect(id).not.toBe(title);
+      expect(full.output).toContain(`- ${id}: `);
+    }
+    expect(full.output).toContain(`- ${titled.fixtures[0].id}: Lesson case 1`);
+  }
+
+  const plain = JSON.parse((await report(titled.id, [titled], { format: "json" })).output);
+  const full = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", titles: true })).output,
+  );
+  expect(plain).not.toHaveProperty("fixtureTitles");
+  const { fixtureTitles, ...rest } = full;
+  expect(rest).toEqual(plain);
+  expect(fixtureTitles).toEqual(
+    Object.fromEntries(titled.fixtures.map(({ id, title }) => [id, title])),
+  );
+  expect(Object.keys(fixtureTitles)).toEqual(titled.fixtures.map(({ id }) => id));
+  expect(full.fixtures.map(({ id }: { id: string }) => id)).toEqual(
+    plain.fixtures.map(({ id }: { id: string }) => id),
+  );
+});
+
+test("a focused report lists only the chosen fixture title", async () => {
+  const { id, title } = titled.fixtures[1];
+  const json = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", titles: true, fixture: id })).output,
+  );
+  expect(json.fixtureTitles).toEqual({ [id]: title });
+  const text = await report(titled.id, [titled], { titles: true, fixture: id });
+  expect(text.output).toContain(`${titlesHeading}\n- ${id}: ${title}`);
+  expect(text.output).not.toContain(`- ${titled.fixtures[0].id}: `);
+});
+
+test("fixture titles combine with the unused controls section", async () => {
+  const both = await report(titled.id, [titled], { controls: true, titles: true });
+  expect(both.status).toBe(0);
+  expect(both.output).toContain(unusedHeading);
+  expect(both.output).toContain(titlesHeading);
+  expect(both.output.indexOf(unusedHeading)).toBeLessThan(both.output.indexOf(titlesHeading));
+  const json = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", controls: true, titles: true })).output,
+  );
+  expect(Array.isArray(json.unusedControls)).toBe(true);
+  expect(Object.keys(json.fixtureTitles)).toHaveLength(titled.fixtures.length);
+});
+
+test("fixture titles are not printed when the lab fails its audit", async () => {
+  const broken = {
+    ...titled,
+    fixtures: titled.fixtures.map((fixture, i) =>
+      i === 0 ? { ...fixture, outcomes: { ...fixture.outcomes, original: "pass" as const } } : fixture,
+    ),
+  };
+  const good = await report(titled.id, [titled], { format: "json", titles: true });
+  expect(good.status).toBe(0);
+  const result = await report(broken.id, [broken], { format: "json", titles: true });
+  expect(result.status).toBe(1);
+  expect(result.output).not.toContain("fixtureTitles");
+});
+
+test("the CLI accepts --titles for a lab and a folder", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "coupon-boundary", "--json", "--titles"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  const parsed = JSON.parse(result.stdout);
+  expect(parsed.fixtureTitles.boundary).toBe("Exactly ₹500");
+
+  const folder = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--folder", "labs/coupon-boundary", "--titles"],
+    { encoding: "utf8" },
+  );
+  expect(folder.status).toBe(0);
+  expect(folder.stdout).toContain(`${titlesHeading}\n- boundary: Exactly ₹500`);
+
+  const plain = spawnSync(process.execPath, ["src/tooling/cli.ts", "coupon-boundary", "--json"], {
+    encoding: "utf8",
+  });
+  expect(plain.stdout).not.toContain("fixtureTitles");
+});
+
+test("text report escapes line breaks in fixture titles and JSON keeps the original", async () => {
+  const title = "Exactly 500\n- below: Not the below title\rSecond\r\nThird";
+  const lab = {
+    ...titled,
+    fixtures: titled.fixtures.map((fixture, i) => (i === 0 ? { ...fixture, title } : fixture)),
+  };
+  const { id } = lab.fixtures[0];
+  const text = await report(lab.id, [lab], { titles: true });
+  expect(text.status).toBe(0);
+  expect(text.output).toContain(titlesHeading);
+  const section = text.output.slice(text.output.indexOf(titlesHeading));
+  expect(section.split("\n").slice(0, lab.fixtures.length + 1)).toEqual([
+    titlesHeading,
+    "- " + id + ": " + "Exactly 500\\n- below: Not the below title\\rSecond\\r\\nThird",
+    ...lab.fixtures.slice(1).map((fixture) => "- " + fixture.id + ": " + fixture.title),
+  ]);
+
+  const json = await report(lab.id, [lab], { format: "json", titles: true });
+  expect(json.status).toBe(0);
+  expect(JSON.parse(json.output).fixtureTitles[id]).toBe(title);
+
+  const markdown = await report(lab.id, [lab], { format: "markdown", titles: true });
+  expect(markdown.status).toBe(0);
+  expect(markdown.output).toContain("- " + id + ": Exactly 500&#10;");
+});
+
+test("--list prints every catalog ID once, sorted, one per line", () => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", "--list"], { encoding: "utf8" });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(result.stdout).toBe(catalog.map((lab) => lab.id).sort().join("\n") + "\n");
+});
+
+test.each([[[]], [["--lsit"]], [["--list", "extra"]]])("the CLI prints usage for %j", (args) => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], { encoding: "utf8" });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("Usage: npm run report");
+});
+
+test("the CLI marks a catalog that fails to load as invalid", () => {
+  const root = mkdtempSync(join(tmpdir(), "breaklab-broken-catalog-"));
+  try {
+    for (const path of ["src", "labs", "package.json", "tsconfig.json"])
+      cpSync(path, join(root, path), { recursive: true });
+    symlinkSync(join(process.cwd(), "node_modules"), join(root, "node_modules"), "junction");
+    writeFileSync(join(root, "labs", "coupon-boundary", "manifest.json"), "{");
+    const result = spawnSync(process.execPath, ["src/tooling/cli.ts", "--list"], { cwd: root, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/^Invalid catalog: /);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

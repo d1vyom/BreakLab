@@ -5,7 +5,7 @@ function step(state, action) {
       query,
       latest: id,
       pending: [...state.pending, { id, query }],
-      results: state.results,
+      results: [],
     };
   }
   if (action.type === "clear") {

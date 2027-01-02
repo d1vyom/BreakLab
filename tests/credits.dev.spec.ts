@@ -172,10 +172,10 @@ test("Contribute deduplicates contributor profiles case-insensitively while pres
   });
 
   await page.goto("/#/contribute");
-  const people = page
-    .getByRole("heading", { name: "Lab authors and contributors" })
-    .locator("+ div");
-  const links = people.getByRole("link");
+  const people = page.getByRole("list", {
+    name: "Lab authors and contributors",
+  });
+  const links = people.locator('a[href^="https://"]');
   await expect(links.first()).toBeVisible();
   const hrefs = await links.evaluateAll((els) =>
     els.map((el) => el.getAttribute("href") ?? ""),
@@ -200,6 +200,42 @@ test("Contribute deduplicates contributor profiles case-insensitively while pres
     "href",
     "https://github.com/riya-sen",
   );
+
+  // One person holds different roles in the two labs, under either URL casing.
+  const labsOf = (name: string) =>
+    people.getByRole("list", { name: "Labs credited to " + name, exact: true });
+  await expect(labsOf("Asha Rao").getByRole("listitem")).toHaveText([
+    "Author: Vanishing cart, Coupon boundary",
+  ]);
+  await expect(labsOf("Riya Sen").getByRole("listitem")).toHaveText([
+    "Reviewer: Vanishing cart",
+    "Co-author: Coupon boundary",
+  ]);
+  await expect(labsOf("Mina Patel").getByRole("listitem")).toHaveText([
+    "Editor: Vanishing cart",
+  ]);
+  await expect(labsOf("Arun Dev").getByRole("listitem")).toHaveText([
+    "Reviewer: Coupon boundary",
+  ]);
+  const lesson = labsOf("Riya Sen").getByRole("link", {
+    name: "Coupon boundary",
+  });
+  await expect(lesson).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await lesson.click();
+  await expect(
+    page.getByRole("heading", { name: "Coupon boundary", level: 1 }),
+  ).toBeVisible();
 
   await page.goto("/#/lab/vanishing-cart/debrief");
   const vcCredits = page.getByRole("region", { name: "Credits" });

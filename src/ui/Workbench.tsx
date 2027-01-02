@@ -6,10 +6,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -24,10 +26,12 @@ import {
   SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
+  draftCheck,
   roles,
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -93,6 +97,7 @@ export function Workbench({
     saveCheckpoint,
     restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
@@ -105,11 +110,13 @@ export function Workbench({
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
+  const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const [comparing, setComparing] = useState(false);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
@@ -165,6 +172,9 @@ export function Workbench({
     (c) => p.reviews[c.id]?.passed,
   ).length;
   const remainingCount = totalPatches - reviewedCount;
+  const selectedFixture = fixture
+    ? lab.fixtures.find((f) => f.id === fixture)
+    : undefined;
 
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
@@ -405,6 +415,14 @@ export function Workbench({
       }
     });
   }
+  // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
+  function runFromEditor(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey === e.metaKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSuite();
+  }
   function jump(id: string) {
     document.getElementById(id)?.focus();
   }
@@ -438,10 +456,23 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
-      <p className={s.meta}>
+     <p className={s.meta} role="group" aria-label="Lab metadata">
         <span>Revision {lab.revision}</span>
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
@@ -450,6 +481,7 @@ export function Workbench({
           Lab ID: <code>{lab.id}</code>
         </span>
       </p>
+
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
           <button key={t} onClick={() => jump(t)}>
@@ -506,6 +538,8 @@ export function Workbench({
                       }}
                     />
                     <SnapshotControls
+                      lab={lab}
+                      actions={trace}
                       total={rows.length}
                       viewingStep={viewingStep}
                       busy={busy}
@@ -580,6 +614,7 @@ export function Workbench({
               )}
               {isTest && (
                 <>
+                  <h3>Scratch slot</h3>
                   <button
                     type="button"
                     disabled={busy}
@@ -601,6 +636,7 @@ export function Workbench({
                       Scratch slot: {p.scratch?.actions.length ?? 0} actions
                     </small>
                   </p>
+                  <h3>Current draft</h3>
                   <Steps
                     lab={lab}
                     test={p.test}
@@ -664,6 +700,21 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  {selectedFixture && (
+                    <section aria-label="Fixture actions">
+                      <p>
+                        <small>Actions in this fixture</small>
+                      </p>
+                      <ol className={s.events}>
+                        {selectedFixture.actions.map((_, i) => (
+                          <li key={i}>
+                            {i + 1}.{" "}
+                            {actionLabel(lab, selectedFixture.actions, i)}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   <button type="button" aria-disabled={busy} onClick={runSuite}>
                     <Play />
                     Run evidence
@@ -674,6 +725,7 @@ export function Workbench({
                     <select
                       disabled={busy}
                       required
+                      aria-describedby="verdict-hint"
                       value={
                         decision.approve === null
                           ? ""
@@ -700,6 +752,10 @@ export function Workbench({
                       <option value="reject">Request changes</option>
                     </select>
                   </label>
+                  <small id="verdict-hint">
+                    Approve needs a passing full suite. Request changes needs a
+                    failing test case.
+                  </small>
                   <label>
                     Reason
                     <select
@@ -725,8 +781,17 @@ export function Workbench({
                   </label>
                 </>
               )}
+              {isDev && (
+                <p id="draft-check">
+                  <small>{draftCheck(lab, p)}</small>
+                </p>
+              )}
               <div className={s.actions}>
-                <button className={s.primary} aria-disabled={busy}>
+                <button
+                  className={s.primary}
+                  aria-disabled={busy}
+                  aria-describedby={isDev ? "draft-check" : undefined}
+                >
                   {isDev
                     ? "Run checks"
                     : isTest
@@ -834,6 +899,18 @@ export function Workbench({
                 Hint {i + 1} · {h}
               </p>
             ))}
+            {isTest && p.accepted && (
+              <>
+                <h3>Accepted case</h3>
+                <p>
+                  <small>
+                    {p.accepted.actions.length}{" "}
+                    {p.accepted.actions.length === 1 ? "action" : "actions"},
+                    used by the Developer checks
+                  </small>
+                </p>
+              </>
+            )}
             {isDev && (
               <>
                 <Results
@@ -842,7 +919,8 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>
-                    Escape then Tab to leave the editor. Draft size:{" "}
+                    Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
+                    then Tab to leave the editor. Draft size:{" "}
                     {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
                     (16 KiB limit).
                   </small>
@@ -850,7 +928,7 @@ export function Workbench({
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div className={s.editor} onKeyDownCapture={runFromEditor}>
                   {plain ? (
                     <textarea
                       ref={textareaRef}
@@ -879,9 +957,23 @@ export function Workbench({
                   <summary>Original function</summary>
                   <pre>{lab.original}</pre>
                 </details>
+                <details onToggle={(e) => setComparing(e.currentTarget.open)}>
+                  <summary>Compare with original</summary>
+                  {comparing && (
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
+                  )}
+                </details>
                 <button
                   onClick={() => {
-                    if (!confirm("Replace this draft with the original function?"))
+                    if (
+                      !confirm("Replace this draft with the original function?")
+                    )
                       return;
                     if (p.source !== lab.original) saveCheckpoint(p.source);
                     changeSource(lab.original);
@@ -890,18 +982,27 @@ export function Workbench({
                   Restore original
                 </button>
                 {checkpoint && checkpoint !== p.source && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (restoreCheckpoint() !== null) {
-                        setResults([]);
-                        setRows([]);
-                        void runSuite();
-                      }
-                    }}
-                  >
-                    Restore checkpoint
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      aria-describedby={checkpointHelpId}
+                      onClick={() => {
+                        if (restoreCheckpoint() !== null) {
+                          setResults([]);
+                          setRows([]);
+                          void runSuite();
+                        }
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                    <small id={checkpointHelpId}>
+                      Restore checkpoint replaces your current draft with the
+                      saved one. Current draft: {draftStats(p.source)}. Saved
+                      checkpoint: {draftStats(checkpoint)}. Run checks again
+                      before relying on the result.
+                    </small>
+                  </>
                 )}
                 {staleDraft && (
                   <button
@@ -951,6 +1052,8 @@ export function Workbench({
                 </button>
               )}
               <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
                 onClick={() => {
                   stop();
                   setRows([]);
@@ -1015,6 +1118,12 @@ export function Workbench({
     </>
   );
 }
+function draftStats(text: string) {
+  const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
+  const bytes = sourceByteLength(text);
+  return `${lines} ${lines === 1 ? "line" : "lines"}, ${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+}
+
 // Only a panel that scrolls sideways needs a tab stop and a name.
 function Snapshots({ label, text }: { label: string; text: string }) {
   const ref = useRef<HTMLPreElement>(null);
@@ -1054,6 +1163,11 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
       behavior: reduce ? "auto" : "smooth",
     });
   }
+  function jumpToTask() {
+    const task = document.getElementById("Task");
+    task?.focus({ preventScroll: true });
+    task?.scrollIntoView({ block: "start" });
+  }
   return (
     <>
       {stale && <p>Stale results · Run checks again.</p>}
@@ -1087,6 +1201,13 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
           />
         </details>
       ))}
+      {cases.length > 0 && (
+        <p>
+          <button type="button" onClick={jumpToTask}>
+            Return to task
+          </button>
+        </p>
+      )}
     </>
   );
 }
