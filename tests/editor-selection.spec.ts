@@ -41,10 +41,19 @@ test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
 
   await textarea.fill(multibyteDraft);
   await expect(size(multibyteDraft)).toBeVisible();
+  await expect(size(multibyteDraft)).not.toHaveAttribute("aria-live");
+  await expect(textarea).toHaveAccessibleName("JavaScript draft");
+  await expect(textarea).toHaveAccessibleDescription(
+    `Escape then Tab to leave the editor. ${expectedDraftSize(multibyteDraft)}`,
+  );
   await button(page, "Code editor").click();
   await expect(cm).toBeVisible();
   expect(await readCodeMirrorText(page)).toBe(multibyteDraft);
   await expect(size(multibyteDraft)).toBeVisible();
+  await expect(cm).toHaveAccessibleName("JavaScript draft");
+  await expect(cm).toHaveAccessibleDescription(
+    `Escape then Tab to leave the editor. ${expectedDraftSize(multibyteDraft)}`,
+  );
 
   await cm.click();
   await page.keyboard.press("ControlOrMeta+a");

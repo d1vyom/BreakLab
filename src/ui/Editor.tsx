@@ -1,15 +1,11 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import CodeMirror, { EditorView, EditorState } from "@uiw/react-codemirror";
 import { javascript } from "@codemirror/lang-javascript";
 import { fitsSource } from "../session";
 
 export type DraftSelection = { anchor: number; head: number };
 
-const extensions = [
-  javascript(),
-  EditorView.lineWrapping,
-  EditorView.contentAttributes.of({ "aria-label": "JavaScript draft" }),
-];
+const baseExtensions = [javascript(), EditorView.lineWrapping];
 
 function clampOffset(text: string, offset: number) {
   const clamped = Math.max(0, Math.min(offset, text.length));
@@ -62,6 +58,7 @@ export default function Editor({
   value,
   onChange,
   onLimit,
+  describedBy,
   selectionRef,
   captureSelectionRef,
   focusOriginRef,
@@ -69,10 +66,28 @@ export default function Editor({
   value: string;
   onChange: (s: string) => void;
   onLimit: () => void;
+  describedBy?: string;
   selectionRef?: RefObject<DraftSelection | null>;
   captureSelectionRef?: RefObject<(() => DraftSelection | null) | null>;
   focusOriginRef?: RefObject<Element | null>;
 }) {
+  const onLimitRef = useRef(onLimit);
+  onLimitRef.current = onLimit;
+  const extensions = useMemo(
+    () => [
+      ...baseExtensions,
+      EditorView.contentAttributes.of({
+        "aria-label": "JavaScript draft",
+        ...(describedBy ? { "aria-describedby": describedBy } : {}),
+      }),
+      EditorState.changeFilter.of((t) => {
+        if (!t.docChanged || fitsSource(t.newDoc.toString())) return true;
+        queueMicrotask(() => onLimitRef.current());
+        return false;
+      }),
+    ],
+    [describedBy],
+  );
   const pendingSelectionRef = useRef(selectionRef?.current ?? null);
   const pendingFocusOriginRef = useRef(focusOriginRef?.current ?? null);
   useEffect(() => {
@@ -96,14 +111,7 @@ export default function Editor({
           );
         }
       }}
-      extensions={[
-        ...extensions,
-        EditorState.changeFilter.of((t) => {
-          if (!t.docChanged || fitsSource(t.newDoc.toString())) return true;
-          queueMicrotask(onLimit);
-          return false;
-        }),
-      ]}
+      extensions={extensions}
     />
   );
 }
