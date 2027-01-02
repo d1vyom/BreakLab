@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { execute } from "../runner/engine";
 import { exportCase, MAX_IMPORT_BYTES, parseImportedCase } from "./exportCase";
+import { checkTest } from "./roles";
 
 const signal = new AbortController().signal;
 const search = catalog.find((l) => l.id === "stale-search")!;
@@ -72,4 +73,49 @@ test("a reference that cannot replay gives no export", async () => {
   };
 
   await expect(exportCase(lab, accepted, signal, execute)).rejects.toThrow();
+});
+
+test("supplied states and answers cannot control a later grade", async () => {
+  const lab = catalog.find((l) => l.id === "vanishing-cart")!;
+  const { actions } = lab.fixtures.find((f) => f.id === "twice")!;
+  // The reference keeps 2 notebooks and the original keeps 0. The file claims 9.
+  const forged = { cart: { notebook: 9, pencil: 9 }, saved: { notebook: 9, pencil: 9 } };
+  const imported = parseImportedCase(
+    lab,
+    JSON.stringify({
+      id: "forged",
+      actions,
+      expected: actions.map(() => forged),
+      field: "cart.pencil",
+      value: "9",
+      event: 1,
+      passed: true,
+      reference: lab.original,
+    }),
+  );
+  expect(imported).toEqual(actions);
+
+  const grade = (value: string) =>
+    checkTest(
+      lab,
+      { actions: imported, field: "cart.notebook", value },
+      signal,
+      execute,
+    );
+  expect(await grade("9")).toMatchObject({ passed: false, reference: 2 });
+  expect(await grade("2")).toMatchObject({
+    passed: true,
+    original: 0,
+    reference: 2,
+  });
+});
+
+test("parseImportedCase rejects expectations smuggled into a step", () => {
+  const [first, ...rest] = cart.fixtures[0].actions;
+  expect(() =>
+    parseImportedCase(
+      cart,
+      JSON.stringify({ actions: [{ ...first, expected: {} }, ...rest] }),
+    ),
+  ).toThrow("Invalid event 1");
 });

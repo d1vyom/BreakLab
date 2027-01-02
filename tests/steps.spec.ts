@@ -208,3 +208,64 @@ test.describe("duplicate a step", () => {
     await expect(page.getByRole("button", { name: /^Duplicate step/ })).toHaveCount(0);
   });
 });
+
+test("imported snapshots need a new expectation and grade against the reference", async ({ page }) => {
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const add = async (label: string) => {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  };
+  const expected = page.getByLabel("Expected value");
+  const result = page.getByRole("region", { name: "Final value comparison" });
+
+  // Leave an old expectation and a graded result behind before importing.
+  await add("Add pencil");
+  await expected.fill("9");
+  await button(page, "Check test").click();
+  await expect(result).toBeVisible();
+
+  const forged = { cart: { notebook: 9, pencil: 9 }, saved: { notebook: 9, pencil: 9 } };
+  const actions = [
+    { type: "add", sku: "notebook" },
+    { type: "add", sku: "notebook" },
+    { type: "reload" },
+  ];
+  await page.getByLabel("Import test case JSON").setInputFiles({
+    name: "forged.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        actions,
+        expected: actions.map(() => forged),
+        field: "cart.pencil",
+        value: "9",
+        event: 1,
+      }),
+    ),
+  });
+
+  await expect(page.locator('ol[class*="steps"] li')).toHaveText([
+    "1. Add notebook",
+    "2. Add notebook",
+    "3. Reload shop",
+  ]);
+  await expect(page.getByText(/Imported 3 steps/)).toBeVisible();
+  await expect(expected).toHaveValue("");
+  await expect(expected).toBeFocused();
+  await expect(page.getByRole("combobox", { name: /^Event/ })).toHaveValue("3");
+  await expect(page.getByRole("combobox", { name: /^Field/ })).toHaveValue("cart.notebook");
+  await expect(result).toHaveCount(0);
+
+  // A blank answer is not submitted.
+  await button(page, "Check test").click();
+  expect(await expected.evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
+  await expect(result).toHaveCount(0);
+
+  await expected.fill("9");
+  await button(page, "Check test").click();
+  await expect(page.getByText("Original 0, reference 2. Expected value must match the reference.")).toBeVisible();
+
+  await expected.fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText("Original 0, reference 2. Regression caught.")).toBeVisible();
+});
