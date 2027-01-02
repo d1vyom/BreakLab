@@ -262,6 +262,15 @@ export function editSource(p: Progress, source: string): Progress {
       };
 }
 
+/** What is known about the exact code in the Developer draft. */
+export function draftCheck(lab: Lab, p: Progress): string {
+  // Editing the draft and accepting another test both take this credit back.
+  if (p.earned.developer) return "This code has passed every check.";
+  if (p.source === lab.original)
+    return "This is the original code. You have not changed it yet.";
+  return "This draft has no passing result. Run checks to test it.";
+}
+
 // Keep unresolved edits local to this tab until the learner chooses a version.
 const conflicts = new Map<string, Progress>();
 function controller(lab: Lab, role: Role) {
