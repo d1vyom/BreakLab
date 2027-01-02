@@ -54,6 +54,36 @@ describe("policy drift check", () => {
     ).toBe(0);
   });
 
+  it("ignores reordered events while reporting an added workflow path", () => {
+    const { status, output } = check(
+      live({
+        ...scope([workflow, ".github/workflows/checks.yml"]),
+        ...events("push", "workflow_run", "pull_request_target"),
+      }),
+    );
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- conditions.workflow_path.include",
+    ]);
+    expect(output).toContain(
+      `live:       [".github/workflows/checks.yml","${workflow}"]\n`,
+    );
+  });
+
+  it("reports a removed workflow path while ignoring event order", () => {
+    const { status, output } = check(
+      live({
+        ...scope([]),
+        ...events("workflow_run", "push", "pull_request_target"),
+      }),
+    );
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- conditions.workflow_path.include",
+    ]);
+    expect(output).toContain("live:       []\n");
+  });
+
   it("ignores the order of keys and entries in other rules", () => {
     const actors = (...allowed_actors: object[]) => ({
       ...payload,
