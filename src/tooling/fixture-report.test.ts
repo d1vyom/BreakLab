@@ -562,10 +562,14 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id, undefined, { format: "markdown" })).toEqual({
     status: 0,
     output: expected,
