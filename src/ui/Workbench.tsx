@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  Copy,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -44,7 +45,7 @@ import {
   type TestComparison,
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
-import { Tabs, Count, Diff, next, title, link } from "./App";
+import { Tabs, Count, Diff, next, title, link, roleUrl } from "./App";
 import { Simulation, Evidence, SnapshotControls } from "./Simulation";
 import { Steps } from "./Steps";
 import { undoLastEvent } from "./undoTrace";
@@ -112,6 +113,16 @@ export function Workbench({
   const expectedErrorId = useId();
   const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
+  const [shareNotice, setShareNotice] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const directUrl = roleUrl(lab, role);
+  const shareTargetRef = useRef(directUrl);
+  shareTargetRef.current = directUrl;
+  useEffect(() => {
+    setShareNotice(null);
+  }, [lab.id, role]);
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
@@ -426,6 +437,30 @@ export function Workbench({
   function jump(id: string) {
     document.getElementById(id)?.focus();
   }
+  async function copyRoleLink() {
+    const url = roleUrl(lab, role);
+    if (!navigator.clipboard?.writeText) {
+      setShareNotice({
+        ok: false,
+        message: `Clipboard unavailable. Copy this link manually: ${url}`,
+      });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (shareTargetRef.current !== url) return;
+      setShareNotice({
+        ok: true,
+        message: `Copied link for ${title(role)} (${lab.title}).`,
+      });
+    } catch {
+      if (shareTargetRef.current !== url) return;
+      setShareNotice({
+        ok: false,
+        message: `Could not copy automatically. Copy this link manually: ${url}`,
+      });
+    }
+  }
   return (
     <>
       <div className={s.bar}>
@@ -472,7 +507,7 @@ export function Workbench({
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
-     <p className={s.meta} role="group" aria-label="Lab metadata">
+      <p className={s.meta} role="group" aria-label="Lab metadata">
         <span>Revision {lab.revision}</span>
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
@@ -481,6 +516,22 @@ export function Workbench({
           Lab ID: <code>{lab.id}</code>
         </span>
       </p>
+      <div className={s.actions}>
+        <button type="button" onClick={() => void copyRoleLink()}>
+          <Copy aria-hidden="true" />
+          Copy role link
+        </button>
+        <span>
+          Share link: <code>{directUrl}</code>
+        </span>
+      </div>
+      <div aria-live="polite">
+        {shareNotice && (
+          <p className={shareNotice.ok ? s.pass : s.error}>
+            {shareNotice.message}
+          </p>
+        )}
+      </div>
 
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
@@ -640,6 +691,7 @@ export function Workbench({
                   <Steps
                     lab={lab}
                     test={p.test}
+                    accepted={p.accepted}
                     edit={(test) => edit({ test })}
                     copy={trace.length ? trace : p.traces.detective}
                     example={example}

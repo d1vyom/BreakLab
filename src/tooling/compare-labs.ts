@@ -16,8 +16,8 @@ import { eventOffset, expectation, type Assertion } from "../grading/roles";
 import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--audit] [--assertion <file>] [--json]\n" +
-  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--audit] [--assertion <file>] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--outcomes] [--audit] [--assertion <file>] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--outcomes] [--audit] [--assertion <file>] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -36,6 +36,16 @@ type Outcome = "pass" | { failStep: number };
 export type OriginalAudit =
   { outcomes: Record<string, Outcome> } | { error: string };
 
+/** A declared outcome that is pass in one revision and a failure in the other. */
+export interface OutcomeFlip {
+  fixture: string;
+  variant: string;
+  /** For a patch, its verdict in the later revision. */
+  role: "original" | "approved" | "rejected";
+  before: Outcome;
+  after: Outcome;
+}
+
 export interface AssertionCheck {
   field: string;
   /** The one-based event that the Tester reads for this assertion. */
@@ -53,6 +63,8 @@ export interface LabComparison {
   presentation: string[];
   /** The number of changes in every evidence section. Only with --sections. */
   sections?: Record<Area, number>;
+  /** Metadata from fixtures.json, no code was run. Only with --outcomes. */
+  declaredOutcomeFlips?: OutcomeFlip[];
   /** Runs the code of both labs. Only with --audit. */
   originalAudit?: { before: OriginalAudit; after: OriginalAudit };
   /** One earlier Tester assertion. Only with --assertion. */
@@ -331,6 +343,57 @@ export function countSections(evidence: Change[]) {
   ) as Record<Area, number>;
 }
 
+const readOutcome = (
+  outcome: Lab["fixtures"][number]["outcomes"][string],
+): Outcome => (outcome === "pass" ? "pass" : { failStep: outcome.step });
+
+const outcomeText = (outcome: Outcome) =>
+  outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
+
+/**
+ * Lists the declared outcomes that changed from pass to fail or the reverse.
+ * A fixture or patch that only one revision has is already listed as evidence.
+ */
+export function flippedOutcomes(before: Lab, after: Lab): OutcomeFlip[] {
+  const variants = [
+    { id: "original", role: "original" as const },
+    ...after.candidates.map(({ id, approve }) => ({
+      id,
+      role: approve ? ("approved" as const) : ("rejected" as const),
+    })),
+  ];
+  return pair(before.fixtures, after.fixtures, (f) => f.id).kept.flatMap(
+    (fixture) =>
+      variants.flatMap(({ id, role }) => {
+        if (!Object.hasOwn(fixture.before.outcomes, id)) return [];
+        const old = fixture.before.outcomes[id];
+        const next = fixture.after.outcomes[id];
+        if ((old === "pass") === (next === "pass")) return [];
+        return {
+          fixture: fixture.name,
+          variant: id,
+          role,
+          before: readOutcome(old),
+          after: readOutcome(next),
+        };
+      }),
+  );
+}
+
+function formatFlips(flips: OutcomeFlip[]) {
+  return [
+    "Declared outcomes that changed between pass and fail",
+    "This is metadata from fixtures.json. No code was run, so use npm run report for the audit.",
+    ...(flips.length
+      ? flips.map(
+          ({ fixture, variant, role, before, after }) =>
+            `- ${fixture}, ${role === "original" ? role : `${role} patch ${variant}`}: ${outcomeText(before)} -> ${outcomeText(after)}`,
+        )
+      : ["- none"]),
+    "",
+  ];
+}
+
 /** Runs the usual audit, which proves the declared outcomes of the original. */
 export async function auditOriginal(lab: Lab): Promise<OriginalAudit> {
   try {
@@ -340,9 +403,9 @@ export async function auditOriginal(lab: Lab): Promise<OriginalAudit> {
   }
   return {
     outcomes: Object.fromEntries(
-      lab.fixtures.map(({ id, outcomes: { original } }) => [
+      lab.fixtures.map(({ id, outcomes }) => [
         id,
-        original === "pass" ? "pass" : { failStep: original.step },
+        readOutcome(outcomes.original),
       ]),
     ),
   };
@@ -352,8 +415,7 @@ function formatAudit(results: NonNullable<LabComparison["originalAudit"]>) {
   const text = (result: OriginalAudit, fixture: string) => {
     if ("error" in result) return "audit failed";
     if (!Object.hasOwn(result.outcomes, fixture)) return "no such fixture";
-    const outcome = result.outcomes[fixture];
-    return outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
+    return outcomeText(result.outcomes[fixture]);
   };
   const sides = [results.before, results.after];
   const fixtures = new Set(
@@ -383,6 +445,7 @@ function format({
   evidence,
   presentation,
   sections,
+  declaredOutcomeFlips,
   originalAudit,
   assertion,
 }: LabComparison) {
@@ -425,6 +488,7 @@ function format({
         ]
       : []),
     "",
+    ...(declaredOutcomeFlips ? formatFlips(declaredOutcomeFlips) : []),
     ...(originalAudit ? formatAudit(originalAudit) : []),
     "Wording, labels, credits and order",
     ...(presentation.length
@@ -528,6 +592,7 @@ function read(args: string[], cwd: string) {
   let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
+  let outcomes: boolean | undefined;
   let withAudit: boolean | undefined;
   let assertion: string | undefined;
   try {
@@ -538,12 +603,13 @@ function read(args: string[], cwd: string) {
         json: { type: "boolean" },
         refs: { type: "boolean" },
         sections: { type: "boolean" },
+        outcomes: { type: "boolean" },
         audit: { type: "boolean" },
         assertion: { type: "string" },
       },
     });
     names = positionals;
-    ({ json, refs, sections, audit: withAudit, assertion } = values);
+    ({ json, refs, sections, outcomes, audit: withAudit, assertion } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
@@ -555,6 +621,8 @@ function read(args: string[], cwd: string) {
   const after = refs ? loadRef("after", to, id, cwd) : load("after", to);
   const comparison = compareLabs(before, after);
   if (sections) comparison.sections = countSections(comparison.evidence);
+  if (outcomes)
+    comparison.declaredOutcomeFlips = flippedOutcomes(before, after);
   if (assertion !== undefined)
     comparison.assertion = checkAssertion(
       before,
