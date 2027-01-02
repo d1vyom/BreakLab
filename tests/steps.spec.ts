@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 
 const button = (page: Page, name: string) =>
@@ -275,4 +276,61 @@ test("Tester names the step that the expected value is checked after", async ({
   await event.selectOption({ label: "After step 2" });
   await button(page, "Remove step 2").click();
   await expect(note).toHaveText("Checked after step 1: Add pencil");
+});
+
+test("Tester headings tell the scratch slot, current draft and accepted case apart", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const task = page.getByRole("region", { name: "Write a regression test" });
+  const headings = task.getByRole("heading", { level: 3 });
+  const rows = task.getByRole("listitem");
+  const pending = ["Scratch slot", "Current draft"];
+
+  // There is no accepted case yet, so nothing claims that there is one.
+  await expect(headings).toHaveText(pending);
+  await expect(
+    task.getByText(
+      "Build a sequence that fails on the original and passes on the reference. Assert the final value.",
+    ),
+  ).toBeVisible();
+
+  await button(page, "Load example").click();
+  const example = await rows.allInnerTexts();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(task.getByRole("status")).toContainText("Regression caught");
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+  const accepted = task.getByText(
+    `${example.length} actions, used by the Developer checks`,
+  );
+  await expect(accepted).toBeVisible();
+
+  // The names describe the place, so a swap moves the work, not the headings.
+  await button(page, "Swap with scratch slot").click();
+  await expect(rows).toHaveCount(0);
+  await button(page, "Add step").click();
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+  await expect(
+    task.getByText(`Scratch slot: ${example.length} actions`),
+  ).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await expect(accepted).toBeVisible();
+
+  expect(
+    (await new AxeBuilder({ page }).include("#Task").analyze()).violations,
+  ).toEqual([]);
+
+  await button(page, "Swap with scratch slot").click();
+  await expect(rows).toHaveText(example);
+  await expect(headings).toHaveText([...pending, "Accepted case"]);
+
+  // Only Tester has these parts.
+  await page.goto("/#/lab/vanishing-cart/developer");
+  await expect(
+    page.getByRole("heading", { name: "Fix the JavaScript" }),
+  ).toBeVisible();
+  await expect(page.locator("#Task h3")).toHaveCount(0);
 });

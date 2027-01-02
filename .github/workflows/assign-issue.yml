@@ -5,7 +5,6 @@ on:
     types: [created]
   schedule:
     - cron: '23 * * * *'
-  workflow_dispatch:
 
 permissions: {}
 
@@ -40,26 +39,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node src/tooling/assign-issue.ts
-
-  # Started by hand from the Actions tab. Its token can't change issues.
-  preview-expiry:
-    if: github.repository == 'd1vyom/BreakLab' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - name: Preview expired claims
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node src/tooling/preview-expiry.ts

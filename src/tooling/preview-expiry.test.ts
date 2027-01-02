@@ -90,7 +90,7 @@ const numbers = Object.keys(claims).map(Number);
 
 function setup() {
   return {
-    listClaimableIssues: async () => numbers.map((number) => issue(number)),
+    listClaimableIssues: async () => numbers.map((number) => issue(number)).reverse(),
     getIssue: async (number) => issue(number, true),
     listComments: async (number) => comments(number),
     listEvents: async (number) => events(number),
@@ -149,6 +149,21 @@ describe("previewing expired claims", () => {
       decisions.filter((d) => d.release).map((d) => [d.issue, d.login]),
     ).toEqual(released);
     expect(problems).toEqual(["#8: Error: GitHub lookup failed"]);
+  });
+
+  it("leaves the same claims for a later run as the live sweep", async () => {
+    const live = setup();
+    await expect(expireAssignments(live, now, 1)).rejects.toThrow("#8");
+    expect(live.unassign.mock.calls).toEqual([[1, "Learner"]]);
+
+    const { decisions } = await previewExpirations(setup(), now, 1);
+    expect(decisions.filter((d) => d.release).map((d) => d.issue)).toEqual([1]);
+    expect(decisions).toContainEqual({
+      issue: 10,
+      login: "Learner",
+      release: false,
+      reason: "expired, but one run releases at most 1 claim(s)",
+    });
   });
 
   it("never unassigns or comments, even when it is given the means to", async () => {
