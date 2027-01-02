@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ACTIONS, validateActions, type Lab } from "../content";
+import { MAX_ACTIONS, validateActions, type Lab } from "../content/decode";
 import { run } from "../runner/client";
 import type { Action } from "../runner/engine";
 import { replay, type Assertion } from "./roles";

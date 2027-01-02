@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
+import { markdownTable, report, reportAll, type FixtureReportJson } from "./fixture-report";
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -655,6 +655,192 @@ Informational (identical candidate pass/fail patterns):
   expect(focused.output).not.toContain("| boundary |");
   expect(focused.output).toContain("- lower: below, change");
 });
+
+test("reportAll summarizes synthetic passing and failing labs and matches individual audits", async () => {
+  const passingLab = structuredClone(coupon);
+  const failingLab = structuredClone(coupon);
+  failingLab.id = "broken-coupon";
+  failingLab.candidates[0].source = failingLab.reference;
+
+  const singlePass = await report(passingLab.id, [passingLab]);
+  const singleFail = await report(failingLab.id, [failingLab]);
+  expect(singlePass.status).toBe(0);
+  expect(singleFail.status).toBe(1);
+
+  const allPass = await reportAll([passingLab], { format: "json" });
+  expect(allPass.status).toBe(0);
+  expect(JSON.parse(allPass.output)).toEqual({
+    overall: "pass",
+    summary: {
+      totalLabs: 1,
+      passedLabs: 1,
+      failedLabs: 0,
+      totalFixtures: passingLab.fixtures.length,
+      totalCandidates: passingLab.candidates.length,
+      totalUnreferencedFiles: 0,
+    },
+    labs: [
+      {
+        labId: passingLab.id,
+        status: "pass",
+        fixtures: passingLab.fixtures.length,
+        candidates: passingLab.candidates.length,
+        variants: 2 + passingLab.candidates.length,
+        unreferencedFiles: 0,
+      },
+    ],
+  });
+
+  const mixedText = await reportAll([passingLab, failingLab]);
+  expect(mixedText.status).toBe(1);
+  expect(mixedText.output).toContain("Catalog audit: 2 labs (1 passed, 1 failed)");
+  expect(mixedText.output).toContain("Overall: FAIL (1/2 labs,");
+  expect(mixedText.output).toContain(singleFail.output);
+
+  const mixedJson = await reportAll([passingLab, failingLab], { format: "json" });
+  expect(mixedJson.status).toBe(1);
+  const parsed = JSON.parse(mixedJson.output);
+  expect(parsed.overall).toBe("fail");
+  expect(parsed.summary.passedLabs).toBe(1);
+  expect(parsed.summary.failedLabs).toBe(1);
+  expect(parsed.labs[1]).toMatchObject({
+    labId: "broken-coupon",
+    status: "fail",
+    error: singleFail.output,
+  });
+
+  // A malformed lab path (file where a directory is expected) records that lab's failure and continues.
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-malformed-dir-"));
+  try {
+    const malformedLab = structuredClone(coupon);
+    malformedLab.id = "not-a-directory";
+    writeFileSync(join(tempRoot, "not-a-directory"), "not a dir");
+    const resilient = await reportAll([malformedLab, passingLab], { format: "json" }, tempRoot);
+    expect(resilient.status).toBe(1);
+    const resParsed = JSON.parse(resilient.output);
+    expect(resParsed.summary.passedLabs).toBe(1);
+    expect(resParsed.summary.failedLabs).toBe(1);
+    expect(resParsed.labs[0].status).toBe("fail");
+    expect(resParsed.labs[1]).toMatchObject({ labId: passingLab.id, status: "pass" });
+
+    // A failing lab still preserves its unreferencedFiles count in both lab summary and catalog totals.
+    const abandonedLabDir = join(tempRoot, failingLab.id);
+    cpSync(join("labs", coupon.id), abandonedLabDir, { recursive: true });
+    writeFileSync(join(abandonedLabDir, "abandoned.js"), "// unused");
+    const withUnref = await reportAll([passingLab, failingLab], { format: "json" }, tempRoot);
+    expect(withUnref.status).toBe(1);
+    const unrefParsed = JSON.parse(withUnref.output);
+    expect(unrefParsed.summary.totalUnreferencedFiles).toBe(1);
+    expect(unrefParsed.labs[1]).toMatchObject({
+      labId: failingLab.id,
+      status: "fail",
+      unreferencedFiles: 1,
+    });
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+
+  // Empty catalog returns structured JSON when format is "json".
+  const emptyJson = await reportAll([], { format: "json" });
+  expect(emptyJson.status).toBe(1);
+  expect(JSON.parse(emptyJson.output)).toEqual({
+    overall: "fail",
+    summary: {
+      totalLabs: 0,
+      passedLabs: 0,
+      failedLabs: 0,
+      totalFixtures: 0,
+      totalCandidates: 0,
+      totalUnreferencedFiles: 0,
+    },
+    labs: [],
+  });
+  expect(await reportAll([])).toEqual({ status: 1, output: "No labs found in catalog." });
+
+  // Disk-backed reportAll isolates per-lab decode errors and continues auditing remaining valid labs.
+  const catalogTemp = mkdtempSync(join(tmpdir(), "breaklab-decode-isolation-"));
+  try {
+    const brokenDir = join(catalogTemp, "a-broken");
+    cpSync(join("labs", coupon.id), brokenDir, { recursive: true });
+    writeFileSync(join(brokenDir, "manifest.json"), "{ invalid");
+    cpSync(join("labs", coupon.id), join(catalogTemp, coupon.id), { recursive: true });
+
+    const isolated = await reportAll(undefined, { format: "json" }, catalogTemp);
+    expect(isolated.status).toBe(1);
+    const isolatedParsed = JSON.parse(isolated.output);
+    expect(isolatedParsed.overall).toBe("fail");
+    expect(isolatedParsed.summary.totalLabs).toBe(2);
+    expect(isolatedParsed.summary.passedLabs).toBe(1);
+    expect(isolatedParsed.summary.failedLabs).toBe(1);
+    expect(isolatedParsed.labs[0]).toMatchObject({ labId: "a-broken", status: "fail" });
+    expect(isolatedParsed.labs[0].error).toContain("invalid JSON");
+    expect(isolatedParsed.labs[1]).toMatchObject({ labId: coupon.id, status: "pass" });
+  } finally {
+    rmSync(catalogTemp, { recursive: true, force: true });
+  }
+});
+
+test("the CLI supports --all in text and json modes and rejects incompatible combinations", () => {
+  const text = spawnSync(process.execPath, ["src/tooling/cli.ts", "--all"], {
+    encoding: "utf8",
+  });
+  expect(text.status).toBe(0);
+  expect(text.stderr).toBe("");
+  expect(text.stdout).toContain(`Catalog audit: ${catalog.length} labs (${catalog.length} passed, 0 failed)`);
+  expect(text.stdout).toContain("Overall: PASS");
+
+  const json = spawnSync(process.execPath, ["src/tooling/cli.ts", "--all", "--json"], {
+    encoding: "utf8",
+  });
+  expect(json.status).toBe(0);
+  expect(json.stderr).toBe("");
+  const parsed = JSON.parse(json.stdout);
+  expect(parsed.overall).toBe("pass");
+  expect(parsed.summary.totalLabs).toBe(catalog.length);
+  expect(parsed.labs.map((entry: { labId: string }) => entry.labId)).toEqual(
+    catalog.map((lab) => lab.id),
+  );
+
+  for (const badArgs of [
+    ["--all", coupon.id],
+    ["--all", "--folder", "labs/coupon-boundary"],
+    ["--all", "--fixture", "below"],
+    ["--all", "--pairs"],
+    ["--all", "--titles"],
+    ["--all", "--group-failures"],
+  ]) {
+    const res = spawnSync(process.execPath, ["src/tooling/cli.ts", ...badArgs], {
+      encoding: "utf8",
+    });
+    expect(res.status).toBe(1);
+    expect(res.stdout).toBe("");
+    expect(res.stderr).toContain("--all audits the whole catalog");
+  }
+
+  // End-to-end --all isolates a broken lab JSON instead of aborting on module import.
+  const brokenRoot = mkdtempSync(join(tmpdir(), "breaklab-all-broken-catalog-"));
+  try {
+    for (const path of ["src", "labs", "package.json", "tsconfig.json"])
+      cpSync(path, join(brokenRoot, path), { recursive: true });
+    symlinkSync(join(process.cwd(), "node_modules"), join(brokenRoot, "node_modules"), "junction");
+    writeFileSync(join(brokenRoot, "labs", "coupon-boundary", "manifest.json"), "{");
+    const brokenAll = spawnSync(process.execPath, ["src/tooling/cli.ts", "--all", "--json"], {
+      cwd: brokenRoot,
+      encoding: "utf8",
+    });
+    expect(brokenAll.status).toBe(1);
+    expect(brokenAll.stderr).toBe("");
+    const brokenParsed = JSON.parse(brokenAll.stdout);
+    expect(brokenParsed.overall).toBe("fail");
+    expect(brokenParsed.summary.failedLabs).toBe(1);
+    expect(brokenParsed.summary.passedLabs).toBe(catalog.length - 1);
+    const failedEntry = brokenParsed.labs.find((e: { labId: string }) => e.labId === "coupon-boundary");
+    expect(failedEntry.status).toBe("fail");
+    expect(failedEntry.error).toContain("invalid JSON");
+  } finally {
+    rmSync(brokenRoot, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("Markdown table escapes cell content without introducing extra rows or columns", () => {
   expect(
