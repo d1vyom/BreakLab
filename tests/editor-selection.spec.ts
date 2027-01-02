@@ -274,12 +274,20 @@ test("preserves selection and respects user focus while the lazy editor is loadi
   await page.goto(devUrl, { waitUntil: "domcontentloaded" });
   const cm = page.locator(codeMirrorSelector);
   const textarea = page.locator(textareaSelector);
-  const loading = page.getByText("Loading editor…");
+  const loading = page.getByText("Loading Code editor…");
+  const modeLoading = page.getByText("Editor mode: Code editor · Loading…");
+  const modeReady = page.getByText("Editor mode: Code editor · Ready");
+  const modePlain = page.getByText("Editor mode: Plain text");
+  const busyRegion = page.locator('[aria-busy="true"]');
   await expect(loading).toBeVisible();
+  await expect(modeLoading).toBeVisible();
+  await expect(busyRegion).toHaveCount(1);
 
   try {
     // Switch to plain text before CodeMirror loads and set a mid-file selection.
     await button(page, "Plain text").click();
+    await expect(modePlain).toBeVisible();
+    await expect(busyRegion).toHaveCount(0);
     await textarea.fill(draft);
     await textarea.evaluate(
       (el: HTMLTextAreaElement, range: [number, number]) => {
@@ -292,7 +300,11 @@ test("preserves selection and respects user focus while the lazy editor is loadi
     // Switching to CodeMirror and back before it loads must preserve the selection.
     await button(page, "Code editor").click();
     await expect(loading).toBeVisible();
+    await expect(modeLoading).toBeVisible();
+    await expect(busyRegion).toHaveCount(1);
     await button(page, "Plain text").click();
+    await expect(modePlain).toBeVisible();
+    await expect(busyRegion).toHaveCount(0);
     await expect(textarea).toBeFocused();
     expect(
       await textarea.evaluate((el: HTMLTextAreaElement) => [
@@ -304,17 +316,21 @@ test("preserves selection and respects user focus while the lazy editor is loadi
     // Switching to CodeMirror and focusing another control before it loads must not steal focus.
     await button(page, "Code editor").click();
     await expect(loading).toBeVisible();
+    await expect(modeLoading).toBeVisible();
     const hint = button(page, "Reveal hint 1 of 3");
     await hint.focus();
     await expect(hint).toBeFocused();
 
     release();
     await expect(cm).toBeVisible();
+    await expect(modeReady).toBeVisible();
+    await expect(busyRegion).toHaveCount(0);
     await expect(hint).toBeFocused();
     await expect(cm).not.toBeFocused();
 
     // The selection was still restored inside CodeMirror.
     await button(page, "Plain text").click();
+    await expect(modePlain).toBeVisible();
     await expect(textarea).toBeFocused();
     expect(
       await textarea.evaluate((el: HTMLTextAreaElement) => [
@@ -322,6 +338,85 @@ test("preserves selection and respects user focus while the lazy editor is loadi
         el.selectionEnd,
       ]),
     ).toEqual([start, end]);
+  } finally {
+    release();
+  }
+});
+
+test("moves focus into CodeMirror with restored selection when staying on the toggle during delayed load", async ({
+  page,
+}) => {
+  const draft = [
+    "function step(state, action) {",
+    "  const next = state;",
+    "  return next;",
+    "}",
+  ].join("\n");
+  const start = draft.indexOf("next");
+  const end = start + "next".length;
+
+  await page.setViewportSize({ width: 375, height: 800 });
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/Editor-*.js", async (route) => {
+    await gate;
+    await route.continue();
+  });
+
+  await page.goto(devUrl, { waitUntil: "domcontentloaded" });
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const modeLoading = page.getByText("Editor mode: Code editor · Loading…");
+  const modeReady = page.getByText("Editor mode: Code editor · Ready");
+  const modePlain = page.getByText("Editor mode: Plain text");
+  const busyRegion = page.locator('[aria-busy="true"]');
+
+  try {
+    await expect(modeLoading).toBeVisible();
+    await expect(busyRegion).toHaveCount(1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+
+    await button(page, "Plain text").click();
+    await expect(modePlain).toBeVisible();
+    await expect(busyRegion).toHaveCount(0);
+    await textarea.fill(draft);
+    await textarea.evaluate(
+      (el: HTMLTextAreaElement, range: [number, number]) => {
+        el.focus();
+        el.setSelectionRange(range[0], range[1]);
+      },
+      [start, end] as [number, number],
+    );
+
+    const codeEditorButton = button(page, "Code editor");
+    await codeEditorButton.focus();
+    await codeEditorButton.press("Enter");
+    await expect(modeLoading).toBeVisible();
+    await expect(busyRegion).toHaveCount(1);
+    await expect(button(page, "Plain text")).toBeFocused();
+
+    release();
+    await expect(cm).toBeVisible();
+    await expect(modeReady).toBeVisible();
+    await expect(busyRegion).toHaveCount(0);
+    await expect(cm).toBeFocused();
+
+    await page.keyboard.type("updated");
+    expect(await readCodeMirrorText(page)).toBe(
+      draft.slice(0, start) + "updated" + draft.slice(end),
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
   } finally {
     release();
   }

@@ -40,7 +40,7 @@ export function restoreEditorSelection(
   const text = view.state.doc.toString();
   const anchor = clampOffset(text, selection.anchor);
   const head = clampOffset(text, selection.head);
-  view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+  view.dispatch({ selection: { anchor, head }, scrollIntoView: focus });
   if (focus) view.focus();
 }
 
@@ -65,6 +65,8 @@ export default function Editor({
   selectionRef,
   captureSelectionRef,
   focusOriginRef,
+  onReady,
+  onUnmount,
 }: {
   value: string;
   onChange: (s: string) => void;
@@ -72,6 +74,8 @@ export default function Editor({
   selectionRef?: RefObject<DraftSelection | null>;
   captureSelectionRef?: RefObject<(() => DraftSelection | null) | null>;
   focusOriginRef?: RefObject<Element | null>;
+  onReady?: () => void;
+  onUnmount?: () => void;
 }) {
   const pendingSelectionRef = useRef(selectionRef?.current ?? null);
   const pendingFocusOriginRef = useRef(focusOriginRef?.current ?? null);
@@ -79,6 +83,12 @@ export default function Editor({
     if (selectionRef) selectionRef.current = null;
     if (focusOriginRef) focusOriginRef.current = null;
   }, [selectionRef, focusOriginRef]);
+  useEffect(() => {
+    return () => {
+      if (captureSelectionRef) captureSelectionRef.current = null;
+      onUnmount?.();
+    };
+  }, [captureSelectionRef, onUnmount]);
   return (
     <CodeMirror
       indentWithTab={false}
@@ -95,6 +105,7 @@ export default function Editor({
             shouldRestoreFocus(view, pendingFocusOriginRef.current),
           );
         }
+        onReady?.();
       }}
       extensions={[
         ...extensions,

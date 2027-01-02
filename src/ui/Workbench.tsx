@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -97,6 +98,7 @@ export function Workbench({
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
   const [plain, setPlain] = useState(prefersPlainText),
+    [editorReady, setEditorReady] = useState(false),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
@@ -113,6 +115,14 @@ export function Workbench({
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
+  const handleEditorReady = useCallback(() => setEditorReady(true), []);
+  const handleEditorUnmount = useCallback(() => setEditorReady(false), []);
+  const editorLoading = !plain && !editorReady;
+  const editorModeStatus = plain
+    ? "Editor mode: Plain text"
+    : editorReady
+      ? "Editor mode: Code editor · Ready"
+      : "Editor mode: Code editor · Loading…";
   useLayoutEffect(() => {
     if (!plain || !pendingSelectionRef.current || !textareaRef.current) return;
     const el = textareaRef.current;
@@ -141,6 +151,7 @@ export function Workbench({
         captureSelectionRef.current = null;
       }
     }
+    setEditorReady(false);
     setPlain(!plain);
     savePlainText(!plain);
   }
@@ -841,16 +852,28 @@ export function Workbench({
                   stale={results.length > 0 && results[0].source !== p.source}
                 />
                 <div className={s.bar}>
-                  <small>
-                    Escape then Tab to leave the editor. Draft size:{" "}
-                    {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
-                    (16 KiB limit).
-                  </small>
-                  <button onClick={toggleEditorMode}>
+                  <div className={s.editorMeta}>
+                    <span
+                      className={s.editorMode}
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
+                      {editorModeStatus}
+                    </span>
+                    <small>
+                      Escape then Tab to leave the editor. Draft size:{" "}
+                      {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
+                      (16 KiB limit).
+                    </small>
+                  </div>
+                  <button type="button" onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div
+                  className={s.editor}
+                  aria-busy={editorLoading || undefined}
+                >
                   {plain ? (
                     <textarea
                       ref={textareaRef}
@@ -861,7 +884,17 @@ export function Workbench({
                       onChange={(e) => changeSource(e.target.value)}
                     />
                   ) : (
-                    <Suspense fallback={<p>Loading editor…</p>}>
+                    <Suspense
+                      fallback={
+                        <div className={s.editorLoading}>
+                          <p>Loading Code editor…</p>
+                          <small>
+                            Code editor is selected. Switch to Plain text to
+                            edit right away.
+                          </small>
+                        </div>
+                      }
+                    >
                       <Editor
                         value={p.source}
                         onChange={changeSource}
@@ -871,6 +904,8 @@ export function Workbench({
                         selectionRef={pendingSelectionRef}
                         captureSelectionRef={captureSelectionRef}
                         focusOriginRef={focusOriginRef}
+                        onReady={handleEditorReady}
+                        onUnmount={handleEditorUnmount}
                       />
                     </Suspense>
                   )}

@@ -941,3 +941,31 @@ pre {
   margin: 8px 0 4px;
   font-weight: 600;
 }
+.editorMeta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.editorMode {
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 24px;
+  background: #d6eee4;
+  color: #105447;
+  font-size: 13px;
+  font-weight: 600;
+}
+.editorLoading {
+  min-height: 180px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  background: #f8fbf8;
+}
+.editorLoading p {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
