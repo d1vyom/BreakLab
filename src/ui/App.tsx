@@ -132,6 +132,7 @@ function recentLab() {
 
 const difficulties = ["All", ...new Set(labs.map((l) => l.difficulty))];
 const completions = ["All", "Not started", "In progress", "Completed"];
+const topics = ["All", ...new Set(labs.map((l) => l.concept).sort())];
 function completion(lab: Lab) {
   const p = load(lab);
   const earned = roles.filter((role) => p.earned[role]).length;
@@ -169,6 +170,7 @@ function directoryHash(filters: {
   difficulty: string;
   search: string;
   completion: string;
+  topic: string;
 }) {
   const params = new URLSearchParams();
   if (filters.search) params.set("search", filters.search);
@@ -176,12 +178,13 @@ function directoryHash(filters: {
     params.set("difficulty", filters.difficulty);
   if (filters.completion !== "All")
     params.set("completion", filters.completion);
+  if (filters.topic !== "All") params.set("topic", filters.topic);
   const query = params.toString();
   return query ? "#/labs?" + query : "#/labs";
 }
 
 function savedFilters() {
-  let { difficulty, search, completion } = history.state ?? {};
+  let { difficulty, search, completion, topic } = history.state ?? {};
   const { order, bookmarks } = history.state ?? {};
   const queryStart = location.hash.indexOf("?");
   if (queryStart !== -1) {
@@ -192,11 +195,13 @@ function savedFilters() {
     difficulty = single("difficulty");
     search = single("search");
     completion = single("completion");
+    topic = single("topic");
   }
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: validSearch(search),
     completion: completions.includes(completion) ? completion : "All",
+    topic: topics.includes(topic) ? (topic as string) : "All",
     order: libraryOrders.includes(order)
       ? (order as LibraryOrder)
       : "recommended",
@@ -212,6 +217,7 @@ function Library({ directory = false }: { directory?: boolean }) {
   const [completionFilter, setCompletionFilter] = useState(
     saved?.completion ?? "All",
   );
+  const [topic, setTopic] = useState(saved?.topic ?? "All");
   const [order, setOrder] = useState<LibraryOrder>(
     saved?.order ?? "recommended",
   );
@@ -225,6 +231,7 @@ function Library({ directory = false }: { directory?: boolean }) {
     difficulty: string;
     search: string;
     completion: string;
+    topic: string;
     order: LibraryOrder;
     bookmarks: boolean;
   } | null>(null);
@@ -241,12 +248,14 @@ function Library({ directory = false }: { directory?: boolean }) {
     nextCompletion: string,
     nextOrder: LibraryOrder = order,
     nextBookmarks: boolean = bookmarksOnly,
+    nextTopic: string = topic,
   ) => {
     if (!directory) return;
     pendingSave.current = {
       difficulty: nextDifficulty,
       search: nextSearch,
       completion: nextCompletion,
+      topic: nextTopic,
       order: nextOrder,
       bookmarks: nextBookmarks,
     };
@@ -269,6 +278,7 @@ function Library({ directory = false }: { directory?: boolean }) {
       setDifficulty(saved.difficulty);
       setSearch(saved.search);
       setCompletionFilter(saved.completion);
+      setTopic(saved.topic);
       setOrder(saved.order);
       setBookmarksOnly(saved.bookmarks);
     };
@@ -298,6 +308,7 @@ function Library({ directory = false }: { directory?: boolean }) {
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
       (completionFilter === "All" || completionFilter === completion(l)) &&
+      (topic === "All" || topic === l.concept) &&
       [l.title, l.concept, l.author.name, l.report].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ) &&
@@ -308,13 +319,15 @@ function Library({ directory = false }: { directory?: boolean }) {
     setDifficulty("All");
     setCompletionFilter("All");
     setBookmarksOnly(false);
-    saveFilters("All", "", "All", order, false);
+    setTopic("All");
+    saveFilters("All", "", "All", order, false, "All");
     searchRef.current?.focus();
   };
   const hasActiveFilters =
     search.trim() !== "" ||
     difficulty !== "All" ||
     completionFilter !== "All" ||
+    topic !== "All" ||
     bookmarksOnly;
 
   // The catalog order is the default; the title order sorts the filtered list.
@@ -391,6 +404,29 @@ function Library({ directory = false }: { directory?: boolean }) {
             <Bookmark aria-hidden="true" />
             Bookmarks <span id="bookmark-count">({bookmarkedCount})</span>
           </button>
+        )}
+        {directory && (
+          <label>
+            Topic{" "}
+            <select
+              value={topic}
+              onChange={(e) => {
+                setTopic(e.target.value);
+                saveFilters(
+                  difficulty,
+                  search,
+                  completionFilter,
+                  order,
+                  bookmarksOnly,
+                  e.target.value,
+                );
+              }}
+            >
+              {topics.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </label>
         )}
         {directory && (
           <label>
@@ -735,9 +771,9 @@ function Contribute() {
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold five open issues across both
-        programs. Open a linked pull request within five days or post a
-        progress update if you need more time. Post <code>/unassign</code> to
-        free a slot.
+        programs. Open a linked pull request within five days or post a progress
+        update if you need more time. Post <code>/unassign</code> to free a
+        slot.
       </p>
       <h2>Inside a lab folder</h2>
       <p>

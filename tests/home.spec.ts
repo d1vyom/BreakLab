@@ -1368,3 +1368,28 @@ test("legacy directory history filters migrate to a shareable URL", async ({
   await page.goForward();
   await expect(library.getByRole("searchbox")).toHaveValue("cart");
 });
+
+test("the topic filter combines with other filters, restores and resets", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const topic = page.getByRole("combobox", { name: "Topic" });
+  await expect(topic).toHaveValue("All");
+
+  await topic.selectOption("Event ordering");
+  await expect(titles(page)).toHaveCount(1);
+  await expect(page).toHaveURL(/topic=Event\+ordering/);
+
+  await topic.selectOption("Quantity limits");
+  await expect(titles(page)).toHaveCount(2);
+  await page.reload();
+  await expect(topic).toHaveValue("Quantity limits");
+  await expect(titles(page)).toHaveCount(2);
+
+  await page.getByRole("searchbox").fill("no lab matches this");
+  await expect(titles(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(topic).toHaveValue("All");
+  await expect(titles(page)).toHaveCount(labCount);
+  await expect(page).toHaveURL(/#\/labs$/);
+});
