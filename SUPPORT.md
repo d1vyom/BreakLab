@@ -24,10 +24,9 @@ If a lab accepts a fix that should fail, or rejects a fix that should pass, plea
 
 ### Reporting a backup or restore problem
 
-You do not need to attach a progress backup to report a storage or restore problem. Backups can contain unfinished code. Share the smallest useful details instead:
+You do not need to attach a progress backup to report a storage or restore problem. Backups can contain unfinished code. Share the smallest useful details instead.
 
-```text
-To reproduce this mismatch without sharing real progress, create this synthetic backup file:
+To reproduce this revision mismatch without sharing real progress, create this synthetic backup file:
 
 ```json
 {
@@ -42,13 +41,13 @@ Browser and version: Firefox 134
 Operating system: macOS 15
 Lab and current revision: vanishing-cart, revision 1
 What I did: Opened the synthetic backup shown above.
-Expected: The preview would say it cannot be restored because it was saved for revision 2.
-What happened: The lab was marked unavailable.
+Expected: The backup would be available to restore.
+What happened: The lab was listed as unavailable.
 Error message: Cannot be restored. It was saved for revision 2, and this site has revision 1.
-```
 ```
 
 Use a synthetic reproduction when the problem depends on progress content. If you share a screenshot or small example, remove private draft code and personal information first. Do not attach the original backup file.
+
 ### Example grading bug report
 
 The following is a fictional example, not a known bug.
