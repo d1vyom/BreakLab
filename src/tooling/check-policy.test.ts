@@ -135,6 +135,38 @@ describe("policy drift check", () => {
     ]);
   });
 
+  it("reports an extra rule of another kind and only sends GET requests", () => {
+    const extra = {
+      type: "restrict_actions_actors",
+      parameters: { allowed_actors: [{ id: 1, type: "User" }] },
+    };
+    const spawn = vi.fn((_: string, args: string[]) => ({
+      status: 0,
+      stderr: "",
+      stdout: JSON.stringify(
+        args.at(-1)!.includes("?")
+          ? { policies: [{ id: 45423, name }] }
+          : live({ rules: [...payload.rules, extra] }),
+      ),
+    }));
+    const { status, output } = checkPolicy(repo, file, payload, (path) =>
+      ghGet(path, spawn as unknown as typeof spawnSync),
+    );
+
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- rules.restrict_actions_actors",
+    ]);
+    expect(output).toContain(
+      'live:       {"allowed_actors":[{"id":1,"type":"User"}]}\n',
+    );
+    // Every command sent to GitHub was a read.
+    expect(spawn.mock.calls.map(([, args]) => args.slice(0, 3))).toEqual([
+      ["api", "--method", "GET"],
+      ["api", "--method", "GET"],
+    ]);
+  });
+
   it("reports a missing policy and lists the ones that exist", () => {
     const { status, output } = check(live(), [{ id: 7, name: "Renamed" }]);
     expect(status).toBe(1);
