@@ -154,6 +154,8 @@ const formats: Record<string, Record<string, string>> = {
   shop: {
     "cart.notebook": "quantity",
     "cart.pencil": "quantity",
+    "saved.notebook": "quantity",
+    "saved.pencil": "quantity",
     "cart.count": "count",
     "saved.count": "count",
   },
