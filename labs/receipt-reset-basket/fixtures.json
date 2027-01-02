@@ -64,6 +64,24 @@
       "original": { "step": 3, "path": "discount", "value": 0 },
       "default-calc": { "step": 3, "path": "discount", "value": 0 }
     }
+  },
+  {
+    "id": "invalid-at-500",
+    "title": "Apply INVALID at 500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "INVALID" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "INVALID", "discount": 0 },
+      { "subtotal": 50000, "code": "INVALID", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "subtotal", "value": 49900 },
+      "default-calc": "pass"
+    }
   }
 ]
 
