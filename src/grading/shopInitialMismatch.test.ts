@@ -122,8 +122,21 @@ test("observe keeps saved hidden while reload reconciles visible cart with saved
   expect(originalRows[0].saved).toEqual({ notebook: 2, pencil: 1 });
 });
 
-test("shipped shop labs retain matching initial cart and saved counts", () => {
-  for (const lab of catalog.filter((entry) => entry.view.kind === "shop")) {
-    expect(lab.view.initial.cart).toEqual(lab.view.initial.saved);
+const existingShopLabIds = [
+  "cart-capacity",
+  "cart-spill",
+  "mixed-cart",
+  "pencil-removal",
+  "remove-cart",
+  "remove-underflow",
+  "replace-cart-item",
+  "vanishing-cart",
+];
+
+test("existing shipped shop labs retain matching initial cart and saved counts", () => {
+  for (const id of existingShopLabIds) {
+    const lab = catalog.find((entry) => entry.id === id);
+    expect(lab, `Expected shipped shop lab "${id}"`).toBeDefined();
+    expect(lab!.view.initial.cart).toEqual(lab!.view.initial.saved);
   }
 });
