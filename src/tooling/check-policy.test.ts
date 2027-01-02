@@ -252,3 +252,39 @@ describe("a forbidden policy read", () => {
     expect(get).toHaveBeenCalledOnce();
   });
 });
+
+describe("quiet mode", () => {
+  it("emits empty output on match while keeping default unchanged", () => {
+    const get = (path: string) =>
+      path.includes("?") ? { policies: [{ id: 45423, name }] } : live();
+    expect(checkPolicy(repo, file, payload, get, { quiet: true })).toEqual({
+      status: 0,
+      output: "",
+    });
+    expect(checkPolicy(repo, file, payload, get)).toEqual({
+      status: 0,
+      output: `"${name}" (45423) matches ${file}.`,
+    });
+  });
+
+  it("preserves diagnostics and status on drift or lookup failure", () => {
+    const driftedGet = (path: string) =>
+      path.includes("?")
+        ? { policies: [{ id: 45423, name }] }
+        : live({ enforcement: "disabled" });
+    const quietDrift = checkPolicy(repo, file, payload, driftedGet, {
+      quiet: true,
+    });
+    const normalDrift = checkPolicy(repo, file, payload, driftedGet);
+    expect(quietDrift).toEqual(normalDrift);
+    expect(quietDrift.status).toBe(1);
+    expect(quietDrift.output).toContain("- enforcement");
+
+    const failingGet = () => {
+      throw new Error("gh: Server Error (HTTP 500)");
+    };
+    expect(() =>
+      checkPolicy(repo, file, payload, failingGet, { quiet: true }),
+    ).toThrow("gh: Server Error (HTTP 500)");
+  });
+});
