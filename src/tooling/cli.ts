@@ -11,7 +11,7 @@ function parseArgs(args: string[]): {
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls]";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--fixture <id>]";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
@@ -48,8 +48,6 @@ function parseArgs(args: string[]): {
   }
 
   if (positional.length !== 1) throw new Error(usage);
-  if (folder && fixture !== undefined)
-    throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
   return { target: positional[0], folder, format, fixture, details, controls };
 }
 
@@ -61,7 +59,7 @@ try {
     resolve(import.meta.dirname, "fixture-report.ts"),
   );
   const { status, output } = folder
-    ? await module.reportFolder(target, { format, details, controls })
+    ? await module.reportFolder(target, { format, fixture, details, controls })
     : await module.report(target, undefined, { format, fixture, details, controls });
   if (status) console.error(output);
   else console.log(output);

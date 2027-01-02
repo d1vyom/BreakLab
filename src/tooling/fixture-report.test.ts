@@ -829,3 +829,67 @@ test("standalone --folder report supports --details and --controls without modif
     rmSync(tempRoot, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("external --folder reports support --fixture while auditing the full lab", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-folder-fixture-"));
+  const extDir = join(tempRoot, coupon.id);
+  const runCli = (...args: string[]) =>
+    spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], {
+      encoding: "utf8",
+    });
+
+  try {
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+
+    const full = runCli("--folder", extDir, "--json");
+    expect(full.status).toBe(0);
+    expect(JSON.parse(full.stdout).fixtures.length).toBe(coupon.fixtures.length);
+
+    const filteredText = runCli("--folder", extDir, "--fixture", "below");
+    expect(filteredText.status).toBe(0);
+    expect(filteredText.stderr).toBe("");
+    expect(filteredText.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(filteredText.stdout).toMatch(/^below\s+\| pass\s+\| pass\s+\| fail: 2\s+\| pass$/m);
+    expect(filteredText.stdout).not.toMatch(/^boundary\s+\|/m);
+
+    const filteredJson = runCli("--folder", extDir, "--fixture=below", "--json");
+    expect(filteredJson.status).toBe(0);
+    expect(JSON.parse(filteredJson.stdout).fixtures).toEqual([
+      {
+        id: "below",
+        results: {
+          original: "pass",
+          reference: "pass",
+          lower: { failStep: 2 },
+          strict: "pass",
+        },
+      },
+    ]);
+
+    const missingFixture = runCli("--folder", extDir, "--fixture", "nope");
+    expect(missingFixture.status).toBe(1);
+    expect(missingFixture.stdout).toBe("");
+    expect(missingFixture.stderr).toContain('Unknown fixture "nope"');
+    expect(missingFixture.stderr).toContain("boundary");
+
+    const missingFolder = runCli(
+      "--folder",
+      join(tempRoot, "does-not-exist"),
+      "--fixture",
+      "below",
+    );
+    expect(missingFolder.status).toBe(1);
+    expect(missingFolder.stdout).toBe("");
+    expect(missingFolder.stderr).toContain("Folder not found:");
+
+    // Break another fixture (boundary) and verify --fixture below still fails the audit.
+    writeFileSync(join(extDir, "reference.js"), coupon.original);
+    const broken = runCli("--folder", extDir, "--fixture", "below", "--details");
+    expect(broken.status).toBe(1);
+    expect(broken.stdout).toBe("");
+    expect(broken.stderr).toContain("coupon-boundary/boundary/reference diverged at event 3");
+    expect(broken.stderr).toContain("discount: expected 5000, observed 0");
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);
