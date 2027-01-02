@@ -86,5 +86,27 @@
         "value": 1
       }
     }
+  },
+  {
+    "id": "repeat-pencil",
+    "title": "Add two pencils",
+    "actions": [
+      { "type": "add", "sku": "pencil" },
+      { "type": "add", "sku": "pencil" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 0, "pencil": 1 },
+        "saved": { "notebook": 0, "pencil": 1 }
+      },
+      {
+        "cart": { "notebook": 0, "pencil": 2 },
+        "saved": { "notebook": 0, "pencil": 2 }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "one-each": { "step": 2, "path": "cart.pencil", "value": 1 }
+    }
   }
 ]
