@@ -951,6 +951,8 @@ export function Workbench({
                 </button>
               )}
               <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
                 onClick={() => {
                   stop();
                   setRows([]);
