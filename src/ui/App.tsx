@@ -497,12 +497,15 @@ function Debrief({ lab }: { lab: Lab }) {
     field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
     expected = accepted && expectation(lab, accepted);
   return (
-    <article className={s.paper}>
+    <article className={`${s.paper} ${s.debrief}`}>
       <Count p={p} />
       <h1 tabIndex={-1}>{lab.title} · Debrief</h1>
       {remaining ? (
         <>
-          <a className={s.primary} href={link(lab, remaining)}>
+          <a
+            className={`${s.primary} ${s.printHidden}`}
+            href={link(lab, remaining)}
+          >
             Resume {title(remaining)}
           </a>
           <Credits lab={lab} />
@@ -552,7 +555,7 @@ function Debrief({ lab }: { lab: Lab }) {
             </p>
           ))}
           <Credits lab={lab} />
-          <div className={s.actions}>
+          <div className={`${s.actions} ${s.printHidden}`}>
             {other ? (
               <a className={s.primary} href={link(other, next(load(other))!)}>
                 Next lab · {other.title}
@@ -564,7 +567,7 @@ function Debrief({ lab }: { lab: Lab }) {
             <a href="#/">Library</a>
             <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
-          <p>
+          <p className={s.printHidden}>
             Detective keeps your saved evidence. Choose Restart simulation there
             to start a new trace.
           </p>
