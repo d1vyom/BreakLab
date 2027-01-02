@@ -60,6 +60,42 @@ Wording, labels, credits and order
 This report does not decide the revision. That is up to the author.`);
 });
 
+test("the command compares folders whose paths contain spaces without changing either folder", () => {
+  const spacedBefore = join(root, "before folder");
+  const spacedAfter = join(root, "after folder");
+
+  cpSync(join("labs", cart.id), spacedBefore, { recursive: true });
+  cpSync(join("labs", cart.id), spacedAfter, { recursive: true });
+
+  // Make the second folder different to verify both paths are compared.
+  write(spacedAfter, "manifest.json", {
+    ...json(spacedAfter, "manifest.json"),
+    title: "A distinct comparison title",
+  });
+
+  const snapshot = (folder: string) =>
+    readdirSync(folder)
+      .sort()
+      .map((file) => [file, readFileSync(join(folder, file), "base64")]);
+
+  const files = [spacedBefore, spacedAfter].map(snapshot);
+
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/compare-labs-cli.ts", spacedBefore, spacedAfter],
+    { encoding: "utf8" },
+  );
+
+  expect(result).toMatchObject({ status: 0, stderr: "" });
+  expect(result.stdout).toContain("Lab: vanishing-cart");
+  expect(result.stdout).toContain(
+    "Changes that can affect saved evidence\n- none",
+  );
+  expect(result.stdout).toContain("- changed: title");
+
+  expect([spacedBefore, spacedAfter].map(snapshot)).toEqual(files);
+});
+
 test("a text-only change leaves the evidence part empty and writes nothing", () => {
   write(after, "manifest.json", {
     ...json(after, "manifest.json"),
