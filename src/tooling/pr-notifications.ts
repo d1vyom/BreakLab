@@ -5,7 +5,7 @@ type HeadRepo = { id: number; owner: { login: string } };
 type Pull = {
   number: number;
   state: string;
-  user: { login: string };
+  user: { login: string } | null;
   head: { sha: string; ref: string; repo: HeadRepo | null };
   base: { sha: string; ref: string };
   mergeable: boolean | null;
@@ -47,8 +47,8 @@ async function commentOnce(
   message: string,
   key: string,
 ) {
-  const login = pr.user.login;
-  if (!/^[a-z\d-]+(?:\[bot\])?$/i.test(login)) return;
+  const login = pr.user?.login;
+  if (!login || !/^[a-z\d-]+(?:\[bot\])?$/i.test(login)) return;
   const marker = `<!-- breaklab-pr-notification:${key} -->`;
   const comments = await pages<Comment>(api, `issues/${pr.number}/comments`);
   if (
