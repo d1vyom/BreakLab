@@ -42,6 +42,28 @@ Hard refresh the page, check the browser console for errors, and try a current v
 
 Yes. Check CONTRIBUTING.md first, then look at the labs folder for the structure of an existing lab. A good lab has a clear bug, a failing test, and a small fix.
 
+## What does the Tester scratch slot store?
+
+The Tester scratch slot stores one draft assertion for the current lab: its action sequence (`actions`), selected field (`field`), expected value (`value`), and optional selected event (`event`). It is saved with your lab progress in browser storage, so it persists across page reloads when storage is available (and is included in progress backups).
+
+Use **Swap with scratch slot** to exchange the current Tester form with the slot. It is a single-slot swap, not a history or stack of saved drafts:
+
+- On the first swap, your current draft moves into the slot and the Tester form clears (no actions, first field selected, blank expected value).
+- Clicking **Swap with scratch slot** again restores the saved scratch draft (including its field, expected value, and optional event) and moves whatever is currently in the form into the slot.
+- The status line below the button displays **Scratch slot: N actions** (for example, `Scratch slot: 3 actions`). It shows only the action count, not the saved field, expected value, or event.
+
+Saving or swapping scratch work does not change your accepted case or any earned credit. **Developer** uses only the accepted case created by a successful **Check test**, not the scratch slot.
+
+**Restart simulation** and **Clear steps** do not clear the scratch slot. **Clear lab data** removes it along with your other saved progress for that lab.
+
+### Example: Vanishing cart
+
+1. Open **Vanishing cart → Tester** and click **Load example** (or create a three-action regression test).
+2. Click **Swap with scratch slot**. The Tester form is cleared, and the status line shows **Scratch slot: 3 actions**.
+3. Reload the page. **Scratch slot: 3 actions** is still saved.
+4. Click **Swap with scratch slot** again to restore the three-action draft (along with its field, expected value, and any selected event).
+5. Your accepted case and any earned Tester or Developer credit are unaffected throughout.
+
 ## How do I move my progress to another browser?
 
 1. In your first browser, open the [Labs page](https://breaklab-three.vercel.app/#/labs) and scroll to **Move your progress** at the bottom.
