@@ -1,0 +1,69 @@
+[
+  {
+    "id": "delivery",
+    "title": "Search, then deliver",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 1,
+        "path": "results",
+        "value": ["ca #1"]
+      },
+      "hide": {
+        "step": 2,
+        "path": "results",
+        "value": []
+      }
+    }
+  },
+  {
+    "id": "clear-initial",
+    "title": "Clear an empty search",
+    "actions": [
+      {
+        "type": "clear"
+      }
+    ],
+    "expected": [
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "hide": "pass"
+    }
+  }
+]

@@ -13,6 +13,7 @@
   · <a href="#run-locally">Run locally</a>
   · <a href="#contribute">Contribute</a>
   · <a href="https://github.com/d1vyom/BreakLab/issues">Browse issues</a>
+  · <a href="https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc">WhatsApp Group</a>
 </p>
 
 [![BreakLab role explorer with Detective selected](docs/assets/role-explorer.png)](https://breaklab-three.vercel.app/)
@@ -53,8 +54,32 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 | [The half-restored order](https://breaklab-three.vercel.app/#/lab/mixed-cart/detective) | A mixed cart loses one product after reload. | Testing combinations of products |
 | [The returning notebook](https://breaklab-three.vercel.app/#/lab/remove-cart/detective) | A notebook removed from the cart returns after a simulated reload. | Saving item removals and testing quantity changes |
 | [Cart at capacity](https://breaklab-three.vercel.app/#/lab/cart-capacity/detective) | Adding one more notebook at the limit wraps the count to zero. | Quantity limits and boundary checks |
+| [Invalid coupon discount](https://breaklab-three.vercel.app/#/lab/invalid-coupon/detective) | The code INVALID gives a 10% discount on a ₹501 order. | Exact coupon matching and testing the validity of applied coupons |
+| [The replaced cart](https://breaklab-three.vercel.app/#/lab/replace-cart-item/detective) | Adding a pencil drops the notebook count to zero before reload. | Updating one cart item without replacing other quantities |
+| [Apply resets the basket](https://breaklab-three.vercel.app/#/lab/receipt-reset-basket/detective) | Applying SAVE10 at ₹501 gives ₹0 off after resetting the subtotal to the default. | Preserving input state when computing derived state |
+| [The result arrived early](https://breaklab-three.vercel.app/#/lab/premature-search-result/detective) | Searching for `ca` shows `ca #1` before the response is delivered. | Keeping search results empty while a request is pending |
+| [Lingering search results](https://breaklab-three.vercel.app/#/lab/stale-results-on-search/detective) | Starting a new search for `cat` leaves the old `ca` result visible while pending. | Resetting derived search results when starting a new query |
+| [The misplaced removal](https://breaklab-three.vercel.app/#/lab/pencil-removal/detective) | Pressing Remove pencil in a mixed cart removes a notebook instead. | Mapping removal actions to the requested product key |
+| [Twenty notebooks from zero](https://breaklab-three.vercel.app/#/lab/remove-underflow/detective) | Clicking Remove notebook on an empty cart shows 20 notebooks. | Lower boundary checks when decrementing from zero |
+| [Duplicate search result](https://breaklab-three.vercel.app/#/lab/search-count-duplicate/detective) | A search returns two identical results while the first result looks correct. | Counting results to catch duplicates after the first item |
 
 **Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
+
+## Move progress to another browser
+
+Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **Move your progress** and download the backup. In the other browser, open that file in the same place. BreakLab checks the whole file and shows each lab before it writes anything. Labs with different progress in that browser stay as they are unless you choose to replace them. A lab saved for another revision cannot be restored.
+
+To move bookmarks without moving progress, use **Move your bookmarks** on Labs. Download the separate bookmark list, open it in another browser, and review the new, existing and unavailable labs before adding them. Existing bookmarks, drafts and grades stay in place.
+
+## Which reset should I use?
+
+| Action | When to use it | What stays |
+| --- | --- | --- |
+| Restart simulation | Clear the current role’s events and evidence to replay from scratch. Restarting Detective also clears its credit and event selection. | Your draft and other roles’ traces and credit. |
+| Restore original | In Developer, confirm replacing your draft with the original function. Copy any edits you need first. | Saved action sequences and other roles. Restoring a changed draft clears Developer credit. |
+| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs. |
+
+All three actions keep your bookmarks and **Plain text** editor setting in this browser profile. When you [move progress to another browser](#move-progress-to-another-browser), the backup can carry your drafts, but it leaves out bookmarks and editor settings. Even if you replace a lab’s progress, the receiving browser keeps its own preferences.
 
 ## Run locally
 
@@ -86,6 +111,7 @@ Playwright starts a development server on port `5317` and a fresh production pre
 
 ### Troubleshooting
 
+- **The release-guard preflight cannot run Bash.** Run `bash --version` in the same terminal as `npm test`. On Windows, run `where.exe bash` or `Get-Command bash -All | Format-Table Name,Source,CommandType` to identify the resolved executable. Install Git for Windows or enable WSL, add the working Bash executable to `PATH`, open a new terminal and repeat the check.
 - **A browser executable is missing.** Run `npx playwright install` again after dependency updates. On Linux use `npx playwright install --with-deps` for required system libraries.
 - **A test sees old content.** Stop other servers on 5317 and 5318 before running the browser suite.
 - **The JavaScript engine won't load.** Serve the app over HTTP locally or HTTPS in production. Check that the worker and WASM files load from the same origin. Opening `dist/index.html` directly will fail.
@@ -116,8 +142,8 @@ Add a regression case, improve keyboard navigation or turn a bug into a new lab.
 
 - **First contribution** — Find a scoped task and comment with how you would verify it. [Good first issues](https://github.com/d1vyom/BreakLab/labels/good%20first%20issue)
 - **New lab** — Describe the bug, a working control case and what a learner will discover. [Lab proposal form](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml)
-- **Event contributions** — Find tasks with acceptance criteria and verification steps. [ECWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027) · [SWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/SWoC%202027)
-- **Claim or release an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). The limit is three open issues per person across both programs. Use `/unassign` on your issue to free a slot.
+- **Event contributions** — Find tasks with acceptance criteria and verification steps. [SWoC27 issues](https://github.com/d1vyom/BreakLab/labels/SWoC27) · [woc-2027 issues](https://github.com/d1vyom/BreakLab/labels/woc-2027)
+- **Claim or release an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). You can hold five open issues across both programs. Open a linked PR within five days or post a progress update if you need more time. Use `/unassign` to free a slot.
 
 Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security concerns.
 

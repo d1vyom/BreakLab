@@ -1,0 +1,10 @@
+[
+  {
+    "id": "default-calc",
+    "title": "Restore subtotal, still calculate from ₹499",
+    "approve": false,
+    "reason": "default-calc",
+    "pitfall": "Preserving subtotal in the returned state hides the reset, but computing discount from 49900 still yields ₹0 off at ₹501."
+  }
+]
+

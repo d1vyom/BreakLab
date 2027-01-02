@@ -17,6 +17,54 @@ function readCodeMirrorText(page: Page) {
   );
 }
 
+function expectedDraftSize(source: string) {
+  const byteCount = new TextEncoder().encode(source).length;
+  return `Draft size: ${byteCount} / 16384 bytes (16 KiB limit).`;
+}
+
+test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
+  page,
+}) => {
+  const asciiDraft = "// ASCII comment";
+  const multibyteDraft = "// 🧪 café ₹500";
+  const oversizedDraft = "x".repeat(16385);
+  const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
+
+  await page.goto(devUrl);
+  const size = (source: string) => page.getByText(expectedDraftSize(source));
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  await button(page, "Plain text").click();
+  await textarea.fill(asciiDraft);
+  await expect(size(asciiDraft)).toBeVisible();
+
+  await textarea.fill(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+  await button(page, "Code editor").click();
+  await expect(cm).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(oversizedDraft);
+  await expect.poll(() => readCodeMirrorText(page)).toBe(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  await button(page, "Plain text").click();
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await textarea.fill(oversizedDraft);
+  await expect(textarea).toHaveValue(multibyteDraft);
+  await expect(size(multibyteDraft)).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+  const restored = await textarea.inputValue();
+  expect(restored).toBe(original.replaceAll("\r", ""));
+  await expect(size(original)).toBeVisible();
+});
+
 async function selectSubstringInCodeMirror(page: Page, target: string) {
   const offsets = await page.evaluate((needle) => {
     const root = document.querySelector(".cm-content");
@@ -38,7 +86,8 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
           remaining -= length;
           node = walker.nextNode();
         }
-        if (remaining === 0) return { node: line, offset: line.childNodes.length };
+        if (remaining === 0)
+          return { node: line, offset: line.childNodes.length };
         remaining -= 1; // newline between .cm-line elements
       }
       throw new Error(`Offset ${offset} out of bounds`);
@@ -66,6 +115,71 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
   return offsets;
 }
 
+test("runs the checks with Ctrl or Cmd and Enter from either editor mode", async ({
+  page,
+}) => {
+  const draft = "function step(state, action) {\n  return state;\n}";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const summary = page.getByText(/\d+ of \d+ checks passed\./);
+  await expect(page.getByText(/Ctrl\+Enter or ⌘\+Enter/)).toBeVisible();
+
+  // Plain Enter only edits the draft.
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readCodeMirrorText(page)).toBe(draft + "\n");
+  await expect(summary).toHaveCount(0);
+
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await page.keyboard.press(key);
+    await expect(summary).toBeVisible();
+    expect(await readCodeMirrorText(page)).toBe(draft + "\n");
+    await expect(cm).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(summary).toHaveCount(0);
+    await page.keyboard.press("Enter");
+  }
+
+  await button(page, "Plain text").click();
+  await textarea.fill(draft);
+  await textarea.press("Enter");
+  await expect(textarea).toHaveValue(draft + "\n");
+  await expect(summary).toHaveCount(0);
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await textarea.press(key);
+    await expect(summary).toBeVisible();
+    await expect(textarea).toHaveValue(draft + "\n");
+    await expect(textarea).toBeFocused();
+    await textarea.fill(draft + "\n\n");
+    await expect(summary).toHaveCount(0);
+    await textarea.fill(draft + "\n");
+  }
+});
+
+test("ignores the run shortcut while checks are running", async ({ page }) => {
+  const draft = "function step() { while (true) {} }";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const running = page.getByText("Running JavaScript in isolation…");
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(draft);
+
+  // One Stop ends the only run.
+  await button(page, "Stop").click();
+  await expect(page.getByText("Run stopped. No score changed.")).toBeVisible();
+  await expect(running).toHaveCount(0);
+});
+
 test("preserves mid-file selection and focus across mode switches and supports Tab navigation", async ({
   page,
 }) => {
@@ -75,7 +189,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await expect(cm).toBeVisible();
 
   // Tab reaches the mode toggle and editing surface in CodeMirror mode.
-  await button(page, "Hint 1 of 3").focus();
+  await button(page, "Reveal hint 1 of 3").focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "Plain text")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -106,7 +220,7 @@ test("preserves mid-file selection and focus across mode switches and supports T
   await expect(textarea).toBeFocused();
 
   // Tab reaches the mode toggle and editing surface in Plain text mode.
-  await button(page, "Hint 1 of 3").focus();
+  await button(page, "Reveal hint 1 of 3").focus();
   await page.keyboard.press("Tab");
   await expect(button(page, "Code editor")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -255,7 +369,7 @@ test("preserves selection and respects user focus while the lazy editor is loadi
     // Switching to CodeMirror and focusing another control before it loads must not steal focus.
     await button(page, "Code editor").click();
     await expect(loading).toBeVisible();
-    const hint = button(page, "Hint 1 of 3");
+    const hint = button(page, "Reveal hint 1 of 3");
     await hint.focus();
     await expect(hint).toBeFocused();
 
@@ -391,4 +505,97 @@ test("keeps the editor usable when preference storage is blocked", async ({
   await expect(cm).toBeVisible();
   await expect(textarea).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("clearing one lab preserves the editor preference and other lab drafts", async ({
+  page,
+}) => {
+  const cartOriginal = readFileSync(
+    "labs/vanishing-cart/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const couponOriginal = readFileSync(
+    "labs/coupon-boundary/original.js",
+    "utf8",
+  ).replaceAll("\r", "");
+  const cartDraft = `${cartOriginal}\n// Custom vanishing-cart draft`;
+  const couponDraft = `${couponOriginal}\n// Custom coupon-boundary draft`;
+
+  const textarea = page.locator(textareaSelector);
+  const cm = page.locator(codeMirrorSelector);
+
+  // Save a custom draft in Vanishing cart with the browser-wide Plain text mode.
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(textarea).toBeVisible();
+  await textarea.fill(cartDraft);
+
+  // Save a separate draft in another lab.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await textarea.fill(couponDraft);
+
+  // Return to Vanishing cart and clear only that lab's data.
+  await page.goto(devUrl);
+  await expect(textarea).toHaveValue(cartDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Clear lab data").click();
+
+  // The current lab's draft resets to its original source.
+  await expect(textarea).toHaveValue(cartOriginal);
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+
+  // Reopen Developer to verify the browser-wide Plain text preference survived.
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await page.goto(devUrl);
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(cartOriginal);
+
+  // Clearing Vanishing cart must not remove another lab's saved draft.
+  await page.goto("/#/lab/coupon-boundary/developer");
+  await expect(textarea).toBeVisible();
+  await expect(cm).toHaveCount(0);
+  await expect(textarea).toHaveValue(couponDraft);
+});
+
+test("describes Restore checkpoint only when one is available", async ({
+  page,
+}) => {
+  const help = page.getByText("Restore checkpoint replaces your current draft");
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(page.locator(textareaSelector)).toBeVisible();
+  await expect(help).toHaveCount(0);
+
+  await page.locator(textareaSelector).fill("// my draft");
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  await expect(help).toBeVisible();
+  await expect(button(page, "Restore checkpoint")).toHaveAccessibleDescription(
+    /replaces your current draft.*Run checks again/,
+  );
+});
+
+test("shows line and byte counts comparing current draft and checkpoint", async ({
+  page,
+}) => {
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  const editor = page.locator(textareaSelector);
+  await expect(editor).toBeVisible();
+
+  const savedDraft = "// line 1\n// line 2";
+  await editor.fill(savedDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  const currentDraft = "// updated draft";
+  await editor.fill(currentDraft);
+
+  const restore = button(page, "Restore checkpoint");
+  await expect(restore).toHaveAccessibleDescription(
+    /Current draft: 1 line, 16 bytes\. Saved checkpoint: 2 lines, 19 bytes\./,
+  );
 });

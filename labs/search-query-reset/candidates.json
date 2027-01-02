@@ -1,0 +1,16 @@
+[
+  {
+    "id": "fallback-pine",
+    "title": "Default query to pine when idle",
+    "approve": false,
+    "reason": "hardcoded-query",
+    "pitfall": "Defaulting to pine looks right for the pine example, but it overwrites pear and even restores text after Clear."
+  },
+  {
+    "id": "preserve-query",
+    "title": "Keep current query on delivery",
+    "approve": true,
+    "reason": "preserves-query",
+    "pitfall": "Remove the delivered entry from pending and leave state.query untouched so Clear stays the only control that empties it."
+  }
+]

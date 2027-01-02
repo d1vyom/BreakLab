@@ -6,6 +6,15 @@ import {
   validateState,
   type Lab,
 } from "../content";
+import { firstDiff, formatAtPath } from "./roles";
+
+const MAX_DIFF_VALUE_LENGTH = 120;
+
+function preview(text: string) {
+  return text.length <= MAX_DIFF_VALUE_LENGTH
+    ? text
+    : text.slice(0, MAX_DIFF_VALUE_LENGTH - 1) + "…";
+}
 
 function read(state: State, path: string, where: string) {
   return path.split(".").reduce<Json>((value, key) => {
@@ -21,7 +30,10 @@ function read(state: State, path: string, where: string) {
     return (value as State)[key];
   }, state);
 }
-export async function audit(input: Lab): Promise<void> {
+export async function audit(
+  input: Lab,
+  { details = false } = {},
+): Promise<void> {
   const lab = validateLab(input);
   const variants = [
     { id: "reference", source: lab.reference },
@@ -50,8 +62,18 @@ export async function audit(input: Lab): Promise<void> {
       const outcome =
         variant.id === "reference" ? "pass" : f.outcomes[variant.id];
       if (outcome === "pass") {
-        if (first !== -1)
-          throw new Error(where + " diverged at event " + (first + 1));
+        if (first !== -1) {
+          let message = where + " diverged at event " + (first + 1);
+          if (details && variant.id === "reference") {
+            const path = firstDiff(rows[first], f.expected[first]);
+            if (path !== null) {
+              const expected = preview(formatAtPath(f.expected[first], path));
+              const observed = preview(formatAtPath(rows[first], path));
+              message += ` (${path}: expected ${expected}, observed ${observed})`;
+            }
+          }
+          throw new Error(message);
+        }
       } else if (
         first !== outcome.step - 1 ||
         !same(read(rows[first], outcome.path, where), outcome.value) ||

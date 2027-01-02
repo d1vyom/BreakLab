@@ -6,25 +6,32 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
+  Undo2,
   Play,
   ListOrdered,
 } from "lucide-react";
-import type { Lab } from "../content";
+import { actionLabel, type Lab } from "../content";
 import {
   useSession,
   fitsSource,
+  sourceByteLength,
+  SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
+  draftCheck,
   roles,
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -34,11 +41,13 @@ import {
   review,
   formatAtPath,
   type CaseResult,
+  type TestComparison,
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
 import { Tabs, Count, Diff, next, title, link } from "./App";
-import { Simulation, Evidence, actionLabel } from "./Simulation";
+import { Simulation, Evidence, SnapshotControls } from "./Simulation";
 import { Steps } from "./Steps";
+import { undoLastEvent } from "./undoTrace";
 import type { DraftSelection } from "./Editor";
 import s from "./App.module.css";
 const Editor = lazy(() => import("./Editor"));
@@ -58,7 +67,11 @@ const instructions = {
   reviewer:
     "Run the patch against the test cases. Find a failing case to request changes or pass the full suite to approve.",
 };
-type Verdict = { passed: boolean; message: string };
+type Verdict = {
+  passed: boolean;
+  message: string;
+  comparison?: TestComparison;
+};
 export function Workbench({
   lab,
   role,
@@ -80,9 +93,14 @@ export function Workbench({
     resolve,
     reset,
     staleDraft,
+    checkpoint,
+    saveCheckpoint,
+    restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
-    [results, setResults] = useState<CaseResult[]>([]);
+    [results, setResults] = useState<CaseResult[]>([]),
+    [viewingStep, setViewingStep] = useState<number | null>(null);
   const [plain, setPlain] = useState(prefersPlainText),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
@@ -92,11 +110,13 @@ export function Workbench({
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
+  const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const [comparing, setComparing] = useState(false);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
@@ -147,6 +167,15 @@ export function Workbench({
     remaining = next(p);
   const patch = lab.candidates.find((c) => c.id === p.candidate)!;
   const decision = p.reviews[p.candidate];
+  const totalPatches = lab.candidates.length;
+  const reviewedCount = lab.candidates.filter(
+    (c) => p.reviews[c.id]?.passed,
+  ).length;
+  const remainingCount = totalPatches - reviewedCount;
+  const selectedFixture = fixture
+    ? lab.fixtures.find((f) => f.id === fixture)
+    : undefined;
+
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
     isDev = role === "developer",
@@ -154,6 +183,8 @@ export function Workbench({
     draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
+  // Until replay succeeds, trace-based controls would contradict the initial state.
+  const restoringPreview = trace.length > 0 && !rows.length;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
@@ -181,6 +212,7 @@ export function Workbench({
     useDraft = draft,
     candidate = patch,
     restore = false,
+    afterReplay?: () => void,
   ) {
     const current = isReview
       ? candidate.source
@@ -200,8 +232,40 @@ export function Workbench({
                 : {}),
             }),
       );
-      if (snapshots) setRows(snapshots);
+      if (snapshots) {
+        setRows(snapshots);
+        setViewingStep(null);
+        afterReplay?.();
+      }
     });
+  }
+  function handleUndoLastEvent() {
+    if (busy || role !== "detective" || !trace.length) return;
+    const undone = undoLastEvent(trace, p.event);
+    const notice = undone.trace.length
+      ? undone.clearedEvent
+        ? "Removed the last event and cleared your selected event because it is no longer in the trace."
+        : undefined
+      : undone.clearedEvent
+        ? "Removed the only event and cleared your selected event."
+        : "Removed the only event.";
+    if (!undone.trace.length) {
+      stop();
+      setRows([]);
+      edit({
+        traces: { ...p.traces, detective: [] },
+        ...(undone.clearedEvent ? { event: 0 } : {}),
+      });
+      if (notice) setOutcome({ passed: false, message: notice });
+      return;
+    }
+    void play(
+      undone.trace,
+      false,
+      patch,
+      false,
+      notice ? () => setOutcome({ passed: false, message: notice }) : undefined,
+    );
   }
   // Library and debrief read storage during render, before session cleanup.
   useLayoutEffect(() => {
@@ -211,14 +275,15 @@ export function Workbench({
     window.addEventListener("hashchange", flush, true);
     return () => window.removeEventListener("hashchange", flush, true);
   }, [snapshot, update]);
-  useEffect(() => {
+  function restorePreview() {
     // Reconstructing a saved preview must not send a second cross-tab edit.
-    // Read the snapshot because a pending conflict replaces the first render.
+    // The controller may have resolved a conflict since this render.
     const { traces, draftPreview, candidate } = snapshot().progress;
     const saved = lab.candidates.find((c) => c.id === candidate)!;
     if (traces[role].length)
       void play(traces[role], isDev && !!draftPreview, saved, true);
-  }, []);
+  }
+  useEffect(restorePreview, []);
   useEffect(() => {
     if (expectedInvalid) expectedInputRef.current?.focus();
   }, [expectedInvalid, expectedFocusTick]);
@@ -232,6 +297,7 @@ export function Workbench({
   function resetView() {
     setRows([]);
     setResults([]);
+    setViewingStep(null);
     setShow(false);
     clear();
   }
@@ -255,8 +321,11 @@ export function Workbench({
     openDebriefIfReady();
   }
   function resolveConflict(choice: "reload" | "keep") {
-    if (choice === "reload") resetView();
     resolve(choice);
+    if (choice === "reload") {
+      resetView();
+      restorePreview();
+    }
     openDebriefIfReady();
   }
   function submit() {
@@ -314,7 +383,7 @@ export function Workbench({
     if (isDev && snapshot().status === "saving") update({});
     const code = isDev ? p.source : source;
     void execute(async () => {
-      if (isDev) setResults([]);
+      setResults([]);
       const cases = await operate(
         (_, signal) =>
           suite(
@@ -345,6 +414,14 @@ export function Workbench({
         });
       }
     });
+  }
+  // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
+  function runFromEditor(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey === e.metaKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSuite();
   }
   function jump(id: string) {
     document.getElementById(id)?.focus();
@@ -379,9 +456,32 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
+     <p className={s.meta} role="group" aria-label="Lab metadata">
+        <span>Revision {lab.revision}</span>
+        <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
+          View lab source
+        </a>
+        <span>
+          Lab ID: <code>{lab.id}</code>
+        </span>
+      </p>
+
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
           <button key={t} onClick={() => jump(t)}>
@@ -408,20 +508,54 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            <Simulation
-              lab={lab}
-              actions={trace}
-              busy={busy}
-              state={rows.at(-1) ?? lab.view.initial}
-              play={(a) => void play(a)}
-            />
+            {restoringPreview ? (
+              // The task's persistent status already announces busy and error states.
+              <p>
+                {busy
+                  ? "Restoring steps for " + variant + "…"
+                  : "Replay steps to restore the simulation for " +
+                    variant +
+                    "."}
+              </p>
+            ) : (
+              (() => {
+                const isViewingHistory =
+                  viewingStep !== null && viewingStep < rows.length;
+                const inspectedState = isViewingHistory
+                  ? viewingStep === 0
+                    ? lab.view.initial
+                    : rows[viewingStep - 1]
+                  : (rows.at(-1) ?? lab.view.initial);
+                return (
+                  <>
+                    <Simulation
+                      lab={lab}
+                      actions={trace}
+                      busy={busy || isViewingHistory}
+                      state={inspectedState}
+                      play={(a) => {
+                        if (!isViewingHistory) void play(a);
+                      }}
+                    />
+                    <SnapshotControls
+                      lab={lab}
+                      actions={trace}
+                      total={rows.length}
+                      viewingStep={viewingStep}
+                      busy={busy}
+                      onSelect={setViewingStep}
+                    />
+                  </>
+                );
+              })()
+            )}
             {(isDev || isReview) && (
               <button disabled={busy} onClick={() => void play(example)}>
                 Load example
               </button>
             )}
-            {!busy && trace.length > 0 && !rows.length && (
-              <button onClick={() => void play(trace)}>Replay steps</button>
+            {!busy && restoringPreview && (
+              <button onClick={restorePreview}>Replay steps</button>
             )}
           </section>
           <section
@@ -479,16 +613,41 @@ export function Workbench({
                 </>
               )}
               {isTest && (
-                <Steps
-                  lab={lab}
-                  test={p.test}
-                  edit={(test) => edit({ test })}
-                  copy={trace.length ? trace : p.traces.detective}
-                  example={example}
-                  expectedInputRef={expectedInputRef}
-                  expectedInvalid={expectedInvalid}
-                  expectedErrorId={expectedErrorId}
-                />
+                <>
+                  <h3>Scratch slot</h3>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      edit({
+                        test: p.scratch ?? {
+                          actions: [],
+                          field: lab.view.fields[0].path,
+                          value: "",
+                        },
+                        scratch: p.test,
+                      })
+                    }
+                  >
+                    Swap with scratch slot
+                  </button>
+                  <p>
+                    <small>
+                      Scratch slot: {p.scratch?.actions.length ?? 0} actions
+                    </small>
+                  </p>
+                  <h3>Current draft</h3>
+                  <Steps
+                    lab={lab}
+                    test={p.test}
+                    edit={(test) => edit({ test })}
+                    copy={trace.length ? trace : p.traces.detective}
+                    example={example}
+                    expectedInputRef={expectedInputRef}
+                    expectedInvalid={expectedInvalid}
+                    expectedErrorId={expectedErrorId}
+                  />
+                </>
               )}
               {isReview && (
                 <>
@@ -514,6 +673,13 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  <p>
+                    <small>
+                      {reviewedCount} of {totalPatches} patches reviewed ·{" "}
+                      {remainingCount} remaining
+                    </small>
+                  </p>
+
                   <Diff lab={lab} source={source} />
                   <label>
                     Test case
@@ -534,6 +700,21 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  {selectedFixture && (
+                    <section aria-label="Fixture actions">
+                      <p>
+                        <small>Actions in this fixture</small>
+                      </p>
+                      <ol className={s.events}>
+                        {selectedFixture.actions.map((_, i) => (
+                          <li key={i}>
+                            {i + 1}.{" "}
+                            {actionLabel(lab, selectedFixture.actions, i)}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   <button type="button" aria-disabled={busy} onClick={runSuite}>
                     <Play />
                     Run evidence
@@ -544,6 +725,7 @@ export function Workbench({
                     <select
                       disabled={busy}
                       required
+                      aria-describedby="verdict-hint"
                       value={
                         decision.approve === null
                           ? ""
@@ -570,6 +752,10 @@ export function Workbench({
                       <option value="reject">Request changes</option>
                     </select>
                   </label>
+                  <small id="verdict-hint">
+                    Approve needs a passing full suite. Request changes needs a
+                    failing test case.
+                  </small>
                   <label>
                     Reason
                     <select
@@ -595,8 +781,17 @@ export function Workbench({
                   </label>
                 </>
               )}
+              {isDev && (
+                <p id="draft-check">
+                  <small>{draftCheck(lab, p)}</small>
+                </p>
+              )}
               <div className={s.actions}>
-                <button className={s.primary} aria-disabled={busy}>
+                <button
+                  className={s.primary}
+                  aria-disabled={busy}
+                  aria-describedby={isDev ? "draft-check" : undefined}
+                >
                   {isDev
                     ? "Run checks"
                     : isTest
@@ -607,20 +802,32 @@ export function Workbench({
                   <ArrowRight />
                 </button>
                 {isDev && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void play(trace.length ? trace : example, true)
-                    }
-                  >
-                    Try draft
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, true)
+                      }
+                    >
+                      Try draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void play(trace.length ? trace : example, false)
+                      }
+                    >
+                      Try original
+                    </button>
+                  </>
                 )}
                 {hints < 3 && (
                   <button
                     className={s.hint}
                     type="button"
+                    aria-label={`Reveal hint ${hints + 1} of 3`}
                     disabled={busy}
                     onClick={revealHint}
                   >
@@ -635,12 +842,35 @@ export function Workbench({
               {busy
                 ? "Running JavaScript in isolation…"
                 : outcome && (
-                    <p
-                      id={expectedInvalid ? expectedErrorId : undefined}
-                      className={outcome.passed ? s.pass : s.error}
-                    >
-                      {outcome.message}
-                    </p>
+                    <>
+                      <p
+                        id={expectedInvalid ? expectedErrorId : undefined}
+                        className={outcome.passed ? s.pass : s.error}
+                      >
+                        {outcome.message}
+                      </p>
+                      {isTest && outcome.comparison && (
+                        <div
+                          className={s.ticket}
+                          role="region"
+                          aria-label="Final value comparison"
+                        >
+                          <strong>Final value comparison</strong>
+                          <div>
+                            <span>Expected</span>
+                            <b>{outcome.comparison.expected}</b>
+                          </div>
+                          <div>
+                            <span>Original</span>
+                            <b>{outcome.comparison.original}</b>
+                          </div>
+                          <div>
+                            <span>Reference</span>
+                            <b>{outcome.comparison.reference}</b>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
               {storageNotice && <p>{storageNotice}</p>}
             </div>
@@ -669,6 +899,18 @@ export function Workbench({
                 Hint {i + 1} · {h}
               </p>
             ))}
+            {isTest && p.accepted && (
+              <>
+                <h3>Accepted case</h3>
+                <p>
+                  <small>
+                    {p.accepted.actions.length}{" "}
+                    {p.accepted.actions.length === 1 ? "action" : "actions"},
+                    used by the Developer checks
+                  </small>
+                </p>
+              </>
+            )}
             {isDev && (
               <>
                 <Results
@@ -676,12 +918,17 @@ export function Workbench({
                   stale={results.length > 0 && results[0].source !== p.source}
                 />
                 <div className={s.bar}>
-                  <small>Escape then Tab to leave the editor.</small>
+                  <small>
+                    Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
+                    then Tab to leave the editor. Draft size:{" "}
+                    {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
+                    (16 KiB limit).
+                  </small>
                   <button onClick={toggleEditorMode}>
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div className={s.editor} onKeyDownCapture={runFromEditor}>
                   {plain ? (
                     <textarea
                       ref={textareaRef}
@@ -710,21 +957,65 @@ export function Workbench({
                   <summary>Original function</summary>
                   <pre>{lab.original}</pre>
                 </details>
+                <details onToggle={(e) => setComparing(e.currentTarget.open)}>
+                  <summary>Compare with original</summary>
+                  {comparing && (
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
+                  )}
+                </details>
                 <button
-                  onClick={() =>
-                    confirm("Replace this draft with the original function?") &&
-                    changeSource(lab.original)
-                  }
+                  onClick={() => {
+                    if (
+                      !confirm("Replace this draft with the original function?")
+                    )
+                      return;
+                    if (p.source !== lab.original) saveCheckpoint(p.source);
+                    changeSource(lab.original);
+                  }}
                 >
                   Restore original
                 </button>
+                {checkpoint && checkpoint !== p.source && (
+                  <>
+                    <button
+                      type="button"
+                      aria-describedby={checkpointHelpId}
+                      onClick={() => {
+                        if (restoreCheckpoint() !== null) {
+                          setResults([]);
+                          setRows([]);
+                          void runSuite();
+                        }
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                    <small id={checkpointHelpId}>
+                      Restore checkpoint replaces your current draft with the
+                      saved one. Current draft: {draftStats(p.source)}. Saved
+                      checkpoint: {draftStats(checkpoint)}. Run checks again
+                      before relying on the result.
+                    </small>
+                  </>
+                )}
                 {staleDraft && (
                   <button
-                    onClick={() =>
-                      confirm(
-                        "Replace this draft with one from an older revision?",
-                      ) && changeSource(staleDraft)
-                    }
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          "Replace this draft with one from an older revision?",
+                        )
+                      )
+                        return;
+                      if (p.source !== staleDraft) saveCheckpoint(p.source);
+                      changeSource(staleDraft);
+                    }}
                   >
                     Recover older draft
                   </button>
@@ -744,25 +1035,50 @@ export function Workbench({
               <ListOrdered /> Evidence · {trace.length}{" "}
               {trace.length === 1 ? "event" : "events"}
             </h2>
-            <button
-              onClick={() => {
-                stop();
-                setRows([]);
-                edit({
-                  traces: { ...p.traces, [role]: [] },
-                  ...(role === "detective" ? { event: 0 } : {}),
-                });
-              }}
-            >
-              <RotateCcw />
-              Restart simulation
-            </button>
+            <div className={s.actions}>
+              {role === "detective" && (
+                <button
+                  type="button"
+                  disabled={busy || trace.length === 0}
+                  onClick={handleUndoLastEvent}
+                  title={
+                    p.event > 0 && p.event === trace.length
+                      ? "Removes the last event and clears your selected event"
+                      : "Removes the last event and replays the remaining steps"
+                  }
+                >
+                  <Undo2 />
+                  Undo last event
+                </button>
+              )}
+              <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
+                onClick={() => {
+                  stop();
+                  setRows([]);
+                  edit({
+                    traces: { ...p.traces, [role]: [] },
+                    ...(role === "detective" ? { event: 0 } : {}),
+                  });
+                }}
+              >
+                <RotateCcw />
+                Restart simulation
+              </button>
+            </div>
           </div>
-          <Evidence lab={lab} actions={trace} rows={rows} />
+          {restoringPreview ? (
+            <p>Events will appear after replay.</p>
+          ) : (
+            <Evidence lab={lab} actions={trace} rows={rows} />
+          )}
         </section>
       </div>
       <div className={s.bar}>
         <button
+          aria-expanded={show}
+          aria-controls={show ? "solution" : undefined}
           onClick={() => {
             if (
               show ||
@@ -789,7 +1105,12 @@ export function Workbench({
         </button>
       </div>
       {show && (
-        <div className={s.paper}>
+        <div
+          id="solution"
+          className={s.paper}
+          role="region"
+          aria-label="Solution"
+        >
           <p>{lab.debrief}</p>
           <Diff lab={lab} source={lab.reference} />
         </div>
@@ -797,26 +1118,96 @@ export function Workbench({
     </>
   );
 }
+function draftStats(text: string) {
+  const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
+  const bytes = sourceByteLength(text);
+  return `${lines} ${lines === 1 ? "line" : "lines"}, ${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+}
+
+// Only a panel that scrolls sideways needs a tab stop and a name.
+function Snapshots({ label, text }: { label: string; text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => setScrolls(el.scrollWidth > el.clientWidth);
+    measure();
+    // Also reports the first size when the closed result is opened.
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <pre
+      ref={ref}
+      {...(scrolls && { tabIndex: 0, role: "group", "aria-label": label })}
+    >
+      {text}
+    </pre>
+  );
+}
 function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
+  const firstFailure = useRef<HTMLDetailsElement | null>(null);
+  const firstFailedId = cases.find((c) => !c.passed)?.id;
+  // Opens the first failing row where the learner is looking, without moving
+  // their focus away from whatever they were doing.
+  function jumpToFailure() {
+    const row = firstFailure.current;
+    if (!row) return;
+    row.open = true;
+    const reduce = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    )?.matches;
+    row.scrollIntoView({
+      block: "center",
+      behavior: reduce ? "auto" : "smooth",
+    });
+  }
+  function jumpToTask() {
+    const task = document.getElementById("Task");
+    task?.focus({ preventScroll: true });
+    task?.scrollIntoView({ block: "start" });
+  }
   return (
     <>
       {stale && <p>Stale results · Run checks again.</p>}
+      {firstFailedId !== undefined && (
+        <p>
+          <button type="button" onClick={jumpToFailure}>
+            Jump to the first failing check
+          </button>
+        </p>
+      )}
       {cases.map((c) => (
-        <details key={c.id}>
+        <details
+          key={c.id}
+          ref={c.id === firstFailedId ? firstFailure : undefined}
+        >
           <summary>
             {c.passed ? "Pass" : "Fail"} · {c.title} · Step {c.step}
+            {c.actionLabel && ` · ${c.actionLabel}`}
             {!c.passed && c.diff
               ? ` · ${c.diff} (actual: ${formatAtPath(c.actual, c.diff)}, expected: ${formatAtPath(c.expected, c.diff)})`
               : ""}
           </summary>
-          <pre>
-            Actual{"\n"}
-            {JSON.stringify(c.actual, null, 2)}
-            {"\n"}Expected{"\n"}
-            {JSON.stringify(c.expected, null, 2)}
-          </pre>
+          <Snapshots
+            label={"Actual and expected state · " + c.title}
+            text={
+              "Actual\n" +
+              JSON.stringify(c.actual, null, 2) +
+              "\nExpected\n" +
+              JSON.stringify(c.expected, null, 2)
+            }
+          />
         </details>
       ))}
+      {cases.length > 0 && (
+        <p>
+          <button type="button" onClick={jumpToTask}>
+            Return to task
+          </button>
+        </p>
+      )}
     </>
   );
 }

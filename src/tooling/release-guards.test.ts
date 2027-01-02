@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -18,6 +18,7 @@ import {
   expect,
   it,
 } from "vitest";
+import { bashPreflight } from "./bash-preflight";
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -279,7 +280,7 @@ function runPromotion(context: Context, state: MockState): CommandResult | null 
 }
 
 beforeAll(() => {
-  execFileSync("bash", ["--version"], { stdio: "ignore" });
+  bashPreflight();
   mockRoot = mkdtempSync(join(tmpdir(), "breaklab-release-"));
   for (const name of ["gh.log", "curl.log", "sleep.log", "github-output"]) {
     writeFileSync(join(mockRoot, name), "");

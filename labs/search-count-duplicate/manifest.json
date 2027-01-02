@@ -1,0 +1,49 @@
+{
+  "id": "search-count-duplicate",
+  "revision": 2,
+  "author": {
+    "name": "Shubham Aswal",
+    "url": "https://github.com/Shubham-Aswal"
+  },
+  "title": "Duplicate search result",
+  "difficulty": "Intermediate",
+  "concept": "Counting results",
+  "report": "A search that should return one result returns two. Each new search should clear the list immediately, even when you repeat the same query. Only the latest request should display a result.",
+  "hints": [
+    "Search dune and deliver it. Read Number of results, not just First result.",
+    "One request can only produce one result. The list has two entries and they are identical.",
+    "Delivery writes the result into results twice. It should write it once, and the count follows."
+  ],
+  "causes": [
+    {
+      "id": "data",
+      "label": "The search genuinely matched two rows."
+    },
+    {
+      "id": "twice",
+      "label": "The search ran twice and queued two requests."
+    },
+    {
+      "id": "insert",
+      "label": "Delivery writes the same result into the list twice."
+    }
+  ],
+  "cause": "insert",
+  "reasons": [
+    {
+      "id": "duplicate",
+      "label": "It leaves the previous result visible while a new search is pending."
+    },
+    {
+      "id": "narrow",
+      "label": "The fix has to remove the second write, not filter the list afterwards."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results.length"]
+  },
+  "example": "duplicate",
+  "debrief": "Check the count as well as the first result. Clear the list when a search starts, ignore replies from older requests and write the latest result once. Filtering by query can hide a duplicate while keeping dune #1 when dune #2 arrives."
+}
+

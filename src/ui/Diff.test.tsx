@@ -30,3 +30,17 @@ test("keeps a real edit and its indentation across line endings", () => {
     "    return { ...next };",
   ]);
 });
+
+test("labels the panes for a draft comparison", () => {
+  const lab = { ...catalog[0], original: lf };
+  const { container } = render(
+    <Diff
+      lab={lab}
+      source={lf.replace("  return next;", "  return { ...next };")}
+      labels={["Original code", "Your draft"]}
+    />,
+  );
+  expect(
+    [...container.querySelectorAll("span")].map((span) => span.textContent),
+  ).toEqual(["Original code", "Your draft"]);
+});
