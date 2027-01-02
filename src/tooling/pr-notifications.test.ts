@@ -191,6 +191,38 @@ describe("pull request conflicts", () => {
     );
   });
 
+  it.each([
+    { author: "learner", notices: 1 },
+    { author: "github-actions[bot]", notices: 0 },
+  ])(
+    "posts $notices notice(s) when page two has a marker from $author",
+    async ({ author, notices }) => {
+      const { api, get, comment } = setup();
+      // A full first page, so the marker is only found by reading on.
+      const firstPage = Array.from({ length: 100 }, () => ({
+        body: "Looks good to me",
+        user: { login: "reviewer" },
+      }));
+      const marked = {
+        body: "<!-- breaklab-pr-notification:conflict:head-1:base-1 -->",
+        user: { login: author },
+      };
+      get.mockImplementation(async (path) => {
+        if (path === "pulls/42") return { ...pr, mergeable: false };
+        if (path === "issues/42/comments?per_page=100&page=1") return firstPage;
+        if (path === "issues/42/comments?per_page=100&page=2") return [marked];
+        throw Error("Unexpected read: " + path);
+      });
+
+      await notify("pull_request_target", { number: 42 }, api, merged);
+
+      expect(get).toHaveBeenCalledWith(
+        "issues/42/comments?per_page=100&page=2",
+      );
+      expect(comment).toHaveBeenCalledTimes(notices);
+    },
+  );
+
   it("does not post on an unknown or positive mergeability result", async () => {
     const { api, get, comment } = setup();
     get.mockResolvedValue({ ...pr, mergeable: null });
