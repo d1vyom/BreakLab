@@ -445,6 +445,14 @@ Receipt views can also opt into observing the computed total (`subtotal - discou
 { "path": "total", "label": "Total", "format": "rupees" }
 ```
 
+Receipt views can also opt into observing the currently selected coupon code before Apply:
+
+```json
+{ "path": "code", "label": "Selected coupon", "format": "text" }
+```
+
+In Tester, choose **Selected coupon** and enter the exact code (`SAVE10` or `INVALID`) or leave the expected value blank for no selection (`""` in the receipt state). Use a step before Apply to catch bugs that affect the selected code even when discount and total are unchanged. This optional field does not change the supported coupon actions, state values or existing receipt fixtures.
+
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
 
 #### Translating fixture discounts into Tester assertions
@@ -528,7 +536,7 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 #### Checklist for receipt and search labs
 
 1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
-2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first` or `count`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first`, `count` or `text`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
 3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.

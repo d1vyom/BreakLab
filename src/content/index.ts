@@ -156,7 +156,7 @@ const formats: Record<string, Record<string, string>> = {
     "cart.pencil": "quantity",
     "cart.count": "count",
   },
-  receipt: { discount: "rupees", total: "rupees" },
+  receipt: { discount: "rupees", total: "rupees", code: "text" },
   search: {
     query: "text",
     results: "first",
