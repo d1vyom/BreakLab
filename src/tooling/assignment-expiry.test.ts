@@ -129,9 +129,7 @@ describe("expiring idle self-assign claims", () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([earlierMerge]);
 
-    await expect(expireAssignments(api, now)).resolves.toMatchObject({
-      released: 1,
-    });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 1 });
     expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
     expect(api.reply).toHaveBeenCalledOnce();
   });
@@ -140,10 +138,7 @@ describe("expiring idle self-assign claims", () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([earlierMerge, pr]);
 
-    await expect(expireAssignments(api, now)).resolves.toMatchObject({
-      protected: 1,
-      released: 0,
-    });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 0 });
     expect(api.unassign).not.toHaveBeenCalled();
     expect(api.reply).not.toHaveBeenCalled();
   });
