@@ -12,7 +12,9 @@ Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull 
 
 If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to five open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
-For a new `/assign` claim, open a PR that links to the issue within three days of the bot's confirmation. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. The bot checks hourly and releases the claim if it finds no linked open or merged PR from you. Existing assignments and assignments made by a maintainer are outside this rule.
+For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
+
+GitHub Actions adds `SWoC27` to open PRs and copies the linked issue's `Easy`, `Medium`, or `Hard` label when the difficulty is clear. If no issue is attached, refer to it in the PR title or description, for example with `Refs #123`. Issues with conflicting difficulty levels are left for maintainer review.
 
 These are example scopes. Check availability on GitHub.
 
@@ -51,22 +53,22 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 
 | What you see | Meaning | What to do |
 | --- | --- | --- |
-| No scheduled run since the claim passed 72 hours | The scan is delayed | Wait for the next run |
+| No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
 | A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
 | A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
 
 [assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
 
 - The issue is open, assigned and labeled `self-assign`.
-- The bot confirmed that contributor's claim in a comment at least 72 hours ago. Assignments made by a maintainer have no such comment.
+- Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
 - The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
 - They have no open linked pull request in this repository, and no merged one opened after the assignment.
 
 The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
 
 ```sh
-npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full 72 hours"
-npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at 72 hours"
+npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full five days"
+npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at five days"
 ```
 
 Do not remove an active assignee by hand to force a release, and never paste a token into an issue or a log excerpt.
@@ -85,6 +87,26 @@ used by the existing pull request.
 7. Run the relevant tests and local checks, then push the updated branch with `git push origin HEAD`.
 
 The existing pull request updates automatically. Do not open a replacement PR.
+
+## Understand workflow approval and check status
+
+BreakLab uses the least restrictive approval policy for public forks.
+Contributors who are new to GitHub and have not contributed merged work
+to BreakLab may still need a maintainer to approve their workflow run.
+
+Open your pull request and inspect its Checks tab or merge status panel.
+
+- **Awaiting approval:** A maintainer with write access must approve
+  the workflow before it can run. This is not a test failure.
+- **Queued:** The job is waiting to start. Allow it time to run.
+- **Failed:** A check has finished unsuccessfully. Open the job logs
+  to identify the error and reproduce it locally where possible.
+
+If approval is required, leave one polite comment on your pull request
+requesting workflow approval. Include the affected workflow or run link.
+Do not repeatedly request approval or push unchanged commits to rerun CI.
+
+See GitHub's [workflow approval guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
 
 ## Trace a failed browser check
 
@@ -146,6 +168,29 @@ Use the project and test location from the failing CI log (including
 the `-dev` suffix if present), on the failing commit. Find the generated
 `trace.zip` under `test-results/` and open it using the command above.
 Report the local result honestly if the failure does not reproduce.
+
+### Why a failed check may have no bot comment
+
+The PR notification workflow reacts to new completion events from the
+Checks workflow. It can notify the author when the current pull request
+run fails or times out.
+
+Failures completed before the notification workflow was introduced are
+not replayed automatically. An older failed check can therefore remain
+visible without a corresponding bot comment.
+
+Cancelled runs do not trigger CI failure notifications. Superseded runs,
+outdated attempts and runs that no longer match the open PR's head are
+ignored. CI failure comments are also deduplicated per head commit.
+
+Always inspect the pull request's Checks tab directly. Open the affected
+job to review its conclusion and logs, even if the bot has not commented.
+Reproduce genuine failures locally where possible and request maintainer
+assistance if a workflow needs to be rerun.
+
+See the [notification workflow](.github/workflows/pr-notifications.yml)
+and [notification smoke test](https://github.com/d1vyom/BreakLab/pull/390#issuecomment-8280625501)
+for the implemented behavior.
 
 ## Author a lesson
 
@@ -309,6 +354,21 @@ npm run find-divergence -- coupon-boundary --kind visible --kind failure
 
 This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
 
+To continue from a known legal setup, supply a local JSON file with an action
+array or an object containing `actions` (such as a Tester export):
+
+```sh
+npm run find-divergence -- coupon-boundary --prefix setup.json --steps 6 --traces 1000
+```
+
+The prefix must contain at least one action and fit within both budgets. Its
+actions count toward the total step and trace limits for each patch; the report
+records the requested prefix and includes its actions in continuations. If a
+patch already differs or fails within the prefix, the report stops at that
+first difference rather than hiding it or exploring beyond it. Invalid,
+out-of-order or oversized prefixes are rejected before starting the engine.
+Without `--prefix`, the command behaves as before.
+
 To try a reported divergence in Tester, use the same patch and search budget with
 `--export-trace N`, where `N` is its one-based position in that patch's
 divergences (use `--json` to see the full list). For example, if the first
@@ -325,6 +385,52 @@ exits nonzero without JSON when the selected divergence does not exist.
 With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
+
+#### Example: start short, then widen
+
+Start with two steps for a quick first pass that is easy to check by hand. This run also sets a trace budget that is too small:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 5
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 5 traces of up to 2 steps
+- No difference from the reference in these traces.
+- Stopped at 5 traces, so longer traces were not all tried.
+```
+
+The `Stopped at` line means the search did not finish, even within two steps, so "No difference" covers only those five traces. Raise `--traces` until that line is gone:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 50
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 30 traces of up to 2 steps
+- No difference from the reference in these traces.
+```
+
+This search finished, but only up to two steps. A discount needs at least three (a qualifying subtotal, `SAVE10`, then `Apply`), so it says nothing about a granted discount. Raise `--steps` to reach longer behavior:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 4
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 66 traces of up to 4 steps
+- No difference from the reference in these traces.
+```
+
+`--steps` limits how long a trace can be, and `--traces` limits how many are tried for each patch. If a longer search prints `Stopped at`, raise `--traces` (up to 2000). A difference found before a search stops is still worth checking.
+
+The report supplements fixture review and does not replace it. Even a finished search does not prove that a patch is correct.
 
 ### Count all items in a shop cart
 
@@ -631,6 +737,33 @@ npm run compare-labs -- before labs/vanishing-cart --assertion assertion.json
 Leave out `event` to use the last one. The report names actions and fields that the newer lab no longer has, and an event past the trace it can replay. It only reads the file you pass, never saved browser data, and it does not run lab code, so it cannot tell whether the expected value is still right.
 
 The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+
+### Checklist for comparing lab revisions
+
+- [ ] Review changes that can affect saved evidence.
+- [ ] Check whether presentation changes preserve existing answers.
+- [ ] Keep the revision if existing learner evidence remains valid.
+- [ ] Increment the revision if existing learner evidence becomes invalid.
+- [ ] Run the fixture audit before merging.
+
+Examples:
+
+- **Text-only change:** Changing the title of
+  [vanishing-cart](labs/vanishing-cart/manifest.json)
+  leaves the saved evidence section empty.
+  Keep the existing revision if learner evidence
+  remains valid.
+
+- **Behavior change:** Changing the `single` case in
+  [fixtures.json](labs/vanishing-cart/fixtures.json)
+  from notebook to pencil changes its actions,
+  expected states and patch outcomes.
+  Increment the revision if saved evidence is
+  no longer valid.
+
+See the [comparison tests](src/tooling/compare-labs.test.ts)
+for both examples. Run the fixture audit to confirm
+the expected outcomes before merging.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 

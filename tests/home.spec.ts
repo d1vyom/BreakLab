@@ -193,6 +193,7 @@ for (const width of [1280, 390]) {
     await page.reload();
     await expect(filter).toHaveValue("In progress");
     await expectFilters(page, "cart", "Intermediate");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
       stored,
     );
@@ -225,6 +226,16 @@ for (const width of [1280, 390]) {
     await expect(filter).toBeFocused();
   });
 }
+
+test("a fresh browser session defaults to the All completion filter", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const filter = page.getByRole("combobox", { name: "Completion" });
+
+  await expect(filter).toHaveValue("All");
+});
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -1105,4 +1116,37 @@ test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async (
     "false",
   );
   await expect(bookmark("Coupon boundary")).toBeFocused();
+});
+
+test("a bookmarked unvisited lab still shows zero completed roles and opens Detective", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab Library" });
+  const coupon = library
+    .locator("article")
+    .filter({ hasText: "Coupon boundary" });
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  await coupon
+    .getByRole("button", { name: "Bookmark: Coupon boundary" })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  const openLab = coupon.getByRole("link", {
+    name: "Open lab: Detective: Coupon boundary",
+  });
+  await expect(openLab).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  await openLab.click();
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+
+  const roleNavigation = page.getByRole("navigation", {
+    name: "Coupon boundary roles",
+  });
+  await expect(
+    roleNavigation.getByRole("link", { name: "Detective" }),
+  ).toHaveAttribute("aria-current", "page");
 });

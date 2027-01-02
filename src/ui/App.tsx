@@ -35,7 +35,7 @@ import {
 import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
-import { Backup } from "./Backup";
+import { Backup, BookmarkBackup } from "./Backup";
 import { ExportTest } from "./ExportTest";
 import { Workbench } from "./Workbench";
 import { resultCountText } from "./resultCount";
@@ -466,13 +466,26 @@ function Library({ directory = false }: { directory?: boolean }) {
           );
         })}
       </div>
-      {directory && <Backup labs={labs} />}
+      {directory && (
+        <>
+          <Backup labs={labs} />
+          <BookmarkBackup labs={labs} />
+        </>
+      )}
     </section>
   );
 }
-export function Diff({ lab, source }: { lab: Lab; source: string }) {
-  const old = lab.original.trimEnd().split(/\r?\n/),
-    updated = source.trimEnd().split(/\r?\n/);
+export function Diff({
+  lab,
+  source,
+  labels = ["Removed", "Added"],
+}: {
+  lab: Lab;
+  source: string;
+  labels?: [string, string];
+}) {
+  const old = lab.original.replace(/\r?\n$/, "").split(/\r?\n/),
+    updated = source.replace(/\r?\n$/, "").split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
     updated.shift();
@@ -484,11 +497,11 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   return (
     <div className={s.diff}>
       <div>
-        <span>Removed</span>
+        <span>{labels[0]}</span>
         <pre>{old.join("\n") || "—"}</pre>
       </div>
       <div>
-        <span>Added</span>
+        <span>{labels[1]}</span>
         <pre>{updated.join("\n") || "—"}</pre>
       </div>
     </div>
@@ -503,12 +516,15 @@ function Debrief({ lab }: { lab: Lab }) {
     field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
     expected = accepted && expectation(lab, accepted);
   return (
-    <article className={s.paper}>
+    <article className={`${s.paper} ${s.debrief}`}>
       <Count p={p} />
       <h1 tabIndex={-1}>{lab.title} · Debrief</h1>
       {remaining ? (
         <>
-          <a className={s.primary} href={link(lab, remaining)}>
+          <a
+            className={`${s.primary} ${s.printHidden}`}
+            href={link(lab, remaining)}
+          >
             Resume {title(remaining)}
           </a>
           <Credits lab={lab} />
@@ -543,8 +559,8 @@ function Debrief({ lab }: { lab: Lab }) {
                     : field?.format === "text" && expected === ""
                       ? "Empty"
                       : field?.format === "first" && expected === ""
-                      ? "No results"
-                      : String(expected ?? "")}
+                        ? "No results"
+                        : String(expected ?? "")}
                 </code>
               </p>
               <ExportTest key={lab.id} lab={lab} accepted={accepted} />
@@ -558,7 +574,7 @@ function Debrief({ lab }: { lab: Lab }) {
             </p>
           ))}
           <Credits lab={lab} />
-          <div className={s.actions}>
+          <div className={`${s.actions} ${s.printHidden}`}>
             {other ? (
               <a className={s.primary} href={link(other, next(load(other))!)}>
                 Next lab · {other.title}
@@ -570,7 +586,7 @@ function Debrief({ lab }: { lab: Lab }) {
             <a href="#/">Library</a>
             <a href={link(lab, "detective")}>Return to Detective</a>
           </div>
-          <p>
+          <p className={s.printHidden}>
             Detective keeps your saved evidence. Choose Restart simulation there
             to start a new trace.
           </p>
@@ -609,8 +625,9 @@ function Contribute() {
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold five open issues across both
-        programs. Open a linked pull request within three days to keep a new
-        claim, or post <code>/unassign</code> to free a slot.
+        programs. Open a linked pull request within five days or post a
+        progress update if you need more time. Post <code>/unassign</code> to
+        free a slot.
       </p>
       <h2>Inside a lab folder</h2>
       <p>
