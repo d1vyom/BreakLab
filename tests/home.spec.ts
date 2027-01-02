@@ -46,13 +46,18 @@ test("a fresh catalog shows no completed or in-progress labs", async ({
   ).toHaveCount(0);
 });
 
-async function seedCompletion(page: Page) {
-  await page.goto("/#/contribute");
-  for (const [id, state] of [
+type SeededLab = readonly [id: string, state: "visited" | "partial" | "complete"];
+
+async function seedCompletion(
+  page: Page,
+  seeded: readonly SeededLab[] = [
     ["vanishing-cart", "visited"],
     ["cart-capacity", "partial"],
     ["coupon-boundary", "complete"],
-  ] as const) {
+  ],
+) {
+  await page.goto("/#/contribute");
+  for (const [id, state] of seeded) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
     const manifest: Lab = JSON.parse(read("manifest.json"));
     const candidates: Lab["candidates"] = JSON.parse(read("candidates.json"));
@@ -396,15 +401,25 @@ test("section navigation and FAQ work with browser history", async ({
   page,
 }) => {
   await page.goto("/");
+  await expect(page).toHaveTitle("Debugging labs · BreakLab");
   await page.getByRole("link", { name: "How it works", exact: true }).click();
+  await expect(page).toHaveTitle("How it works · BreakLab");
   await expect(page.locator("#how")).toBeFocused({ timeout: 2000 });
   await expect(page.locator("#how")).toBeInViewport();
   await page.getByRole("link", { name: "FAQ", exact: true }).click();
+  await expect(page).toHaveTitle("FAQ · BreakLab");
   await expect(page.locator("#faq")).toBeFocused();
+  await expect(page.locator("#faq")).toBeInViewport();
   await page.getByText("Where is my progress saved?").click();
   await expect(page.getByText(/current browser profile/)).toBeVisible();
   await page.goBack();
+  await expect(page).toHaveTitle("How it works · BreakLab");
   await expect(page.locator("#how")).toBeFocused();
+  await expect(page.locator("#how")).toBeInViewport();
+  await page.goForward();
+  await expect(page).toHaveTitle("FAQ · BreakLab");
+  await expect(page.locator("#faq")).toBeFocused();
+  await expect(page.locator("#faq")).toBeInViewport();
 });
 
 test("FAQ answers open, close, and advance by keyboard", async ({ page }) => {
@@ -773,6 +788,41 @@ test("Back from a lab restores the directory filters without extra history entri
   await expect(titles(page)).toHaveText(cartCards);
 });
 
+test("Back from a lab restores title order together with the completion filter", async ({
+  page,
+}) => {
+  await seedCompletion(page, [
+    ["vanishing-cart", "partial"],
+    ["stale-search", "partial"],
+    ["cart-capacity", "partial"],
+    ["coupon-boundary", "complete"],
+  ]);
+  const filter = page.getByRole("combobox", { name: "Completion" });
+  const order = page.getByRole("combobox", { name: "Order" });
+  const byTitle = ["Cart at capacity", "Stale search", "Vanishing cart"];
+  const expectRestored = async () => {
+    await expect(filter).toHaveValue("In progress");
+    await expect(order).toHaveValue("title");
+    await expect(titles(page)).toHaveText(byTitle);
+  };
+
+  await filter.selectOption("In progress");
+  await expect(titles(page)).toHaveCount(byTitle.length);
+  // The recommended order must differ, or the title order would prove nothing.
+  expect(await titles(page).allTextContents()).not.toEqual(byTitle);
+  await order.selectOption("title");
+  await expectRestored();
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectRestored();
+
+  await page.goForward();
+  await expectLab(page);
+  await page.goBack();
+  await expectRestored();
+});
+
 test("a reload keeps the directory filters and a new visit starts unfiltered", async ({
   page,
 }) => {
@@ -1114,11 +1164,118 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   const library = page.getByRole("region", { name: "Lab library" });
   await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
   await expect(titles(page)).toHaveCount(0);
+  const status = library
+    .getByRole("status")
+    .filter({ hasText: "Reset filters" });
+  await expect(status).toContainText("You have no bookmarked labs yet.");
+  const reset = library.getByRole("button", { name: "Reset filters" });
+  await expect(reset).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await reset.focus();
+  await page.keyboard.press("Enter");
+  await expect(titles(page)).toHaveCount(labCount);
   await expect(
-    library.getByRole("status").filter({ hasText: "No labs match" }),
-  ).toContainText("No labs match these filters.");
+    library.getByRole("searchbox", { name: "Search labs" }),
+  ).toBeFocused();
+
+  // With a saved bookmark, another filter is the reason for an empty list.
+  await library
+    .getByRole("button", { name: "Bookmark: Vanishing cart", exact: true })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await library
+    .getByRole("searchbox", { name: "Search labs" })
+    .fill("Coupon boundary");
+  await expect(titles(page)).toHaveCount(0);
+  await expect(status).toContainText("No labs match these filters.");
+  await expect(status).not.toContainText("no bookmarked labs");
+});
+
+test("removing a bookmark in another tab updates a filtered directory without a reload", async ({
+  page,
+  context,
+}) => {
+  const library = (tab: Page) =>
+    tab.getByRole("region", { name: "Lab library" });
+  const bookmark = (tab: Page, title: string) =>
+    library(tab).getByRole("button", {
+      name: "Bookmark: " + title,
+      exact: true,
+    });
+
+  await page.goto("/#/labs");
+  await bookmark(page, "Vanishing cart").click();
+  await bookmark(page, "Coupon boundary").click();
+
+  const saved = library(page).getByRole("button", {
+    name: "Bookmarks",
+    exact: true,
+  });
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Vanishing cart", "Coupon boundary"]);
+
+  // A reload would drop this marker.
+  await page.evaluate(() => {
+    (window as Window & { sameDocument?: boolean }).sameDocument = true;
+  });
+  const sameDocument = () =>
+    page.evaluate(
+      () => (window as Window & { sameDocument?: boolean }).sameDocument,
+    );
+
+  const other = await context.newPage();
+  await other.goto("/#/labs");
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Removing one bookmark in the other tab drops its card from the filtered tab without a reload.
+  await bookmark(other, "Vanishing cart").click();
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(
+    library(page).getByRole("status").filter({ hasText: "1 lab matches" }),
+  ).toContainText("1 lab matches your filters.");
+  expect(await sameDocument()).toBe(true);
+
+  // Removing the last bookmark transitions the filtered tab to the empty state.
+  await bookmark(other, "Coupon boundary").click();
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveCount(0);
+  await expect(
+    library(page).getByRole("status").filter({
+      has: page.getByRole("button", { name: "Reset filters" }),
+    }),
+  ).toContainText("You have no bookmarked labs yet.");
+  expect(await sameDocument()).toBe(true);
+
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
+  await expect(bookmark(page, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark(page, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
 });
 
 test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({

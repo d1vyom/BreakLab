@@ -306,6 +306,11 @@ h1 small,
   padding: 28px 32px;
   border-top: 1px solid var(--line);
 }
+.task h3 {
+  margin: 24px 0 8px;
+  font-size: 17px;
+  line-height: 1.25;
+}
 .sim {
   border-right: 1px solid var(--line);
   background: #f8fbf8;
@@ -848,14 +853,32 @@ pre {
   gap: 6px;
   justify-items: start;
 }
+.people,
+.people ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 20px;
   margin-top: 16px;
 }
-.people a {
+.people li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.people ul {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.person {
   display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
   font-size: 14px;
   gap: 5px;
@@ -866,7 +889,7 @@ pre {
   overflow-wrap: anywhere;
   text-decoration: none;
 }
-.people a:hover {
+.person:hover {
   background: #c5eacb;
 }
 .paper h1,
@@ -909,7 +932,7 @@ pre {
   :is(.tabs, .paths) a:is(:hover, :focus-visible) svg {
     transform: var(--role-icon-lift);
   }
-  main :where(button, .primary, .paths a, .tabs a, .people a) {
+  main :where(button, .primary, .paths a, .tabs a, .person) {
     transition:
       background-color 0.16s,
       border-color 0.16s,

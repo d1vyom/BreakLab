@@ -1,7 +1,9 @@
 import { Guide, Header, Hero } from "./Home";
 import {
+  Fragment,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -296,7 +298,13 @@ function Library({ directory = false }: { directory?: boolean }) {
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
       (completionFilter === "All" || completionFilter === completion(l)) &&
-      [l.title, l.concept, l.author.name, l.report].some((v) =>
+      [
+        l.title,
+        l.concept,
+        l.author.name,
+        l.report,
+        ...(l.credits ?? []).map((person) => person.name),
+      ].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ) &&
       (!directory || !bookmarksOnly || bookmarks.includes(l.id)),
@@ -317,7 +325,10 @@ function Library({ directory = false }: { directory?: boolean }) {
 
   // The catalog order is the default; the title order sorts the filtered list.
   const ordered = orderLabs(filtered, order);
-  const resultSummary = resultCountText(filtered.length);
+  const resultSummary =
+    bookmarksOnly && bookmarkedCount === 0
+      ? "You have no bookmarked labs yet."
+      : resultCountText(filtered.length);
   // The progress totals describe the catalog, independently of the visible cards.
   const catalogCompletions = directory ? labs.map(completion) : [];
   const completed = catalogCompletions.filter(
@@ -584,9 +595,12 @@ export function Diff({
 }
 function Debrief({ lab }: { lab: Lab }) {
   useSavedProgress(labs);
+  const bookmarked = useBookmarks().includes(lab.id);
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
+    otherRole = other && next(load(other)),
+    nextLabHintId = useId(),
     accepted = p.accepted,
     field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
     expected = accepted && expectation(lab, accepted);
@@ -650,16 +664,38 @@ function Debrief({ lab }: { lab: Lab }) {
           ))}
           <Credits lab={lab} />
           <div className={`${s.actions} ${s.printHidden}`}>
-            {other ? (
-              <a className={s.primary} href={link(other, next(load(other))!)}>
-                Next lab · {other.title}
-                <ArrowRight />
-              </a>
+            {other && otherRole ? (
+              <>
+                <a
+                  className={s.primary}
+                  href={link(other, otherRole)}
+                  aria-describedby={nextLabHintId}
+                >
+                  Next lab · {other.title}
+                  <ArrowRight />
+                </a>
+                <span id={nextLabHintId} className={s.sr}>
+                  Opens {title(otherRole)}
+                </span>
+              </>
             ) : (
               <a href="#/contribute">Contribute</a>
             )}
             <a href="#/">Library</a>
             <a href={link(lab, "detective")}>Return to Detective</a>
+            <button
+              type="button"
+              className={s.bookmark}
+              aria-label={"Bookmark: " + lab.title}
+              aria-pressed={bookmarked}
+              onClick={() => toggleBookmark(lab.id)}
+            >
+              <Bookmark
+                aria-hidden="true"
+                fill={bookmarked ? "currentColor" : "none"}
+              />
+              Bookmark
+            </button>
           </div>
           <p className={s.printHidden}>
             Detective keeps your saved evidence. Choose Restart simulation there
@@ -672,11 +708,19 @@ function Debrief({ lab }: { lab: Lab }) {
   );
 }
 function Contribute() {
-  const people = new Map<string, { url: string; name: string }>();
+  const people = new Map<
+    string,
+    { url: string; name: string; credits: Map<string, Lab[]> }
+  >();
   for (const lab of labs) {
-    for (const person of [lab.author, ...(lab.credits ?? [])]) {
-      const key = person.url.toLowerCase();
-      if (!people.has(key)) people.set(key, person);
+    for (const { url, name, role } of [
+      { ...lab.author, role: "Author" },
+      ...(lab.credits ?? []),
+    ]) {
+      const key = url.toLowerCase();
+      const person = people.get(key) ?? { url, name, credits: new Map() };
+      person.credits.set(role, [...(person.credits.get(role) ?? []), lab]);
+      people.set(key, person);
     }
   }
   return (
@@ -723,15 +767,30 @@ function Contribute() {
       <a href={repo + "/blob/main/CONTRIBUTING.md"}>
         Read the author guide <ArrowUpRight />
       </a>
-      <h2>Lab authors and contributors</h2>
-      <div className={s.people}>
-        {Array.from(people.values(), ({ url, name }) => (
-          <a key={url} href={url}>
-            {name}
-            <ArrowUpRight />
-          </a>
+      <h2 id="people">Lab authors and contributors</h2>
+      <ul className={s.people} aria-labelledby="people">
+        {Array.from(people.values(), ({ url, name, credits }) => (
+          <li key={url}>
+            <a className={s.person} href={url}>
+              {name}
+              <ArrowUpRight />
+            </a>
+            <ul aria-label={"Labs credited to " + name}>
+              {Array.from(credits, ([role, credited]) => (
+                <li key={role}>
+                  {role}:{" "}
+                  {credited.map((lab, i) => (
+                    <Fragment key={lab.id}>
+                      {i > 0 && ", "}
+                      <a href={link(lab, "detective")}>{lab.title}</a>
+                    </Fragment>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </li>
         ))}
-      </div>
+      </ul>
     </article>
   );
 }
@@ -741,7 +800,7 @@ function resolve(hash: string) {
     return { heading: "Debugging labs", page: <Library directory /> };
   if (["#/", "#/how", "#/faq"].includes(hash))
     return {
-      heading: "Debugging labs",
+      heading: hash === "#/how" ? "How it works" : hash === "#/faq" ? "FAQ" : "Debugging labs",
       page: (
         <>
           <Hero />
@@ -828,14 +887,38 @@ function onProgress(listener: () => void) {
   };
 }
 
+function parseRevision(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 64 || /[\s<>]/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
   const resume = useSyncExternalStore(onProgress, resumeTarget);
+  const [revision, setRevision] = useState<string | null>(null);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const url = new URL(
+      "version.txt",
+      window.location.origin + import.meta.env.BASE_URL,
+    );
+    fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const type = res.headers.get("content-type") ?? "";
+        if (type.includes("text/html")) return;
+        const parsed = parseRevision(await res.text());
+        if (parsed) setRevision(parsed);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   useLayoutEffect(() => {
     document.title = heading + " · BreakLab";
     focusDestination(hash, wasHome.current && home);
@@ -877,6 +960,9 @@ export function App() {
         <a href="#/">BreakLab</a>
         <a href={repo + "/issues"}>Issues</a>
         <a href={repo + "/blob/main/LICENSE"}>MIT license</a>
+        <span style={{ overflowWrap: "anywhere" }}>
+          Revision: {revision ?? "local"}
+        </span>
         <span>Progress stays in this browser</span>
       </footer>
     </>

@@ -197,6 +197,11 @@ async function completeVisited(page: Page) {
       action: { type: "subtotal", value: 50100 },
       value: "0",
     },
+    "discount-precision": {
+      field: "discount",
+      action: { type: "subtotal", value: 50100 },
+      value: "50.1",
+    },
     "mixed-cart": {
       field: "cart.notebook",
       action: { type: "add", sku: "notebook" },
@@ -266,6 +271,11 @@ async function completeVisited(page: Page) {
       field: "cart.pencil", 
       action: { type: "clear" }, 
       value: "0" 
+    },
+    "reload-swap": {
+      field: "cart.notebook",
+      action: { type: "add", sku: "notebook" },
+      value: "1",
     },
 
   };
