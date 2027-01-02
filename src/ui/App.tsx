@@ -247,7 +247,10 @@ function Library({ directory = false }: { directory?: boolean }) {
 
   // The catalog order is the default; the title order sorts the filtered list.
   const ordered = orderLabs(filtered, order);
-  const resultSummary = resultCountText(filtered.length);
+  const resultSummary =
+    bookmarksOnly && bookmarkedCount === 0
+      ? "You have no bookmarked labs yet."
+      : resultCountText(filtered.length);
   // The progress totals describe the catalog, independently of the visible cards.
   const catalogCompletions = directory ? labs.map(completion) : [];
   const completed = catalogCompletions.filter(

@@ -1068,11 +1068,34 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   const library = page.getByRole("region", { name: "Lab library" });
   await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
   await expect(titles(page)).toHaveCount(0);
-  await expect(
-    library.getByRole("status").filter({ hasText: "No labs match" }),
-  ).toContainText("No labs match these filters.");
-  await page.getByRole("button", { name: "Reset filters" }).click();
+  const status = library
+    .getByRole("status")
+    .filter({ hasText: "Reset filters" });
+  await expect(status).toContainText("You have no bookmarked labs yet.");
+  const reset = library.getByRole("button", { name: "Reset filters" });
+  await expect(reset).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await reset.focus();
+  await page.keyboard.press("Enter");
   await expect(titles(page)).toHaveCount(labCount);
+  await expect(
+    library.getByRole("searchbox", { name: "Search labs" }),
+  ).toBeFocused();
+
+  // With a saved bookmark, another filter is the reason for an empty list.
+  await library
+    .getByRole("button", { name: "Bookmark: Vanishing cart", exact: true })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await library
+    .getByRole("searchbox", { name: "Search labs" })
+    .fill("Coupon boundary");
+  await expect(titles(page)).toHaveCount(0);
+  await expect(status).toContainText("No labs match these filters.");
+  await expect(status).not.toContainText("no bookmarked labs");
 });
 
 test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({
