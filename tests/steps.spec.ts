@@ -43,6 +43,45 @@ test("Tester can undo Load example until the draft changes", async ({
   await expect(undo).toHaveCount(0);
 });
 
+test("undoing Load example preserves a separate scratch case", async ({ page }) => {
+  await page.goto("/#/lab/vanishing-cart/tester");
+  const swap = button(page, "Swap with scratch slot");
+  const steps = page.locator('ol[class*="steps"] li');
+  const event = page.getByRole("combobox", { name: /^Event/ });
+  const field = page.getByRole("combobox", { name: "Field", exact: true });
+  const value = page.getByLabel("Expected value");
+  async function add(label: string) {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  }
+
+  await add("Add notebook");
+  await add("Reload shop");
+  await event.selectOption("1");
+  await field.selectOption("cart.notebook");
+  await value.fill("1");
+  await swap.click();
+
+  await add("Add pencil");
+  await add("Clear cart");
+  await event.selectOption("2");
+  await field.selectOption("cart.pencil");
+  await value.fill("0");
+  await button(page, "Load example").click();
+  await expect(steps).toHaveCount(3);
+  await button(page, "Undo load example").click();
+  await expect(steps).toHaveText(["1. Add pencil", "2. Clear cart"]);
+  await expect(event).toHaveValue("2");
+  await expect(field).toHaveValue("cart.pencil");
+  await expect(value).toHaveValue("0");
+
+  await swap.click();
+  await expect(steps).toHaveText(["1. Add notebook", "2. Reload shop"]);
+  await expect(event).toHaveValue("1");
+  await expect(field).toHaveValue("cart.notebook");
+  await expect(value).toHaveValue("1");
+});
+
 test.describe("steps keyboard focus", () => {
   async function setup(page: Page, count: number) {
     await page.goto("/#/lab/vanishing-cart/tester");
