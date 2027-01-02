@@ -463,6 +463,20 @@ pre {
   background: #33232a;
   color: #ffd4c2;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.compare .diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.compare .diff > div {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .compare .diff {
+    grid-template-columns: 1fr;
+  }
 }
 .diff div + div pre {
   background: #142f27;
