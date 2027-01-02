@@ -4,6 +4,7 @@ import {
   handleAssignment,
   type AssignmentEvent,
 } from "./assign-issue";
+import { expireAssignments } from "./assignment-expiry";
 
 const event: AssignmentEvent = {
   action: "created",
@@ -565,5 +566,78 @@ describe("GitHub adapter for claim expiry", () => {
     await expect(
       githubApi("d1vyom/BreakLab", "test-token").listLinkedPulls(23),
     ).rejects.toThrow("Could not verify linked pull requests for #23");
+  });
+});
+
+describe("expiry scan over paged comments", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("finds a claim notice on the second page and releases only that claim", async () => {
+    const claimed = {
+      number: 42,
+      state: "open",
+      labels: [{ name: "self-assign" }],
+      assignees: [{ login: "Learner" }, { login: "maintainer" }],
+    };
+    const chatter = Array.from({ length: 100 }, () => ({
+      body: "Following this one.",
+      user: { login: "bystander" },
+      created_at: "2027-01-01T09:00:00Z",
+    }));
+    const notice = {
+      body: "Assigned to @Learner.\n\n<!-- breaklab-assignment-expiry:v1:learner -->",
+      user: { login: "github-actions[bot]" },
+      created_at: "2027-01-01T10:00:00Z",
+    };
+    const assigned = {
+      event: "assigned",
+      assignee: { login: "Learner" },
+      created_at: "2027-01-01T09:59:59Z",
+    };
+    const noPulls = {
+      data: {
+        repository: {
+          issue: {
+            timelineItems: {
+              nodes: [],
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        },
+      },
+    };
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      const { pathname, searchParams } = new URL(url);
+      const page = searchParams.get("page");
+      if (pathname === "/graphql") return Response.json(noPulls);
+      if (pathname.endsWith("/comments") && init.method === "GET")
+        return Response.json(page === "1" ? chatter : [notice]);
+      if (pathname.endsWith("/comments")) return Response.json({});
+      if (pathname.endsWith("/events")) return Response.json([assigned]);
+      if (pathname.endsWith("/assignees"))
+        return Response.json({ assignees: [{ login: "maintainer" }] });
+      if (pathname.endsWith("/issues/42")) return Response.json(claimed);
+      return Response.json([claimed]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      expireAssignments(
+        githubApi("d1vyom/BreakLab", "test-token"),
+        new Date("2027-01-04T10:00:00Z"),
+      ),
+    ).resolves.toBe(1);
+
+    const urls = fetchMock.mock.calls.map(([url]) => url);
+    const comments =
+      "https://api.github.com/repos/d1vyom/BreakLab/issues/42/comments";
+    expect(urls).toContain(`${comments}?per_page=100&page=1`);
+    expect(urls).toContain(`${comments}?per_page=100&page=2`);
+    const removals = fetchMock.mock.calls.filter(
+      ([, init]) => init.method === "DELETE",
+    );
+    expect(removals.map(([, init]) => JSON.parse(init.body as string))).toEqual(
+      [{ assignees: ["Learner"] }],
+    );
   });
 });
