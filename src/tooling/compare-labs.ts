@@ -2,9 +2,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
+import { audit } from "../grading";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--audit] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -17,6 +18,12 @@ export interface Change {
   parts?: string[];
 }
 
+type Outcome = "pass" | { failStep: number };
+
+/** What the original code does in every fixture, or why the audit failed. */
+export type OriginalAudit =
+  { outcomes: Record<string, Outcome> } | { error: string };
+
 export interface LabComparison {
   labId: string;
   revision: { before: number; after: number };
@@ -24,6 +31,8 @@ export interface LabComparison {
   evidence: Change[];
   /** Wording, labels, credits and order. */
   presentation: string[];
+  /** Runs the code of both labs. Only with --audit. */
+  originalAudit?: { before: OriginalAudit; after: OriginalAudit };
 }
 
 const areas: Record<Area, string> = {
@@ -228,7 +237,57 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
-function format({ labId, revision, evidence, presentation }: LabComparison) {
+/** Runs the usual audit, which proves the declared outcomes of the original. */
+export async function auditOriginal(lab: Lab): Promise<OriginalAudit> {
+  try {
+    await audit(lab);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  return {
+    outcomes: Object.fromEntries(
+      lab.fixtures.map(({ id, outcomes: { original } }) => [
+        id,
+        original === "pass" ? "pass" : { failStep: original.step },
+      ]),
+    ),
+  };
+}
+
+function formatAudit(results: NonNullable<LabComparison["originalAudit"]>) {
+  const text = (result: OriginalAudit, fixture: string) => {
+    if ("error" in result) return "audit failed";
+    if (!Object.hasOwn(result.outcomes, fixture)) return "no such fixture";
+    const outcome = result.outcomes[fixture];
+    return outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
+  };
+  const sides = [results.before, results.after];
+  const fixtures = new Set(
+    sides.flatMap((side) => ("error" in side ? [] : Object.keys(side.outcomes))),
+  );
+  const errors = Object.entries(results).flatMap(([name, result]) =>
+    "error" in result ? [`- ${name}: ${result.error}`] : [],
+  );
+  return [
+    "Original code in the audit",
+    ...(fixtures.size
+      ? [...fixtures].map(
+          (fixture) =>
+            `- ${fixture}: ${sides.map((side) => text(side, fixture)).join(" -> ")}`,
+        )
+      : ["- no results"]),
+    "",
+    ...(errors.length ? ["Audit errors", ...errors, ""] : []),
+  ];
+}
+
+function format({
+  labId,
+  revision,
+  evidence,
+  presentation,
+  originalAudit,
+}: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
     return changes.length
@@ -248,6 +307,7 @@ function format({ labId, revision, evidence, presentation }: LabComparison) {
     "Changes that can affect saved evidence",
     ...(groups.length ? groups : ["- none"]),
     "",
+    ...(originalAudit ? formatAudit(originalAudit) : []),
     "Wording, labels, credits and order",
     ...(presentation.length
       ? presentation.map((item) => `- changed: ${item}`)
@@ -297,25 +357,47 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
-/** Reads two lab folders and returns the report. It never writes a file. */
-export function compareFolders(args: string[]): string {
+function read(args: string[]) {
   let folders: string[];
   let json: boolean | undefined;
+  let withAudit: boolean | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" } },
+      options: { json: { type: "boolean" }, audit: { type: "boolean" } },
     });
     folders = positionals;
-    json = values.json;
+    ({ json, audit: withAudit } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
   if (folders.length !== 2) throw new Error(usage);
-  const comparison = compareLabs(
-    load("before", folders[0]),
-    load("after", folders[1]),
-  );
-  return json ? JSON.stringify(comparison, null, 2) : format(comparison);
+  const before = load("before", folders[0]);
+  const after = load("after", folders[1]);
+  return {
+    before,
+    after,
+    withAudit,
+    comparison: compareLabs(before, after),
+    print: (comparison: LabComparison) =>
+      json ? JSON.stringify(comparison, null, 2) : format(comparison),
+  };
+}
+
+/** Reads two lab folders and returns the report. It never runs lab code. */
+export function compareFolders(args: string[]): string {
+  const { comparison, print } = read(args);
+  return print(comparison);
+}
+
+/** The command: the same report, and the audits if --audit asks for them. */
+export async function run(args: string[]): Promise<string> {
+  const { before, after, withAudit, comparison, print } = read(args);
+  if (withAudit)
+    comparison.originalAudit = {
+      before: await auditOriginal(before),
+      after: await auditOriginal(after),
+    };
+  return print(comparison);
 }

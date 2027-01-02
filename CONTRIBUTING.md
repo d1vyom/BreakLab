@@ -555,7 +555,9 @@ npm run compare-labs -- before labs/coupon-boundary
 
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
-The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+Add `--audit` to also run the audit on both folders. The report then shows for every fixture whether the original code passes or at which event it fails, in the older and the newer revision. If an audit fails, its message is listed under "Audit errors", and the rest of the report stays. The exit status is still `0`, because the comparison itself worked.
+
+The command never changes the two folders. It checks that both are valid labs, but without `--audit` it does not run their code. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
