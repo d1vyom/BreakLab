@@ -1,0 +1,58 @@
+{
+  "kind": "receipt",
+  "initial": {
+    "subtotal": 49900,
+    "code": "",
+    "discount": 0
+  },
+  "fields": [
+    {
+      "path": "total",
+      "label": "Total",
+      "format": "rupees"
+    }
+  ],
+  "controls": [
+    {
+      "label": "â‚¹499",
+      "action": {
+        "type": "subtotal",
+        "value": 49900
+      }
+    },
+    {
+      "label": "â‚¹500",
+      "action": {
+        "type": "subtotal",
+        "value": 50000
+      }
+    },
+    {
+      "label": "â‚¹501",
+      "action": {
+        "type": "subtotal",
+        "value": 50100
+      }
+    },
+    {
+      "label": "SAVE10",
+      "action": {
+        "type": "code",
+        "value": "SAVE10"
+      }
+    },
+    {
+      "label": "INVALID",
+      "action": {
+        "type": "code",
+        "value": "INVALID"
+      }
+    },
+    {
+      "label": "Apply",
+      "action": {
+        "type": "apply"
+      }
+    }
+  ]
+}

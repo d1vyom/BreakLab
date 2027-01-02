@@ -5,7 +5,7 @@ import type { Progress } from "../src/session";
 import { labs as expectedLabs } from "./expected-labs";
 
 const cart = "/#/lab/vanishing-cart/";
-const cartManifest: Pick<Lab, "debrief"> = JSON.parse(
+const cartManifest: Pick<Lab, "debrief" | "revision"> = JSON.parse(
   readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
 );
 const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
@@ -201,6 +201,7 @@ test("completed cart hands off to the first unfinished role in the next lab", as
     name: "Next lab · Coupon boundary",
   });
   await expect(next).toHaveAttribute("href", "#/lab/coupon-boundary/tester");
+  await expect(next).toHaveAccessibleDescription("Opens Tester");
   await expect(debrief.getByRole("link", { name: "Contribute" })).toHaveCount(
     0,
   );
@@ -212,6 +213,18 @@ test("completed cart hands off to the first unfinished role in the next lab", as
   await expect(page.getByText("1 of 4 roles complete")).toBeVisible();
 });
 
+test("completed cart describes Detective for an untouched next lab", async ({
+  page,
+}) => {
+  await completeCart(page);
+  const debrief = await expectCartDebrief(page);
+  const next = debrief.getByRole("link", {
+    name: "Next lab · Coupon boundary",
+  });
+  await expect(next).toHaveAttribute("href", "#/lab/coupon-boundary/detective");
+  await expect(next).toHaveAccessibleDescription("Opens Detective");
+});
+
 // Use each lab's own regression fixture and reviewed candidates for the remaining labs.
 async function completeOtherLabs(page: Page) {
   await page.goto("/#/");
@@ -219,6 +232,7 @@ async function completeOtherLabs(page: Page) {
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
     ["coupon-toggle-clear", "discount", "50"],
+    ["discount-precision", "discount", "50.1"],
     ["invalid-coupon", "discount", "0"],
     ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
@@ -229,10 +243,14 @@ async function completeOtherLabs(page: Page) {
     ["replace-cart-item", "cart.notebook", "1"],
     ["premature-search-result", "results", ""],
     ["receipt-reset-basket", "discount", "5010"],
+    ["receipt-coupon-selection", "total", "501"],
     ["search-count-duplicate", "results.length", "1"],
     ["search-query-reset", "query", "pine"],
     ["cart-spill", "cart.pencil", "19"],
     ["mixed-cart-clear", "cart.pencil", "0"],
+    ["reload-swap", "cart.notebook", "2"],
+    ["zero-line-reload", "cart.notebook", "2"],
+    ["search-empty-pending", "pending.length", "0"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
@@ -271,13 +289,10 @@ async function completeOtherLabs(page: Page) {
         ]),
       ),
     };
-    await page.evaluate(
-      ({ key, saved }) => localStorage.setItem(key, saved),
-      {
-        key: `breaklab:v1:${id}:${manifest.revision}`,
-        saved: JSON.stringify(progress),
-      },
-    );
+    await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
+      key: `breaklab:v1:${id}:${manifest.revision}`,
+      saved: JSON.stringify(progress),
+    });
   }
 }
 
@@ -434,7 +449,9 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   const downloading = page.waitForEvent("download");
   await exportButton.click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(download.suggestedFilename()).toBe(
+    `vanishing-cart-r${cartManifest.revision}-case.json`,
+  );
   const data = JSON.parse(readFileSync(await download.path(), "utf8"));
   expect(Object.keys(data)).toEqual(["id", "actions", "expected"]);
   expect(data.expected).toHaveLength(data.actions.length);
@@ -448,6 +465,67 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   await expect(exportButton).toBeEnabled();
   expect(downloads).toBe(0);
   expect(await stored()).toBe(before);
+});
+
+test("leaving the Debrief during export cancels it without a download or stale error", async ({
+  page,
+}) => {
+  await openCompletedCartDebrief(page);
+  const exportWorker = await page.evaluateHandle(() => {
+    const state = { terminated: false };
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function () {
+      terminate.call(this);
+      state.terminated = true;
+    };
+    return state;
+  });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let intercepted = false;
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page.route("**/assets/worker-*.js", async (route) => {
+    if (!intercepted) {
+      intercepted = true;
+      await gate;
+      await route.abort().catch(() => {});
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await button(page, "Export test case").click();
+    await expect(button(page, "Exporting…")).toBeDisabled();
+    await expect.poll(() => intercepted).toBe(true);
+
+    await page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Labs", exact: true })
+      .click();
+    await expect(page.getByRole("searchbox")).toBeVisible();
+    // The held request cannot finish until leaving Debrief stops the worker.
+    await expect.poll(() => exportWorker.evaluate((worker) => worker.terminated)).toBe(true);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(downloads).toBe(0);
+
+  await page.goto(cart + "debrief");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const exportButton = button(page, "Export test case");
+  await expect(exportButton).toBeEnabled();
+  const downloading = page.waitForEvent("download");
+  await exportButton.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe(
+    `vanishing-cart-r${cartManifest.revision}-case.json`,
+  );
+  expect(downloads).toBe(1);
 });
 
 // Printing concerns the saved Debrief, not the QuickJS grading deadline.
@@ -493,6 +571,100 @@ async function openCompletedCartDebrief(page: Page) {
   });
   await page.goto(cart + "debrief");
 }
+
+test("a completed Debrief removes its bookmark without changing evidence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCompletedCartDebrief(page);
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const filter = library.getByRole("button", {
+    name: "Bookmarks",
+    exact: true,
+  });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await filter.click();
+  await expect(library.getByRole("article")).toHaveCount(2);
+  await library
+    .getByRole("link", { name: "Debrief: Vanishing cart", exact: true })
+    .click();
+
+  const debrief = await expectCartDebrief(page);
+  const toggle = debrief.getByRole("button", {
+    name: "Bookmark: Vanishing cart",
+    exact: true,
+  });
+  const credits = debrief.getByRole("region", { name: "Credits" });
+  const progress = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("breaklab:v1:"))
+        .sort()
+        .map((key) => [key, localStorage.getItem(key)]),
+    );
+  const before = await progress();
+  const creditText = await credits.innerText();
+  await expect(debrief.getByText("4 of 4 roles complete")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toBeFocused();
+
+  // A bookmark is independent of accepted evidence, credits and completion.
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  await expect(debrief.getByText("4 of 4 roles complete")).toBeVisible();
+  expect(await progress()).toEqual(before);
+  await expect(
+    debrief
+      .getByRole("navigation", { name: "Vanishing cart roles" })
+      .getByRole("link", { name: /completed/ }),
+  ).toHaveCount(4);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  expect(await progress()).toEqual(before);
+  // Screen-only controls stay out of the printable lesson.
+  await page.emulateMedia({ media: "print" });
+  await expect(toggle).toBeHidden();
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  await page.emulateMedia({ media: "screen" });
+  await expect(toggle).toBeVisible();
+
+  // The same toggle can restore the bookmark; only the chosen lab changes.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goBack();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByRole("article")).toHaveCount(1);
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark("Vanishing cart")).toHaveCount(0);
+  await page.reload();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByRole("article")).toHaveCount(1);
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["coupon-boundary"]));
+  expect(await progress()).toEqual(before);
+});
 
 test("completed Debrief prints the lesson, not the interactive controls", async ({
   page,

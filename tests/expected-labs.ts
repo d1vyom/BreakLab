@@ -2,6 +2,7 @@ export const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
   "coupon-toggle-clear": "Repeated coupon clears itself",
+  "discount-precision": "Missing paise in discount",
   "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
   "pencil-removal": "The misplaced removal",
@@ -12,11 +13,15 @@ export const labs = {
   "stale-results-on-search": "Lingering search results",
   "stale-search": "Stale search",
   "vanishing-cart": "Vanishing cart",
+  "receipt-coupon-selection": "Coupon selection preserves the basket",
   "receipt-reset-basket": "Apply resets the basket",
   "search-count-duplicate": "Duplicate search result",
   "search-query-reset": "Search text resets on delivery",
   "cart-spill": "The spilled item",
   "mixed-cart-clear": "One line survives Clear",
+  "reload-swap": "The swapped quantities",
+  "zero-line-reload": "Reload forgets one-product lines",
+  "search-empty-pending": "Empty search stays pending",
 };
 
 export const labCount = Object.keys(labs).length;
