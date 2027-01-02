@@ -3,6 +3,7 @@ import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
   createBackup,
+  createLocalCopy,
   fitsBackupLimit,
   hasProgress,
   readBackup,
@@ -65,8 +66,16 @@ export function Backup({ labs }: { labs: Lab[] }) {
   const toggle = (ids: string[], id: string) =>
     ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
-  function download() {
-    const backup = new Blob([createBackup(selected)], {
+  function download(local?: Lab) {
+    const data = local ? createLocalCopy(local) : createBackup(selected);
+    if (data === null) {
+      setMessage("");
+      setError(
+        "Local progress for this lab is no longer available. Nothing was downloaded.",
+      );
+      return;
+    }
+    const backup = new Blob([data], {
       type: "application/json",
     });
     if (!fitsBackupLimit(backup)) {
@@ -79,11 +88,15 @@ export function Backup({ labs }: { labs: Lab[] }) {
     const url = URL.createObjectURL(backup);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "breaklab-backup.json";
+    link.download = local
+      ? `breaklab-${local.id}.json`
+      : "breaklab-backup.json";
     link.click();
     URL.revokeObjectURL(url);
     setError("");
-    setMessage("Backup of " + labCount(selected.length) + " created.");
+    setMessage(
+      "Backup of " + labCount(local ? 1 : selected.length) + " created.",
+    );
   }
 
   function preview(text: string) {
@@ -189,7 +202,11 @@ export function Backup({ labs }: { labs: Lab[] }) {
               </span>
             </label>
           ))}
-          <button type="button" onClick={download} disabled={!selected.length}>
+          <button
+            type="button"
+            onClick={() => download()}
+            disabled={!selected.length}
+          >
             Download backup
           </button>
         </fieldset>
@@ -217,24 +234,31 @@ export function Backup({ labs }: { labs: Lab[] }) {
           <BackupCounts entries={entries} />
           {entries.map((e) =>
             "progress" in e && e.state !== "same" ? (
-              <label key={e.lab.id}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(e.lab.id)}
-                  onChange={() => setChosen(toggle(chosen, e.lab.id))}
-                />
-                <span>
-                  {e.state === "conflict" ? "Replace " : "Restore "}
-                  {e.lab.title}
-                  <small>Backup: {summary(e.lab, e.progress)}</small>
-                  {e.state === "conflict" && (
-                    <small>
-                      This browser: {summary(e.lab, e.current)}. Replacing
-                      deletes it.
-                    </small>
-                  )}
-                </span>
-              </label>
+              <div key={e.lab.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(e.lab.id)}
+                    onChange={() => setChosen(toggle(chosen, e.lab.id))}
+                  />
+                  <span>
+                    {e.state === "conflict" ? "Replace " : "Restore "}
+                    {e.lab.title}
+                    <small>Backup: {summary(e.lab, e.progress)}</small>
+                    {e.state === "conflict" && (
+                      <small>
+                        This browser: {summary(e.lab, e.current)}. Replacing
+                        deletes it.
+                      </small>
+                    )}
+                  </span>
+                </label>
+                {e.state === "conflict" && (
+                  <button type="button" onClick={() => download(e.lab)}>
+                    Download local copy of {e.lab.title}
+                  </button>
+                )}
+              </div>
             ) : (
               <p key={e.lab ? e.lab.id : e.id}>
                 {e.lab ? e.lab.title : e.id}

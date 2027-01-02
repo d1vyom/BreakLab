@@ -24,18 +24,31 @@ const envelope = z.strictObject({
 });
 
 /** Opening a lab saves a record too, so this looks for work in it. */
+function savedProgress(lab: Lab) {
+  const progress = load(lab);
+  return sameEvidence(JSON.stringify(progress), JSON.stringify(fresh(lab)))
+    ? null
+    : progress;
+}
+
 export function hasProgress(lab: Lab) {
-  return !sameEvidence(JSON.stringify(load(lab)), JSON.stringify(fresh(lab)));
+  return savedProgress(lab) !== null;
+}
+
+function serializeBackup(labs: Progress[]) {
+  return (
+    JSON.stringify({ format: FORMAT, version: VERSION, labs }, null, 2) + "\n"
+  );
 }
 
 export function createBackup(labs: Lab[]) {
-  return (
-    JSON.stringify(
-      { format: FORMAT, version: VERSION, labs: labs.map(load) },
-      null,
-      2,
-    ) + "\n"
-  );
+  return serializeBackup(labs.map(load));
+}
+
+/** Another tab may have edited or cleared this lab since the preview. */
+export function createLocalCopy(lab: Lab) {
+  const progress = savedProgress(lab);
+  return progress && serializeBackup([progress]);
 }
 
 /** The picker refuses anything larger. Bytes, as `File.size` counts them. */
