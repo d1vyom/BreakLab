@@ -19,6 +19,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Reject tracked dependencies
+        run: |
+          tracked_dependencies=$(git ls-files -- node_modules)
+          if [[ -n "$tracked_dependencies" ]]; then
+            echo "::error::Remove tracked node_modules entries before merging."
+            exit 1
+          fi
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
