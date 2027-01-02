@@ -247,6 +247,11 @@ async function completeVisited(page: Page) {
       action: { type: "search", id: 1, query: "dune" },
       value: "0",
     },
+    "search-query-reset": {
+      field: "query",
+      action: { type: "search", id: 1, query: "pine" },
+      value: "",
+    },
     "cart-spill": {
       field: "cart.pencil",
       action: { type: "add", sku: "notebook" },
