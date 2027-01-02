@@ -117,6 +117,7 @@ the `-dev` suffix if present), on the failing commit. Find the generated
 Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
+
 ### Choose a view kind
 
 | | `shop` | `receipt` | `search` |
