@@ -1,0 +1,52 @@
+{
+  "id": "coupon-toggle-clear",
+  "revision": 1,
+  "title": "Repeated coupon clears itself",
+  "concept": "Idempotent selection",
+  "report": "I tapped SAVE10 twice on a ₹500 order and clicked Apply, so why did checkout give me a ₹0 discount?",
+  "difficulty": "Intermediate",
+  "author": {
+    "name": "indrajitkumar23541-a11y",
+    "url": "https://github.com/indrajitkumar23541-a11y"
+  },
+  "hints": [
+    "Compare applying SAVE10 after selecting it once versus selecting it twice at ₹500.",
+    "Selecting the same code a second time clears state.code silently before Apply runs.",
+    "Set state.code to action.value directly instead of toggling it to an empty string when it matches."
+  ],
+  "causes": [
+    {
+      "id": "toggle",
+      "label": "Selecting the same coupon code again clears it instead of keeping it selected."
+    },
+    {
+      "id": "threshold",
+      "label": "Checkout rejects ₹500 because it checks for strictly more than ₹500."
+    },
+    {
+      "id": "subtotal",
+      "label": "Setting the subtotal fails to keep the selected coupon code."
+    }
+  ],
+  "cause": "toggle",
+  "reasons": [
+    {
+      "id": "forces-save10",
+      "label": "It always sets SAVE10, even when INVALID is selected."
+    },
+    {
+      "id": "idempotent-set",
+      "label": "It assigns the chosen code idempotently and keeps integer paise math at ₹500 and above."
+    },
+    {
+      "id": "drops-invalid",
+      "label": "It still toggles INVALID back to an empty code."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "toggle",
+  "debrief": "Selecting a coupon button is expected to be idempotent, not a hidden toggle. The second SAVE10 click cleared state.code silently, and the bug only became visible when Apply produced ₹0 instead of ₹50 (5000 paise). Always assign action.value directly and pair the repeated-selection test with a single-selection control and an INVALID control."
+}

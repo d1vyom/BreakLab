@@ -85,6 +85,40 @@ Wording, labels, credits and order
   expect(contents()).toEqual(files);
 });
 
+test("a changed difficulty is not evidence", () => {
+  const manifest = json(before, "manifest.json");
+  expect(manifest.difficulty).toBe("Easy");
+  write(after, "manifest.json", { ...manifest, difficulty: "Intermediate" });
+
+  const only = `Wording, labels, credits and order
+- changed: difficulty
+
+This report does not decide the revision. That is up to the author.`;
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+- none
+
+${only}`);
+
+  // Control: next to a real change, each one stays in its own part.
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  write(
+    after,
+    "fixtures.json",
+    fixtures.filter(({ id }) => id !== "single"),
+  );
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+Fixtures:
+- removed: single
+
+${only}`);
+});
+
 test("a change to a graded fixture names the case, the events and the outcomes", async () => {
   // The single case now adds a pencil, so the seed patch fails it too.
   const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
