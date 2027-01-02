@@ -54,6 +54,36 @@ describe("policy drift check", () => {
     ).toBe(0);
   });
 
+  it("ignores reordered events while reporting an added workflow path", () => {
+    const { status, output } = check(
+      live({
+        ...scope([workflow, ".github/workflows/checks.yml"]),
+        ...events("push", "workflow_run", "pull_request_target"),
+      }),
+    );
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- conditions.workflow_path.include",
+    ]);
+    expect(output).toContain(
+      `live:       [".github/workflows/checks.yml","${workflow}"]\n`,
+    );
+  });
+
+  it("reports a removed workflow path while ignoring event order", () => {
+    const { status, output } = check(
+      live({
+        ...scope([]),
+        ...events("workflow_run", "push", "pull_request_target"),
+      }),
+    );
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- conditions.workflow_path.include",
+    ]);
+    expect(output).toContain("live:       []\n");
+  });
+
   it("ignores the order of keys and entries in other rules", () => {
     const actors = (...allowed_actors: object[]) => ({
       ...payload,
@@ -132,6 +162,38 @@ describe("policy drift check", () => {
     expect(output.match(/^- .*$/gm)).toEqual([
       "- conditions.workflow_path.include",
       "- rules.restrict_action_events.allowed_events",
+    ]);
+  });
+
+  it("reports an extra rule of another kind and only sends GET requests", () => {
+    const extra = {
+      type: "restrict_actions_actors",
+      parameters: { allowed_actors: [{ id: 1, type: "User" }] },
+    };
+    const spawn = vi.fn((_: string, args: string[]) => ({
+      status: 0,
+      stderr: "",
+      stdout: JSON.stringify(
+        args.at(-1)!.includes("?")
+          ? { policies: [{ id: 45423, name }] }
+          : live({ rules: [...payload.rules, extra] }),
+      ),
+    }));
+    const { status, output } = checkPolicy(repo, file, payload, (path) =>
+      ghGet(path, spawn as unknown as typeof spawnSync),
+    );
+
+    expect(status).toBe(1);
+    expect(output.match(/^- .*$/gm)).toEqual([
+      "- rules.restrict_actions_actors",
+    ]);
+    expect(output).toContain(
+      'live:       {"allowed_actors":[{"id":1,"type":"User"}]}\n',
+    );
+    // Every command sent to GitHub was a read.
+    expect(spawn.mock.calls.map(([, args]) => args.slice(0, 3))).toEqual([
+      ["api", "--method", "GET"],
+      ["api", "--method", "GET"],
     ]);
   });
 
@@ -250,5 +312,41 @@ describe("a forbidden policy read", () => {
       "gh: Forbidden (HTTP 403)",
     );
     expect(get).toHaveBeenCalledOnce();
+  });
+});
+
+describe("quiet mode", () => {
+  it("emits empty output on match while keeping default unchanged", () => {
+    const get = (path: string) =>
+      path.includes("?") ? { policies: [{ id: 45423, name }] } : live();
+    expect(checkPolicy(repo, file, payload, get, { quiet: true })).toEqual({
+      status: 0,
+      output: "",
+    });
+    expect(checkPolicy(repo, file, payload, get)).toEqual({
+      status: 0,
+      output: `"${name}" (45423) matches ${file}.`,
+    });
+  });
+
+  it("preserves diagnostics and status on drift or lookup failure", () => {
+    const driftedGet = (path: string) =>
+      path.includes("?")
+        ? { policies: [{ id: 45423, name }] }
+        : live({ enforcement: "disabled" });
+    const quietDrift = checkPolicy(repo, file, payload, driftedGet, {
+      quiet: true,
+    });
+    const normalDrift = checkPolicy(repo, file, payload, driftedGet);
+    expect(quietDrift).toEqual(normalDrift);
+    expect(quietDrift.status).toBe(1);
+    expect(quietDrift.output).toContain("- enforcement");
+
+    const failingGet = () => {
+      throw new Error("gh: Server Error (HTTP 500)");
+    };
+    expect(() =>
+      checkPolicy(repo, file, payload, failingGet, { quiet: true }),
+    ).toThrow("gh: Server Error (HTTP 500)");
   });
 });

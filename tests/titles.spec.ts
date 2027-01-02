@@ -10,23 +10,32 @@ test("direct role links identify the role and lab", async ({ page }) => {
 });
 
 test("workbench links to the current lab source folder", async ({ page }) => {
-  const source = page.getByRole("link", { name: "View lab source", exact: true });
+  const metadata = page.getByRole("group", { name: "Lab metadata", exact: true });
+  const source = metadata.getByRole("link", { name: "View lab source", exact: true });
 
   await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lab 01 Vanishing cart");
   await expect(source).toBeVisible();
   await expect(source).toHaveAttribute(
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/vanishing-cart",
   );
-  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+  await expect(metadata.getByText("Revision 1", { exact: true })).toBeVisible();
 
   await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(source).toBeVisible();
   await expect(source).toHaveAttribute(
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
   );
-  await expect(page.getByText("Revision 2", { exact: true })).toBeVisible();
+  await expect(metadata.getByText("Revision 2", { exact: true })).toBeVisible();
 });
 
 test("workbench displays the correct lab ID at mobile width", async ({
@@ -61,6 +70,18 @@ test("titles follow keyboard navigation and browser history", async ({ page }) =
   await page.goForward();
   await expect(page).toHaveTitle(developer);
 });
+
+for (const [section, title] of [
+  ["how", "How it works"],
+  ["faq", "FAQ"],
+] as const) {
+  test(`direct ${section} links identify the section`, async ({ page }) => {
+    await page.goto("/#/" + section);
+    await expect(page).toHaveTitle(title + " · BreakLab");
+    await expect(page.locator("#" + section)).toBeFocused();
+    await expect(page.locator("#" + section)).toBeInViewport();
+  });
+}
 
 test("other routes keep their heading titles", async ({ page }) => {
   for (const [route, heading] of [

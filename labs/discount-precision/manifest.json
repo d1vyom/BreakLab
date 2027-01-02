@@ -1,0 +1,52 @@
+{
+  "id": "discount-precision",
+  "revision": 1,
+  "author": {
+    "name": "Manideep667320",
+    "url": "https://github.com/Manideep667320"
+  },
+  "title": "Missing paise in discount",
+  "difficulty": "Intermediate",
+  "concept": "Currency precision",
+  "report": "SAVE10 gives 10% off orders of ₹500 or more. On a ₹501 order it should discount ₹50.10, so why did checkout only take off ₹50?",
+  "hints": [
+    "Compare SAVE10 at ₹500 and ₹501. One matches 10% exactly, and the other drops the fractional part.",
+    "Amounts are stored in integer paise: 10% of 50100 paise is 5010 paise (₹50.10), but checkout returns 5000 paise (₹50).",
+    "Look for rounding down to a whole rupee before returning paise. Keep the result in paise instead of stripping the remainder."
+  ],
+  "causes": [
+    {
+      "id": "threshold",
+      "label": "The minimum order check rejects ₹501."
+    },
+    {
+      "id": "precision",
+      "label": "Apply rounds the discount down to a whole rupee before returning paise."
+    },
+    {
+      "id": "stack",
+      "label": "Apply subtracts the discount more than once."
+    }
+  ],
+  "cause": "precision",
+  "reasons": [
+    {
+      "id": "round-up",
+      "label": "It rounds the discount up to the next whole rupee instead of keeping paise."
+    },
+    {
+      "id": "below",
+      "label": "It grants the discount to orders below ₹500."
+    },
+    {
+      "id": "stale",
+      "label": "It keeps an old discount after the code changes."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "fractional",
+  "debrief": "Truncating to whole rupees dropped 10 paise from the ₹50.10 discount on a ₹501 order. Keep amounts in integer paise through the calculation so 50100 / 10 returns 5010 paise (₹50.10). At ₹500, 50000 / 10 is already a whole rupee (5000 paise), so exact-rupee tests miss the bug. Rounding up instead over-discounts ₹501 to ₹51 (5100 paise). In Tester, enter rupees like 50.10 (or 50.1) rather than 5010 paise."
+}

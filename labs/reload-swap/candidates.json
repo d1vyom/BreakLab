@@ -1,0 +1,9 @@
+[
+  {
+    "id": "notebook-line",
+    "title": "Restore the notebook line",
+    "approve": false,
+    "reason": "one-line",
+    "pitfall": "The notebook quantity survives, but the pencil line copies it. Two notebooks and one pencil come back as two of each."
+  }
+]

@@ -1,16 +1,23 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import {
+  actionLabel,
+  controls,
   decodeCatalog,
   DEFAULT_COUPON_CODES,
   id as labId,
   same,
+  validateActions,
   type Lab,
 } from "../content";
+import { eventOffset, expectation, type Assertion } from "../grading/roles";
+import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--assertion <file>] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--assertion <file>] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -23,6 +30,14 @@ export interface Change {
   parts?: string[];
 }
 
+export interface AssertionCheck {
+  field: string;
+  /** The one-based event that the Tester reads for this assertion. */
+  event: number;
+  /** Why the newer lab cannot take this assertion. Empty when it can. */
+  problems: string[];
+}
+
 export interface LabComparison {
   labId: string;
   revision: { before: number; after: number };
@@ -32,6 +47,8 @@ export interface LabComparison {
   presentation: string[];
   /** The number of changes in every evidence section. Only with --sections. */
   sections?: Record<Area, number>;
+  /** One earlier Tester assertion. Only with --assertion. */
+  assertion?: AssertionCheck;
 }
 
 const areas: Record<Area, string> = {
@@ -241,6 +258,66 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
+// The shape that the Tester saves, see src/session/index.ts.
+const savedAssertion = z.strictObject({
+  actions: z.array(z.record(z.string(), z.json())).min(1).max(20),
+  field: z.string(),
+  value: z.string().max(120),
+  event: z.int().min(1).max(20).optional(),
+}) as z.ZodType<Assertion>;
+
+/**
+ * Checks an assertion of the older lab against the actions and fields of the
+ * newer one. It does not run any lab code, so it cannot tell whether the
+ * expected value is still right.
+ */
+export function checkAssertion(
+  before: Lab,
+  after: Lab,
+  test: Assertion,
+): AssertionCheck {
+  try {
+    validateActions(before, test.actions);
+  } catch (error) {
+    throw new Error(
+      `The assertion does not belong to the "before" lab: ${(error as Error).message}.`,
+      { cause: error },
+    );
+  }
+  if (expectation(before, test) === undefined)
+    throw new Error(
+      `The assertion does not belong to the "before" lab: no valid expected value for field "${test.field}".`,
+    );
+
+  const problems: string[] = [];
+  // Every later event depends on the ones before it, so the trace that the
+  // newer lab can replay ends at the first action it does not offer.
+  const broken = test.actions.findIndex(
+    (action, i) =>
+      !controls(after, test.actions.slice(0, i)).some((c) =>
+        same(c.action, action),
+      ),
+  );
+  const length = broken < 0 ? test.actions.length : broken;
+  // The Tester reads the last event when the saved one is past the trace.
+  const event = eventOffset(test.actions, test.event) + 1;
+  if (broken >= 0)
+    problems.push(
+      `event ${broken + 1} (${actionLabel(before, test.actions, broken)}) is not an action of the newer lab`,
+    );
+  if (event > length)
+    problems.push(
+      `event ${event} is outside the ${length} ${length === 1 ? "event" : "events"} that the newer lab can replay`,
+    );
+  if (!after.view.fields.some((f) => f.path === test.field))
+    problems.push(`field ${test.field} is not in the newer lab`);
+  else if (expectation(after, test) === undefined)
+    problems.push(
+      `expected value ${JSON.stringify(test.value)} is not valid for field ${test.field} in the newer lab`,
+    );
+  return { field: test.field, event, problems };
+}
+
 /** Counts the changes of every section, so that unchanged ones are named too. */
 export function countSections(evidence: Change[]) {
   return Object.fromEntries(
@@ -257,6 +334,7 @@ function format({
   evidence,
   presentation,
   sections,
+  assertion,
 }: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
@@ -286,6 +364,16 @@ function format({
           ),
         ]
       : []),
+    ...(assertion
+      ? [
+          "",
+          `Previous assertion on ${assertion.field} at event ${assertion.event}`,
+          ...(assertion.problems.length
+            ? assertion.problems.map((problem) => `- ${problem}`)
+            : ["- still fits the actions and fields"]),
+          "The lab code was not run, so check the expected value yourself.",
+        ]
+      : []),
     "",
     "Wording, labels, credits and order",
     ...(presentation.length
@@ -296,6 +384,36 @@ function format({
   ].join("\n");
 }
 
+function decode(owner: string, files: Record<string, string>): Lab {
+  const [lab] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `labs/${owner}/${file}`,
+        // Git can check out the same file with other line endings on Windows.
+        text.replace(/\r\n/g, "\n"),
+      ]),
+    ),
+  );
+  if (!lab) throw new Error("There are no lab files here.");
+  return lab;
+}
+
+function loadRef(
+  name: "before" | "after",
+  ref: string,
+  id: string,
+  cwd: string,
+): Lab {
+  try {
+    return decode(id, readLabAtRef(ref, id, cwd));
+  } catch (error) {
+    throw new Error(
+      `Cannot read ${id} at the "${name}" ref ${ref}\n${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function load(name: "before" | "after", folder: string): Lab {
   const path = resolve(folder);
   try {
@@ -303,11 +421,7 @@ function load(name: "before" | "after", folder: string): Lab {
     const files: Record<string, string> = {};
     for (const entry of readdirSync(path, { withFileTypes: true }))
       if (entry.isFile() && [".json", ".js"].includes(extname(entry.name)))
-        // Git can check out the same file with other line endings on Windows.
-        files[entry.name] = readFileSync(join(path, entry.name), "utf8").replace(
-          /\r\n/g,
-          "\n",
-        );
+        files[entry.name] = readFileSync(join(path, entry.name), "utf8");
     // The catalog wants a folder named after the lab. Two revisions side by
     // side cannot both have that name, so take it from the manifest instead.
     let owner = basename(path);
@@ -317,16 +431,7 @@ function load(name: "before" | "after", folder: string): Lab {
     } catch {
       // decodeCatalog explains a missing or invalid manifest.
     }
-    const [lab] = decodeCatalog(
-      Object.fromEntries(
-        Object.entries(files).map(([file, text]) => [
-          `labs/${owner}/${file}`,
-          text,
-        ]),
-      ),
-    );
-    if (!lab) throw new Error("There are no lab files here.");
-    return lab;
+    return decode(owner, files);
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
     throw new Error(
@@ -336,27 +441,80 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
-/** Reads two lab folders and returns the report. It never writes a file. */
-export function compareFolders(args: string[]): string {
-  let folders: string[];
+function loadAssertion(file: string, cwd: string): Assertion {
+  const fail = (reason: string) =>
+    new Error(`Cannot read the assertion ${file}\n${reason}`);
+  let text: string;
+  try {
+    text = readFileSync(resolve(cwd, file), "utf8");
+  } catch (error) {
+    throw fail(
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+        ? "File not found."
+        : (error as Error).message,
+    );
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw fail("This is not valid JSON.");
+  }
+  const parsed = savedAssertion.safeParse(value);
+  if (!parsed.success)
+    throw fail(
+      parsed.error.issues
+        .map(({ path, message }) =>
+          path.length ? `${path.join(".")}: ${message}` : message,
+        )
+        .join("\n"),
+    );
+  return parsed.data;
+}
+
+/**
+ * Reads two revisions of a lab, from two folders or with --refs from two Git
+ * refs, and returns the report. It never writes a file.
+ */
+export function compareFolders(args: string[], cwd = process.cwd()): string {
+  let names: string[];
+  let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
+  let assertion: string | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" }, sections: { type: "boolean" } },
+      options: {
+        json: { type: "boolean" },
+        refs: { type: "boolean" },
+        sections: { type: "boolean" },
+        assertion: { type: "string" },
+      },
     });
-    folders = positionals;
-    ({ json, sections } = values);
+    names = positionals;
+    ({ json, refs, sections, assertion } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
-  if (folders.length !== 2) throw new Error(usage);
-  const comparison = compareLabs(
-    load("before", folders[0]),
-    load("after", folders[1]),
-  );
+  if (names.length !== (refs ? 3 : 2)) throw new Error(usage);
+  const [before, after, id] = names;
+  if (refs && !labId.safeParse(id).success)
+    throw new Error(`"${id}" is not a valid lab ID.\n${usage}`);
+  const [older, newer] = refs
+    ? [
+        loadRef("before", before, id, cwd),
+        loadRef("after", after, id, cwd),
+      ]
+    : [load("before", before), load("after", after)];
+  const comparison = compareLabs(older, newer);
   if (sections) comparison.sections = countSections(comparison.evidence);
+  if (assertion !== undefined)
+    comparison.assertion = checkAssertion(
+      older,
+      newer,
+      loadAssertion(assertion, cwd),
+    );
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }

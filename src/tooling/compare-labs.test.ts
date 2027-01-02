@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { catalog, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
-import { compareFolders, compareLabs } from "./compare-labs";
+import type { Assertion } from "../grading/roles";
+import { checkAssertion, compareFolders, compareLabs } from "./compare-labs";
 
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
@@ -84,6 +85,40 @@ Wording, labels, credits and order
 - changed: debrief
 `);
   expect(contents()).toEqual(files);
+});
+
+test("a changed difficulty is not evidence", () => {
+  const manifest = json(before, "manifest.json");
+  expect(manifest.difficulty).toBe("Easy");
+  write(after, "manifest.json", { ...manifest, difficulty: "Intermediate" });
+
+  const only = `Wording, labels, credits and order
+- changed: difficulty
+
+This report does not decide the revision. That is up to the author.`;
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+- none
+
+${only}`);
+
+  // Control: next to a real change, each one stays in its own part.
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  write(
+    after,
+    "fixtures.json",
+    fixtures.filter(({ id }) => id !== "single"),
+  );
+  expect(compareFolders([before, after])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+Fixtures:
+- removed: single
+
+${only}`);
 });
 
 test("a change to a graded fixture names the case, the events and the outcomes", async () => {
@@ -346,6 +381,193 @@ test("--sections tells changed sections from unchanged ones", () => {
     "- Fixtures: 2 changes\n",
   );
 });
+
+// Two notebooks and a reload, asserting on the cart after the reload.
+const add = { type: "add", sku: "notebook" };
+const accepted: Assertion = {
+  actions: [add, add, { type: "reload" }],
+  field: "cart.notebook",
+  value: "2",
+};
+function withAssertion(assertion: unknown, ...flags: string[]) {
+  const file = join(root, "assertion.json");
+  write(root, "assertion.json", assertion);
+  return compareFolders([before, after, "--assertion", file, ...flags]);
+}
+
+test("--assertion says when a previous assertion still fits", () => {
+  const plain = compareFolders([before, after]);
+  const files = contents();
+  const output = withAssertion(accepted);
+
+  expect(output).toContain(`
+Previous assertion on cart.notebook at event 3
+- still fits the actions and fields
+The lab code was not run, so check the expected value yourself.
+`);
+  // The rest of the report stays as it is, and nothing is written.
+  expect(
+    output.replace(/Previous assertion on .*\n- .*\nThe lab code .*\n\n/, ""),
+  ).toBe(plain);
+  expect(contents()).toEqual(files);
+  expect(JSON.parse(withAssertion(accepted, "--json")).assertion).toEqual({
+    field: "cart.notebook",
+    event: 3,
+    problems: [],
+  });
+  expect(JSON.parse(compareFolders([before, after, "--json"]))).not.toHaveProperty(
+    "assertion",
+  );
+});
+
+test("--assertion names a field that the newer lab removed", () => {
+  const lab = structuredClone(cart);
+  lab.view.fields = lab.view.fields.filter((f) => f.path !== "cart.notebook");
+  expect(checkAssertion(cart, lab, accepted).problems).toEqual([
+    "field cart.notebook is not in the newer lab",
+  ]);
+  // Another field of the same lab is not affected.
+  expect(
+    checkAssertion(cart, lab, { ...accepted, field: "cart.pencil", value: "0" })
+      .problems,
+  ).toEqual([]);
+});
+
+test("--assertion names an event outside the trace of the newer lab", () => {
+  const lab = structuredClone(cart);
+  lab.view.controls = lab.view.controls.filter(
+    ({ action }) => action.type !== "reload",
+  );
+  expect(checkAssertion(cart, lab, accepted).problems).toEqual([
+    "event 3 (Reload shop) is not an action of the newer lab",
+    "event 3 is outside the 2 events that the newer lab can replay",
+  ]);
+  // The asserted event is still there, but the saved trace is not valid.
+  expect(checkAssertion(cart, lab, { ...accepted, event: 1 }).problems).toEqual([
+    "event 3 (Reload shop) is not an action of the newer lab",
+  ]);
+  // An event past the saved trace reads the last one, as in the Tester.
+  const late = { ...accepted, event: 5 };
+  expect(checkAssertion(cart, cart, late)).toEqual({
+    field: "cart.notebook",
+    event: 3,
+    problems: [],
+  });
+  expect(checkAssertion(cart, lab, late).problems).toContain(
+    "event 3 is outside the 2 events that the newer lab can replay",
+  );
+});
+
+test("--assertion checks the expected value against a changed field format", () => {
+  const before = structuredClone(cart);
+  before.view.fields.find((f) => f.path === "cart.notebook")!.format = "rupees";
+  const test = { ...accepted, value: "1.5" };
+  expect(checkAssertion(before, before, test).problems).toEqual([]);
+  const after = structuredClone(cart);
+  after.view.fields.find((f) => f.path === "cart.notebook")!.format = "count";
+  expect(checkAssertion(before, after, test).problems).toEqual([
+    'expected value "1.5" is not valid for field cart.notebook in the newer lab',
+  ]);
+});
+
+test("--assertion follows generated request IDs and removed queries", () => {
+  const test: Assertion = {
+    actions: [
+      { type: "search", query: "ca", id: 1 },
+      { type: "search", query: "cat", id: 2 },
+      { type: "deliver", id: 2 },
+    ],
+    field: search.view.fields[0].path,
+    value: "cat",
+  };
+  expect(checkAssertion(search, search, test).problems).toEqual([]);
+  const lab = structuredClone(search);
+  lab.view.controls = lab.view.controls.filter(
+    ({ action }) => action.query !== "cat",
+  );
+  expect(checkAssertion(search, lab, test).problems[0]).toMatch(
+    /^event 2 \(.*\) is not an action of the newer lab$/,
+  );
+});
+
+test("--assertion refuses a file that is not an assertion of the older lab", () => {
+  const missing = join(root, "missing.json");
+  expect(() => compareFolders([before, after, "--assertion", missing])).toThrow(
+    `Cannot read the assertion ${missing}\nFile not found.`,
+  );
+  writeFileSync(join(root, "broken.json"), "{ broken");
+  expect(() =>
+    compareFolders([before, after, "--assertion", join(root, "broken.json")]),
+  ).toThrow("This is not valid JSON.");
+  expect(() => withAssertion({ ...accepted, actions: [] })).toThrow("actions: ");
+  expect(() => withAssertion({ ...accepted, event: 0 })).toThrow("event: ");
+  expect(() => withAssertion({ ...accepted, extra: 1 })).toThrow("extra");
+  expect(() =>
+    withAssertion({ ...accepted, actions: [{ type: "apply" }] }),
+  ).toThrow('does not belong to the "before" lab: Invalid event 1.');
+  expect(() => withAssertion({ ...accepted, field: "discount" })).toThrow(
+    'no valid expected value for field "discount"',
+  );
+  expect(() => withAssertion({ ...accepted, value: "two" })).toThrow(
+    'no valid expected value for field "cart.notebook"',
+  );
+});
+
+test("--assertion checks the labs that --refs reads", () => {
+  const git = (...args: string[]) => {
+    const { status, stderr } = spawnSync(
+      "git",
+      [
+        ...["-c", "user.name=Test", "-c", "user.email=test@example.com"],
+        ...["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"],
+        ...args,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(status, stderr).toBe(0);
+  };
+  const lab = join(root, "labs", cart.id);
+  cpSync(join("labs", cart.id), lab, { recursive: true });
+  git("init", "-q");
+  git("add", "labs");
+  git("commit", "-q", "-m", "first");
+  // The next revision has no Clear cart control, nor the cases that use it.
+  const view = json(lab, "view.json") as Lab["view"];
+  write(lab, "view.json", {
+    ...view,
+    controls: view.controls.filter(({ action }) => action.type !== "clear"),
+  });
+  const fixtures = json(lab, "fixtures.json") as Lab["fixtures"];
+  write(
+    lab,
+    "fixtures.json",
+    fixtures.filter(({ actions }) => actions.every((a) => a.type !== "clear")),
+  );
+  git("commit", "-q", "-a", "-m", "second");
+  write(root, "assertion.json", {
+    ...accepted,
+    actions: [add, { type: "clear" }],
+    value: "0",
+  });
+
+  // A relative assertion path starts at the same folder as the refs.
+  const args = [
+    ...["--refs", "HEAD~1", "HEAD", cart.id],
+    ...["--assertion", "assertion.json"],
+  ];
+  expect(compareFolders(args, root)).toContain(`
+Previous assertion on cart.notebook at event 2
+- event 2 (Clear cart) is not an action of the newer lab
+- event 2 is outside the 1 event that the newer lab can replay
+The lab code was not run, so check the expected value yourself.
+`);
+  expect(
+    JSON.parse(compareFolders([...args, "--sections", "--json"], root)),
+  ).toMatchObject({
+    sections: { actions: 1 },
+    assertion: { field: "cart.notebook", event: 2 },
+  });
+}, 30_000);
 
 test("refuses folders that it cannot compare, and says which one", () => {
   const missing = join(root, "missing");

@@ -6,9 +6,12 @@ import {
   ExpirySweepError,
   expireAssignments,
   formatSweepSummary,
+  maxReleasesPerRun,
   writeStepSummary,
+  type ClaimIssue,
   type ExpiryApi,
 } from "./assignment-expiry";
+import { handleAssignment } from "./assign-issue";
 
 const now = new Date("2027-01-06T10:00:00Z");
 const assigned = "2027-01-01T09:59:59Z";
@@ -117,6 +120,35 @@ describe("expiring idle self-assign claims", () => {
     },
   );
 
+  const earlierMerge = {
+    ...pr,
+    state: "MERGED",
+    createdAt: "2027-01-01T09:59:58Z", // One second before the current assignment.
+  };
+
+  it("releases a claim when the assignee's only merged PR predates it", async () => {
+    const api = setup();
+    api.listLinkedPulls.mockResolvedValue([earlierMerge]);
+
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+    expect(api.reply).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a claim with an open PR alongside an earlier merge", async () => {
+    const api = setup();
+    api.listLinkedPulls.mockResolvedValue([earlierMerge, pr]);
+
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 0,
+      protected: 1,
+    });
+    expect(api.unassign).not.toHaveBeenCalled();
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
   it("does not treat an unrelated author, repository, or closed PR as progress", async () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([
@@ -191,6 +223,26 @@ describe("expiring idle self-assign claims", () => {
     }
   });
 
+  it("skips a pull request in the issue list even with the self-assign label", async () => {
+    const api = setup();
+    const pullRequest = { ...issue, number: 43, pull_request: {} };
+    api.listClaimableIssues.mockResolvedValue([pullRequest, issue]);
+    api.getIssue.mockImplementation(async (number) =>
+      number === 43 ? pullRequest : issue,
+    );
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      inspected: 1,
+      released: 1,
+    });
+    // Comments are read twice for the issue: once before and once after the PR lookup.
+    expect(api.listComments.mock.calls).toEqual([[42], [42]]);
+    expect(api.getIssue).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listEvents).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.listLinkedPulls).toHaveBeenCalledExactlyOnceWith(42);
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(42, expect.any(String));
+  });
+
   it("leaves assignments alone if the linked PR lookup fails", async () => {
     const api = setup();
     api.listLinkedPulls.mockRejectedValue(
@@ -254,6 +306,7 @@ describe("expiring idle self-assign claims", () => {
       protected: 1,
       unverifiable: 0,
       released: 0,
+      deferred: 0,
       failed: [],
     });
     writeStepSummary(markdown, path);
@@ -325,5 +378,339 @@ describe("expiring idle self-assign claims", () => {
     api.unassign.mockResolvedValue(false);
     await expect(expireAssignments(api, now)).rejects.toThrow(/expiration/);
     expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it("links the release message to a trusted confirmation comment URL", async () => {
+    const api = setup();
+    const url = "https://github.com/d1vyom/BreakLab/issues/42#issuecomment-123456";
+    api.listComments.mockResolvedValue([{ ...claim, html_url: url }]);
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      42,
+      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit. " +
+        `[Original assignment confirmation](${url}) identifies the recorded claim.`,
+    );
+  });
+
+  it.each([
+    null,
+    "https://evil.example/d1vyom/BreakLab/issues/42#issuecomment-123456",
+    "https://github.com/d1vyom/BreakLab/issues/99#issuecomment-123456",
+    "javascript:alert(1)",
+  ])("falls back cleanly when confirmation URL is missing or untrusted (%s)", async (badUrl) => {
+    const api = setup();
+    api.listComments.mockResolvedValue([{ ...claim, html_url: badUrl }]);
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
+    const message = api.reply.mock.calls[0][1];
+    expect(message).toBe(
+      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.",
+    );
+  });
+
+  it("uses only the latest confirmation marker after release and reclaim while preserving slot count", async () => {
+    let clock = Date.parse("2027-01-01T10:00:00Z");
+    const repoIssue: ClaimIssue = {
+      number: 77,
+      state: "open",
+      labels: [{ name: "self-assign" }],
+      assignees: [],
+    };
+    const comments: { body: string; user: { login: string }; created_at: string }[] = [];
+    const events: { event: string; assignee: { login: string }; created_at: string }[] = [];
+
+    const hasAssignee = (login: string) =>
+      repoIssue.assignees.some((a) => a.login.toLowerCase() === login.toLowerCase());
+
+    const assignApi: Parameters<typeof handleAssignment>[1] = {
+      async getIssue() {
+        return { ...repoIssue, assignees: [...repoIssue.assignees] };
+      },
+      async listAssigned(login) {
+        return hasAssignee(login) ? [{ number: repoIssue.number }] : [];
+      },
+      async assign(_number, login) {
+        if (!hasAssignee(login)) {
+          repoIssue.assignees.push({ login });
+          events.push({
+            event: "assigned",
+            assignee: { login },
+            created_at: new Date(clock).toISOString(),
+          });
+        }
+        return true;
+      },
+      async unassign(_number, login) {
+        repoIssue.assignees = repoIssue.assignees.filter(
+          (a) => a.login.toLowerCase() !== login.toLowerCase(),
+        );
+        events.push({
+          event: "unassigned",
+          assignee: { login },
+          created_at: new Date(clock).toISOString(),
+        });
+        return true;
+      },
+      async reply(_number, body) {
+        comments.push({
+          body,
+          user: bot,
+          created_at: new Date(clock + 1000).toISOString(),
+        });
+      },
+    };
+
+    const expiryApi: ExpiryApi = {
+      async listClaimableIssues() {
+        return [{ ...repoIssue, assignees: [...repoIssue.assignees] }];
+      },
+      async getIssue() {
+        return { ...repoIssue, assignees: [...repoIssue.assignees] };
+      },
+      async listComments() {
+        return [...comments];
+      },
+      async listEvents() {
+        return [...events];
+      },
+      async listLinkedPulls() {
+        return [];
+      },
+      unassign: assignApi.unassign,
+      reply: assignApi.reply,
+    };
+
+    const claimEvent = {
+      action: "created" as const,
+      issue: { number: 77 },
+      comment: { body: "/assign", user: { login: "Learner", type: "User" } },
+    };
+
+    // First claim at day 0 (slot count -> 1).
+    await handleAssignment(claimEvent, assignApi);
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Release after the full 5-day inactivity window (slot count -> 0).
+    clock = Date.parse("2027-01-06T10:00:01Z");
+    await expect(expireAssignments(expiryApi, new Date(clock))).resolves.toMatchObject({
+      released: 1,
+    });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([]);
+
+    // Reclaim the released issue on day 6 (slot count -> 1 again).
+    clock = Date.parse("2027-01-07T10:00:00Z");
+    await handleAssignment(claimEvent, assignApi);
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Old confirmation marker must not trigger release before the new 5-day window elapses.
+    const reclaimNotified = Date.parse("2027-01-07T10:00:01Z");
+    const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
+    await expect(
+      expireAssignments(expiryApi, new Date(reclaimNotified + fiveDaysMs - 1)),
+    ).resolves.toMatchObject({ insideWindow: 1, released: 0 });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Exactly five days after the second confirmation, the reclaim expires cleanly.
+    await expect(
+      expireAssignments(expiryApi, new Date(reclaimNotified + fiveDaysMs)),
+    ).resolves.toMatchObject({ released: 1 });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([]);
+  });
+});
+
+describe("sweeps with no candidate work", () => {
+  it("reports that nothing was found and changes nothing", async () => {
+    const api = setup();
+    api.listClaimableIssues.mockResolvedValue([]);
+
+    const summary = await expireAssignments(api, now);
+
+    expect(summary).toEqual({
+      inspected: 0,
+      insideWindow: 0,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      deferred: 0,
+      failed: [],
+    });
+    expect(api.unassign).not.toHaveBeenCalled();
+    expect(api.reply).not.toHaveBeenCalled();
+
+    const text = formatSweepSummary(summary);
+    expect(text).toContain("No candidate work found");
+    expect(text).not.toContain("The sweep failed");
+    expect(text).not.toContain("| Outcome | Count |");
+  });
+
+  it("keeps the in-window count when every claim is still inside the window", () => {
+    const text = formatSweepSummary({
+      inspected: 0,
+      insideWindow: 3,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      deferred: 0,
+      failed: [],
+    });
+
+    expect(text).toContain("No claim is past the 5-day inactivity window");
+    expect(text).toContain("3 claim(s) are still inside it");
+    expect(text).toContain("Still inside the 5-day inactivity window");
+    expect(text).not.toContain("No candidate work found");
+  });
+
+  it("still reports a failure when the sweep could not run", () => {
+    const text = formatSweepSummary({
+      inspected: 0,
+      insideWindow: 0,
+      protected: 0,
+      unverifiable: 0,
+      released: 0,
+      deferred: 0,
+      failed: ["42: 500 Server Error"],
+    });
+
+    expect(text).toContain("The sweep failed on 1 issue(s)");
+    expect(text).not.toContain("No candidate work found");
+  });
+});
+
+/** Fake repository whose claims really go away when they are released. Issues
+ * come in reverse, as GitHub lists the newest first. */
+function backlog(numbers: number[]) {
+  const api = setup();
+  const open = new Map(
+    numbers.map((number) => [
+      number,
+      { ...issue, number, assignees: [{ login: "Learner" }] },
+    ]),
+  );
+  api.listClaimableIssues.mockImplementation(async () =>
+    [...open.values()].filter((i) => i.assignees.length).reverse(),
+  );
+  api.getIssue.mockImplementation(async (number) => open.get(number)!);
+  api.unassign.mockImplementation(async (number) => {
+    open.set(number, { ...open.get(number)!, assignees: [] });
+    return true;
+  });
+  return api;
+}
+const range = (length: number, from = 1) =>
+  Array.from({ length }, (_, i) => from + i);
+const releasedIssues = (api: ReturnType<typeof setup>) =>
+  api.unassign.mock.calls.map(([number]) => number);
+
+describe("limiting the releases of one run", () => {
+  it("releases a mixed backlog over several sweeps and keeps the other claims", async () => {
+    // 1 is manual, 2 has a pull request and 3 is still inside the window.
+    const api = backlog(range(maxReleasesPerRun + 7));
+    api.listComments.mockImplementation(async (number) => {
+      if (number === 1) return [];
+      if (number === 3) return [{ ...claim, created_at: "2027-01-04T09:00:00Z" }];
+      return [claim];
+    });
+    api.listLinkedPulls.mockImplementation(async (number) =>
+      number === 2 ? [pr] : [],
+    );
+
+    const first = await expireAssignments(api, now);
+    expect(first).toMatchObject({
+      released: maxReleasesPerRun,
+      deferred: 4,
+      protected: 1,
+      insideWindow: 1,
+      failed: [],
+    });
+    expect(releasedIssues(api)).toEqual(range(maxReleasesPerRun, 4));
+    expect(api.reply).toHaveBeenCalledTimes(maxReleasesPerRun);
+    const markdown = formatSweepSummary(first);
+    expect(markdown).toContain("| Left for a later sweep | 4 |");
+    expect(markdown).toContain("The 4 claim(s) left are checked again");
+
+    const second = await expireAssignments(api, now);
+    expect(second).toMatchObject({ released: 4, deferred: 0, protected: 1 });
+    expect(releasedIssues(api)).toEqual(range(maxReleasesPerRun + 4, 4));
+    expect(formatSweepSummary(second)).not.toContain("reached its limit");
+
+    expect(await expireAssignments(api, now)).toMatchObject({ released: 0 });
+  });
+
+  it("does not release a claim that got a pull request after it was left", async () => {
+    const api = backlog([1, 2]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({ deferred: 1 });
+    api.listLinkedPulls.mockResolvedValue([pr]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      released: 0,
+      protected: 1,
+    });
+    expect(releasedIssues(api)).toEqual([1]);
+  });
+
+  it("leaves nothing when the backlog is exactly the limit", async () => {
+    const api = backlog([1, 2, 3]);
+    expect(await expireAssignments(api, now, 3)).toMatchObject({
+      released: 3,
+      deferred: 0,
+    });
+  });
+
+  it("splits the assignees of one issue when the limit falls between them", async () => {
+    const api = setup();
+    const both = {
+      ...issue,
+      assignees: [{ login: "Learner" }, { login: "Second" }],
+    };
+    api.listClaimableIssues.mockResolvedValue([both]);
+    api.getIssue.mockResolvedValue(both);
+    api.listComments.mockResolvedValue([
+      claim,
+      { ...claim, body: claim.body.replace(":learner", ":second") },
+    ]);
+    api.listEvents.mockResolvedValue([
+      event,
+      { ...event, assignee: { login: "Second" } },
+    ]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      released: 1,
+      deferred: 1,
+    });
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+  });
+
+  it("gives the place to the next claim when an assignee posts at the last moment", async () => {
+    const api = backlog([1, 2]);
+    const update = {
+      body: "Still working on this",
+      user: { login: "Learner" },
+      created_at: "2027-01-06T09:59:00Z",
+    };
+    let reads = 0;
+    api.listComments.mockImplementation(async (number) =>
+      number === 1 && ++reads > 1 ? [claim, update] : [claim],
+    );
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      inspected: 1,
+      insideWindow: 1,
+      released: 1,
+      deferred: 0,
+    });
+    expect(releasedIssues(api)).toEqual([2]);
+  });
+
+  it("counts failed releases, so an outage cannot try every claim", async () => {
+    const api = backlog(range(9));
+    api.unassign.mockRejectedValue(Error("GitHub is down"));
+    const failure = await expireAssignments(api, now, 3).catch((error) => error);
+    expect(failure).toBeInstanceOf(ExpirySweepError);
+    expect(api.unassign).toHaveBeenCalledTimes(3);
+    expect((failure as ExpirySweepError).summary).toMatchObject({
+      released: 0,
+      deferred: 6,
+      failed: [1, 2, 3].map((n) => `#${n}: Error: GitHub is down`),
+    });
   });
 });
