@@ -20,11 +20,11 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
-async function runEvidence(page: Page) {
+async function runEvidence(page: Page, action = "Run evidence") {
   const summaries = page.locator("details summary"),
     retry = button(page, "Retry");
   for (let attempt = 0; attempt < 3; attempt++) {
-    await button(page, attempt === 0 ? "Run evidence" : "Retry").click();
+    await button(page, attempt === 0 ? action : "Retry").click();
     await expect
       .poll(
         async () => (await summaries.count()) > 0 || (await retry.isVisible()),
@@ -35,7 +35,7 @@ async function runEvidence(page: Page) {
       return;
     }
   }
-  throw new Error("Review evidence did not complete after retries.");
+  throw new Error(action + " did not complete after retries.");
 }
 
 async function passRole(page: Page, action: string, nextRole: string) {
@@ -449,8 +449,7 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   expect(await stored()).toBe(before);
 });
 
-// Printing concerns the saved Debrief, not the QuickJS grading deadline.
-async function openCompletedCartDebrief(page: Page) {
+function completedCart(): Progress {
   const manifest: Pick<Lab, "revision" | "example" | "cause"> = JSON.parse(
     readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
   );
@@ -464,7 +463,7 @@ async function openCompletedCartDebrief(page: Page) {
     (fixture) => fixture.id === manifest.example,
   )!;
   const accepted = { actions, field: "cart.notebook", value: "2" };
-  const progress: Progress = {
+  return {
     id: "vanishing-cart",
     revision: manifest.revision,
     lastRole: "reviewer",
@@ -485,13 +484,88 @@ async function openCompletedCartDebrief(page: Page) {
       ]),
     ),
   };
+}
+
+async function seedCart(page: Page, progress: Progress) {
   await page.goto("/#/");
   await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
     key: `breaklab:v1:${progress.id}:${progress.revision}`,
     saved: JSON.stringify(progress),
   });
+}
+
+// Printing concerns the saved Debrief, not the QuickJS grading deadline.
+async function openCompletedCartDebrief(page: Page) {
+  await seedCart(page, completedCart());
   await page.goto(cart + "debrief");
 }
+
+test("an accepted test saved without an event still uses its final snapshot", async ({
+  page,
+}) => {
+  const add = { type: "add", sku: "notebook" };
+  // The notebook count is 1, 2, 2 and then 3, so only the final event matches.
+  // Records from before intermediate-event assertions have no event key.
+  const accepted = {
+    actions: [add, add, { type: "reload" }, add],
+    field: "cart.notebook",
+    value: "3",
+  };
+  await seedCart(page, { ...completedCart(), test: accepted, accepted });
+
+  await page.goto(cart + "tester");
+  await expect(
+    page.getByText("Checked after the last step, 4: Add notebook"),
+  ).toBeVisible();
+  // The original shows 1 here. Any earlier step would reject the value 3.
+  await expect(async () => {
+    await button(page, "Check test").click();
+    await expect(
+      page.getByText("Original 1, reference 3. Regression caught."),
+    ).toBeVisible({ timeout: 4000 });
+  }).toPass({ timeout: 15000 });
+
+  await page.goto(cart + "developer");
+  await runEvidence(page, "Run checks");
+  await expect(page.getByText("Every check passed.")).toBeVisible();
+  const result = page
+    .locator("details")
+    .filter({ hasText: "Your regression test" });
+  await expect(result.locator("summary")).toHaveText(
+    "Pass · Your regression test · Step 4",
+  );
+  await result.locator("summary").click();
+  const final = JSON.stringify(
+    {
+      cart: { notebook: 3, pencil: 0 },
+      saved: { notebook: 3, pencil: 0 },
+    },
+    null,
+    2,
+  );
+  await expect(result.locator("pre")).toHaveText(
+    `Actual\n${final}\nExpected\n${final}`,
+  );
+
+  await page.goto(cart + "debrief");
+  const expectFinal = async () => {
+    await expect(page.getByText("4 of 4 roles complete")).toBeVisible();
+    await expect(
+      page
+        .getByRole("list", { name: "Accepted regression test steps" })
+        .getByRole("listitem"),
+    ).toHaveText([
+      "1. Add notebook",
+      "2. Add notebook",
+      "3. Reload shop",
+      "4. Add notebook",
+    ]);
+    await expect(page.getByText("Expected value: 3")).toBeVisible();
+  };
+  await expectFinal();
+  await page.reload();
+  await expectFinal();
+});
 
 test("completed Debrief prints the lesson, not the interactive controls", async ({
   page,
