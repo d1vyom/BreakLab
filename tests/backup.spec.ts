@@ -177,6 +177,53 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   expect(await stored(page)).toBe(before);
 });
 
+test("a revision mismatch links to the current lab and cannot be restored", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/#/labs");
+  const vanishingCart = JSON.parse(
+    readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
+  );
+  const savedRevision = vanishingCart.revision + 1;
+  await open(
+    page,
+    Buffer.from(
+      JSON.stringify({
+        format: "breaklab-backup",
+        version: 1,
+        labs: [
+          { id: vanishingCart.id, revision: savedRevision },
+          { id: "unknown-lab", revision: 1 },
+        ],
+      }),
+    ),
+  );
+
+  const preview = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  await expect(preview).toContainText(
+    `Cannot be restored. It was saved for revision ${savedRevision}, and this site has revision ${vanishingCart.revision}.`,
+  );
+  await expect(preview).toContainText(
+    "Cannot be restored. This site does not have the lab.",
+  );
+  await expect(preview.getByRole("checkbox")).toHaveCount(0);
+  await expect(
+    preview.getByRole("button", { name: "Restore 0 labs" }),
+  ).toBeDisabled();
+  await expect(preview.getByRole("link")).toHaveCount(1);
+
+  const currentLab = preview.getByRole("link", {
+    name: `Open current lab: ${vanishingCart.title}`,
+  });
+  await currentLab.focus();
+  await expect(currentLab).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/lab\/vanishing-cart\/detective$/);
+});
+
 for (const outcome of ["resolves", "rejects"]) {
   test(`the latest backup stays open when an older read ${outcome} late`, async ({
     page,
