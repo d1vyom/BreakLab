@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import type { Lab } from "../src/content";
 
 const coupon = "coupon-boundary",
   search = "stale-search";
@@ -53,6 +54,93 @@ async function failNextReplay(page: Page) {
   });
 }
 
+test("replay initial snapshot stays read-only during keyboard navigation", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/detective");
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const snapshots = app.getByRole("group", { name: "Replay snapshot controls" });
+  const previous = snapshots.getByRole("button", { name: "Previous snapshot" });
+  const next = snapshots.getByRole("button", { name: "Next snapshot" });
+  const live = snapshots.getByRole("button", { name: "Return to live" });
+  const notebook = app.getByText(/^Notebook quantity/).locator("b");
+  const pencil = app.getByText(/^Pencil quantity/).locator("b");
+  const events = page.locator("#Evidence li");
+  const addNotebook = button(page, "Add notebook");
+  const addPencil = button(page, "Add pencil");
+
+  await addNotebook.click();
+  await addPencil.click();
+  await expect(snapshots).toContainText("Live (step 2 of 2)");
+  await expect(events).toHaveCount(2);
+  const originalEvidence = await events.allTextContents();
+
+  await previous.press("Enter");
+  await expect(snapshots).toContainText("Viewing step 1 of 2");
+  await previous.press("Enter");
+  await expect(snapshots).toContainText("Viewing initial state");
+  await expect(notebook).toHaveText("0");
+  await expect(pencil).toHaveText("0");
+  await expect(previous).toBeDisabled();
+  for (const name of ["Add notebook", "Add pencil", "Reload shop", "Clear cart"])
+    await expect(button(page, name)).toBeDisabled();
+  await expect(next).toBeEnabled();
+  await expect(live).toBeEnabled();
+
+  // Attempt keyboard activation of a disabled action, then confirm that
+  // tabbing through the simulation skips the read-only action controls.
+  await app.focus();
+  await addNotebook.press("Enter");
+  await expect(snapshots).toContainText("Viewing initial state");
+  await expect(notebook).toHaveText("0");
+  await expect(pencil).toHaveText("0");
+  await expect(events).toHaveText(originalEvidence);
+  await app.focus();
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(snapshots).toContainText("Viewing step 1 of 2");
+  await live.press("Space");
+  await expect(snapshots).toContainText("Live (step 2 of 2)");
+  await expect(notebook).toHaveText("1");
+  await expect(pencil).toHaveText("1");
+  await expect(events).toHaveText(originalEvidence);
+
+  await expect(addNotebook).toBeEnabled();
+  await addNotebook.press("Enter");
+  await expect(snapshots).toContainText("Live (step 3 of 3)");
+  await expect(notebook).toHaveText("2");
+  await expect(events).toHaveCount(3);
+});
+
+test("Detective keeps evidence and the selected event when undo replay fails", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/detective");
+  const events = page.locator("#Evidence ol li b");
+  for (const [index, name] of ["₹500", "SAVE10", "Apply"].entries()) {
+    await button(page, name).click();
+    await expect(events).toHaveCount(index + 1);
+  }
+
+  const labels = ["1. ₹500", "2. SAVE10", "3. Apply"];
+  const selected = page.getByLabel("First unexpected event");
+  const retry = button(page, "Retry");
+  await expect(events).toHaveText(labels);
+  await selected.selectOption("3");
+
+  await failNextReplay(page);
+  await button(page, "Undo last event").click();
+  await expect(retry).toBeVisible();
+  await expect(events).toHaveText(labels);
+  await expect(selected).toHaveValue("3");
+
+  await retry.click();
+  await expect(events).toHaveText(labels.slice(0, -1));
+  await expect(selected).toHaveValue("");
+  await expect(retry).toHaveCount(0);
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {
@@ -94,6 +182,49 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(patch).toHaveValue("strict");
   await expect(page.locator("#Evidence li")).toContainText(["SAVE10", "Apply"]);
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
+});
+
+test("Reviewer leaves snapshot history when another patch is replayed", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+  const app = page.locator("#App");
+  const badge = app.locator('[class*="badge"]');
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const position = controls.locator('[aria-live="polite"]');
+  const events = page.locator("#Evidence li");
+
+  await patch.selectOption("lower");
+  await button(page, "SAVE10").click();
+  await button(page, "Apply").click();
+  await expect(events).toHaveCount(2);
+  await expect(app.getByText("Discount ₹49.9", { exact: true })).toBeVisible();
+
+  await button(page, "Previous snapshot").click();
+  await expect(position).toHaveText("Viewing step 1 of 2: SAVE10");
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
+  await expect(button(page, "Apply")).toBeDisabled();
+
+  await patch.selectOption("strict");
+  await expect(badge).toHaveText("Patch B · Shift by one paisa");
+  await expect(position).toHaveText("Live (step 2 of 2): Apply");
+  await expect(button(page, "Return to live")).toHaveCount(0);
+  await expect(button(page, "Next snapshot")).toBeDisabled();
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
+  await expect(events.nth(1)).toContainText("Discount 0 → 0");
+
+  // At ₹499 only the previous patch grants a discount, so this runs the new one.
+  await expect(button(page, "Apply")).toBeEnabled();
+  await button(page, "Apply").click();
+  await expect(position).toHaveText("Live (step 3 of 3): Apply");
+  await expect(events.locator("b")).toHaveText([
+    "1. SAVE10",
+    "2. Apply",
+    "3. Apply",
+  ]);
+  await expect(events.nth(2)).toContainText("Discount 0 → 0");
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
 });
 
 test("Reviewer verdict control describes the evidence each verdict needs", async ({
@@ -389,6 +520,38 @@ test("Clear keeps the pending request deliverable and the empty result testable"
     }),
   ).toBeVisible();
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
+});
+
+test("snapshot controls announce the selected event when stepping by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/detective");
+  const events = ["Search ca", "Search cat", "Deliver cat #2", "Deliver ca #1"];
+  for (const [index, action] of events.entries()) {
+    await button(page, action).click();
+    await expect(page.locator("#Evidence li")).toHaveCount(index + 1);
+  }
+
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const announcement = controls.locator('[aria-live="polite"]');
+  const previous = button(page, "Previous snapshot");
+  const next = button(page, "Next snapshot");
+  await previous.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await expect(announcement).toHaveAttribute("aria-atomic", "true");
+  await expect(previous).toBeFocused();
+  await previous.press("Space");
+  await expect(announcement).toHaveText("Viewing step 2 of 4: Search cat");
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Return to live")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Live (step 4 of 4): Deliver ca #1");
+  await expect(next).toBeDisabled();
 });
 
 async function openOtherTab(page: Page) {
@@ -751,4 +914,118 @@ test("reviewer displays reviewed and remaining patch counts and persists them", 
   await expect(
     page.getByRole("option", { name: /· Reviewed/ }),
   ).toHaveCount(2);
+});
+
+test("tester restores the accepted case into all four pending fields without losing credit", async ({
+  page,
+}) => {
+  const manifest: Pick<Lab, "revision" | "example" | "cause"> = JSON.parse(
+    readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
+  );
+  const candidates: Lab["candidates"] = JSON.parse(
+    readFileSync("labs/vanishing-cart/candidates.json", "utf8"),
+  );
+  const accepted = {
+    actions: [
+      { type: "add", sku: "notebook" },
+      { type: "add", sku: "notebook" },
+      { type: "reload" },
+    ],
+    field: "cart.notebook",
+    value: "2",
+    event: 2,
+  };
+  const progress = {
+    id: "vanishing-cart",
+    revision: manifest.revision,
+    lastRole: "tester",
+    visited: 1,
+    source: readFileSync("labs/vanishing-cart/reference.js", "utf8"),
+    traces: { detective: [], tester: [], developer: [], reviewer: [] },
+    hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+    cause: manifest.cause,
+    event: 0,
+    test: {
+      actions: [
+        { type: "add", sku: "pencil" },
+        { type: "clear" },
+        { type: "reload" },
+      ],
+      field: "cart.pencil",
+      value: "9",
+      event: 1,
+    },
+    accepted,
+    candidate: candidates[0].id,
+    earned: { detective: true, tester: true, developer: true, reviewer: false },
+    reviews: Object.fromEntries(
+      candidates.map((c) => [c.id, { approve: null, reason: "", passed: false }]),
+    ),
+  };
+
+  await page.goto("/#/");
+  await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
+    key: `breaklab:v1:vanishing-cart:${manifest.revision}`,
+    saved: JSON.stringify(progress),
+  });
+  await page.goto("/#/lab/vanishing-cart/tester");
+
+  // Pending draft differs across all four fields before restoring.
+  await expect(page.locator("ol li span")).toHaveText([
+    "1. Add pencil",
+    "2. Clear cart",
+    "3. Reload shop",
+  ]);
+  await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("1");
+  await expect(page.getByLabel("Field")).toHaveValue("cart.pencil");
+  await expect(page.getByLabel("Expected value")).toHaveValue("9");
+
+  await button(page, "Restore accepted case").click();
+
+  await expect(page.locator("ol li span")).toHaveText([
+    "1. Add notebook",
+    "2. Add notebook",
+    "3. Reload shop",
+  ]);
+  await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("2");
+  await expect(page.getByLabel("Field")).toHaveValue("cart.notebook");
+  await expect(page.getByLabel("Expected value")).toHaveValue("2");
+
+  const stored = await page.evaluate((key) =>
+    JSON.parse(localStorage.getItem(key)!),
+  `breaklab:v1:vanishing-cart:${manifest.revision}`);
+  expect(stored.accepted).toEqual(accepted);
+  expect(stored.earned.tester).toBe(true);
+  expect(stored.earned.developer).toBe(true);
+});
+
+test("reviewer previews the selected fixture actions before running", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + search + "/reviewer");
+  const selector = page.getByLabel("Test case");
+  const preview = page.getByRole("region", { name: "Fixture actions" });
+
+  await expect(selector).toHaveValue("");
+  await expect(preview).toHaveCount(0);
+
+  await selector.selectOption("reverse");
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("ol li")).toHaveText([
+    "1. Search ca",
+    "2. Search cat",
+    "3. Deliver cat #2",
+    "4. Deliver ca #1",
+  ]);
+
+  await selector.selectOption("normal");
+  await expect(preview.locator("ol li")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+    "3. Search cat",
+    "4. Deliver cat #2",
+  ]);
+
+  await selector.selectOption("");
+  await expect(preview).toHaveCount(0);
 });

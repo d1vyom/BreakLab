@@ -1,0 +1,50 @@
+{
+  "id": "search-empty-pending",
+  "revision": 1,
+  "author": {
+    "name": "Nikitha Bharath",
+    "url": "https://github.com/nikithabharath11-collab"
+  },
+  "title": "Empty search stays pending",
+  "difficulty": "Intermediate",
+  "concept": "Pending requests",
+  "report": "I searched for moss, which has no matches, and delivered the response. The result is empty, as it should be, but the request still shows as pending.",
+  "hints": [
+    "Search moss and deliver moss #1. The result is empty and correct. Now read Pending requests.",
+    "A response with no matches still finishes. Did delivery remove moss #1 from the pending list?",
+    "Remove every delivered request from pending, even when its response has nothing to show. Only the results depend on whether there was a match."
+  ],
+  "causes": [
+    {
+      "id": "nomatch",
+      "label": "The moss search never sent a request."
+    },
+    {
+      "id": "display",
+      "label": "The empty result is hidden instead of shown."
+    },
+    {
+      "id": "kept",
+      "label": "Delivery keeps a request pending when its response is empty."
+    }
+  ],
+  "cause": "kept",
+  "reasons": [
+    {
+      "id": "others",
+      "label": "It retires the empty response by also dropping other requests that are still waiting."
+    },
+    {
+      "id": "retire",
+      "label": "The fix has to retire only the delivered request, whether or not the response has matches."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": [
+      "pending.length"
+    ]
+  },
+  "example": "empty",
+  "debrief": "A response with no matches is still a finished response. The result can be empty and correct while the request list is wrong, so count the pending requests as well as the results. Retire exactly the request that was delivered, and never clear requests that are still waiting."
+}

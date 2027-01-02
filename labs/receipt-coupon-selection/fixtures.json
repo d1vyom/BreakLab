@@ -1,0 +1,150 @@
+[
+  {
+    "id": "save10-after-change",
+    "title": "Select SAVE10 after changing the basket",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "subtotal",
+        "value": 49900
+      },
+      "save10-only": "pass"
+    }
+  },
+  {
+    "id": "default-basket",
+    "title": "Select SAVE10 on the default basket",
+    "actions": [
+      {
+        "type": "code",
+        "value": "SAVE10"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "SAVE10",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "save10-only": "pass"
+    }
+  },
+  {
+    "id": "invalid-after-change",
+    "title": "Select INVALID after changing the basket",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "subtotal",
+        "value": 49900
+      },
+      "save10-only": {
+        "step": 2,
+        "path": "subtotal",
+        "value": 49900
+      }
+    }
+  },
+  {
+    "id": "clear-discount",
+    "title": "Change code after applying a discount",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "subtotal",
+        "value": 49900
+      },
+      "save10-only": {
+        "step": 4,
+        "path": "subtotal",
+        "value": 49900
+      }
+    }
+  }
+]
