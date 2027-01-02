@@ -21,7 +21,7 @@ const replyFooter =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
   "Also, A star on this repository would be appreciated!";
 const assignFooter =
-  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.\n\n" +
+  "Open a linked pull request within 5 days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after 5 days without an update if you have no linked open or merged pull request.\n\n" +
   replyFooter;
 const confirmedFooter =
   assignFooter + "\n\n<!-- breaklab-assignment-expiry:v1:learner -->";

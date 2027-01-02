@@ -348,3 +348,119 @@ test("clearing one lab updates the backup export selection after revisiting the 
   ]);
   expect(exported.labs[0].source).toContain("// coupon draft");
 });
+
+const bookmarkSection = (page: Page) =>
+  page.getByRole("region", { name: "Move your bookmarks" });
+const openBookmarkList = (page: Page, buffer: Buffer) =>
+  bookmarkSection(page).getByLabel("Open a bookmark list").setInputFiles({
+    name: "breaklab-bookmarks.json",
+    mimeType: "application/json",
+    buffer,
+  });
+
+test("bookmark list transfers between profiles without changing either profile's progress", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await draft(page, "source draft");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "breaklab:bookmarks",
+      JSON.stringify(["vanishing-cart", "coupon-boundary"]),
+    ),
+  );
+  await page.reload();
+  const beforeSource = await stored(page);
+  const downloading = page.waitForEvent("download");
+  await bookmarkSection(page)
+    .getByRole("button", { name: "Download bookmarks (2)" })
+    .click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("breaklab-bookmarks.json");
+  const payload = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(payload).toEqual({
+    format: "breaklab-bookmarks",
+    version: 1,
+    bookmarks: expect.arrayContaining(["vanishing-cart", "coupon-boundary"]),
+  });
+  expect(payload.bookmarks).toHaveLength(2);
+  expect(await stored(page)).toBe(beforeSource);
+  const profile = await browser.newContext({ baseURL });
+  try {
+    const other = await profile.newPage();
+    await draft(other, "destination draft");
+    await other.evaluate(() =>
+      localStorage.setItem(
+        "breaklab:bookmarks",
+        JSON.stringify(["coupon-boundary", "invalid-coupon"]),
+      ),
+    );
+    await other.reload();
+    const before = JSON.parse(await stored(other));
+    payload.bookmarks.push("missing-lab", "vanishing-cart");
+    await openBookmarkList(other, Buffer.from(JSON.stringify(payload)));
+    const region = bookmarkSection(other);
+    await expect(region).toContainText(
+      "1 lab to add, 1 lab already bookmarked, 1 lab unavailable. 1 duplicate ID ignored.",
+    );
+    await expect(region).toContainText("missing-lab");
+    expect(JSON.parse(await stored(other))).toEqual(before);
+    await region
+      .getByRole("button", { name: "Add 1 lab to bookmarks" })
+      .press("Enter");
+    await expect(region.getByRole("status")).toContainText("Added 1 lab");
+    await expect(region.getByLabel("Open a bookmark list")).toBeFocused();
+    const after = JSON.parse(await stored(other));
+    expect(JSON.parse(after["breaklab:bookmarks"])).toEqual([
+      "coupon-boundary",
+      "invalid-coupon",
+      "vanishing-cart",
+    ]);
+    expect({
+      ...after,
+      "breaklab:bookmarks": before["breaklab:bookmarks"],
+    }).toEqual(before);
+    await other.reload();
+    await expect(
+      bookmarkSection(other).getByRole("button", {
+        name: "Download bookmarks (3)",
+      }),
+    ).toBeEnabled();
+  } finally {
+    await profile.close();
+  }
+});
+
+test("bookmark import rejects damaged and oversized files and cancel does not write", async ({
+  page,
+}) => {
+  await draft(page, "keep my draft");
+  const before = await stored(page);
+  const region = bookmarkSection(page);
+  await openBookmarkList(
+    page,
+    Buffer.from('{"format":"breaklab-backup","version":1,"labs":[]}'),
+  );
+  await expect(region.getByRole("alert")).toContainText(
+    "not a valid BreakLab bookmark file",
+  );
+  await openBookmarkList(page, Buffer.alloc(65537, " "));
+  await expect(region.getByRole("alert")).toContainText("too large");
+  await openBookmarkList(
+    page,
+    Buffer.from(
+      JSON.stringify({
+        format: "breaklab-bookmarks",
+        version: 1,
+        bookmarks: ["vanishing-cart"],
+      }),
+    ),
+  );
+  await expect(
+    region.getByRole("button", { name: "Add 1 lab to bookmarks" }),
+  ).toBeEnabled();
+  await region.getByRole("button", { name: "Cancel" }).click();
+  await expect(region.getByRole("status")).toContainText("Nothing was changed");
+  expect(await stored(page)).toBe(before);
+});
