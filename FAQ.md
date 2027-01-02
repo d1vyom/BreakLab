@@ -10,7 +10,7 @@ BreakLab is a set of interactive mini apps for practising debugging in the brows
 
 - **Fixture:** An author-defined regression test stored in `labs/<lab-id>/fixtures.json`. It contains an action sequence, the full expected state snapshot after each action, and the recorded outcomes for the original implementation and candidate patches.
 
-- **Accepted case:** A learner-created regression test from the Tester role. It is accepted when the selected field's expected value differs from the original implementation and matches the reference implementation. Developer can run it alongside the shipped fixtures, but Reviewer uses the shipped fixtures as evidence for its verdict.
+**Accepted case:** A learner-created regression test from the Tester role. A case is accepted when the selected field's expected value differs from the original implementation and matches the reference implementation at the selected event. The selected event defaults to the final event in the trace, but the Tester can select another event for comparison.
 
 ### Example: Vanishing cart
 
