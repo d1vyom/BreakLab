@@ -512,3 +512,25 @@ test("describes Restore checkpoint only when one is available", async ({
     /replaces your current draft.*Run checks again/,
   );
 });
+
+test("shows line and byte counts comparing current draft and checkpoint", async ({
+  page,
+}) => {
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  const editor = page.locator(textareaSelector);
+  await expect(editor).toBeVisible();
+
+  const savedDraft = "// line 1\n// line 2";
+  await editor.fill(savedDraft);
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  const currentDraft = "// updated draft";
+  await editor.fill(currentDraft);
+
+  const restore = button(page, "Restore checkpoint");
+  await expect(restore).toHaveAccessibleDescription(
+    /Current draft: 1 line, 16 bytes\. Saved checkpoint: 2 lines, 19 bytes\./,
+  );
+});

@@ -946,7 +946,9 @@ export function Workbench({
                     </button>
                     <small id={checkpointHelpId}>
                       Restore checkpoint replaces your current draft with the
-                      saved one. Run checks again before relying on the result.
+                      saved one. Current draft: {draftStats(p.source)}. Saved
+                      checkpoint: {draftStats(checkpoint)}. Run checks again
+                      before relying on the result.
                     </small>
                   </>
                 )}
@@ -1064,6 +1066,12 @@ export function Workbench({
     </>
   );
 }
+function draftStats(text: string) {
+  const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
+  const bytes = sourceByteLength(text);
+  return `${lines} ${lines === 1 ? "line" : "lines"}, ${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+}
+
 // Only a panel that scrolls sideways needs a tab stop and a name.
 function Snapshots({ label, text }: { label: string; text: string }) {
   const ref = useRef<HTMLPreElement>(null);
