@@ -1023,3 +1023,68 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
 });
+
+test("removing a bookmark in another tab updates a filtered directory without a reload", async ({
+  page,
+  context,
+}) => {
+  const library = (tab: Page) =>
+    tab.getByRole("region", { name: "Lab library" });
+  const bookmark = (tab: Page, title: string) =>
+    library(tab).getByRole("button", {
+      name: "Bookmark: " + title,
+      exact: true,
+    });
+
+  await page.goto("/#/labs");
+  await bookmark(page, "Vanishing cart").click();
+  await bookmark(page, "Coupon boundary").click();
+
+  const saved = library(page).getByRole("button", {
+    name: "Bookmarks",
+    exact: true,
+  });
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Vanishing cart", "Coupon boundary"]);
+
+  const other = await context.newPage();
+  await other.goto("/#/labs");
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Removing one bookmark in the other tab drops its card from the filtered tab without a reload.
+  await bookmark(other, "Vanishing cart").click();
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(
+    library(page).getByRole("status").filter({ hasText: "1 lab matches" }),
+  ).toContainText("1 lab matches your filters.");
+
+  // Removing the last bookmark transitions the filtered tab to the empty state.
+  await bookmark(other, "Coupon boundary").click();
+  await expect(titles(page)).toHaveCount(0);
+  await expect(
+    library(page).getByRole("status").filter({ hasText: "No labs match" }),
+  ).toContainText("No labs match these filters.");
+
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(titles(page)).toHaveCount(labCount);
+  await expect(bookmark(page, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark(page, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
