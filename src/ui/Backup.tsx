@@ -176,6 +176,9 @@ export function Backup({ labs }: { labs: Lab[] }) {
               Deselect all
             </button>
           </div>
+          <p className={s.backupSummary}>
+            {selected.length} of {labCount(saved.length)} selected
+          </p>
           {saved.map((lab) => (
             <label key={lab.id}>
               <input
