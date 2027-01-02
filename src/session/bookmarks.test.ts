@@ -181,3 +181,37 @@ test("merged bookmarks notify subscribers and report session-only storage", () =
     unmount();
   }
 });
+
+test("a saved bookmark stays removed in this tab while writes are blocked", () => {
+  toggleBookmark("coupon-boundary");
+  const stored = JSON.stringify(["coupon-boundary"]);
+  const { result, unmount } = renderHook(() => useBookmarks());
+  try {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+    act(() => toggleBookmark("coupon-boundary"));
+    expect(localStorage.getItem(bookmarksKey)).toBe(stored);
+    expect(loadBookmarks()).toEqual([]);
+    expect(result.current).toEqual([]);
+
+    // Recovery alone writes nothing, so the old value is still stored.
+    vi.restoreAllMocks();
+    expect(localStorage.getItem(bookmarksKey)).toBe(stored);
+    expect(loadBookmarks()).toEqual([]);
+
+    // The next save that works carries the removal with it.
+    act(() => toggleBookmark("vanishing-cart"));
+    expect(localStorage.getItem(bookmarksKey)).toBe(
+      JSON.stringify(["vanishing-cart"]),
+    );
+    expect(result.current).toEqual(["vanishing-cart"]);
+  } finally {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    // Discard any session-only state if an assertion failed.
+    window.dispatchEvent(new StorageEvent("storage", { key: bookmarksKey }));
+    unmount();
+  }
+});
