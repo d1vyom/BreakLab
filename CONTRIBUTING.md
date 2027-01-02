@@ -83,6 +83,7 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 | No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
 | A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
 | A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
+| A successful run that ends `Left N for a later sweep.` | The run reached its limit of 10 releases | Wait for the next run |
 
 [assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
 
@@ -90,6 +91,8 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 - Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
 - The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
 - They have no open linked pull request in this repository, and no merged one opened after the assignment.
+
+One run releases at most 10 claims, starting with the lowest issue numbers. A release that fails counts toward the limit too. The run summary shows how many idle claims were left, and the next run checks each of them again before releasing it.
 
 The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
 

@@ -2,6 +2,8 @@ import { appendFileSync } from "node:fs";
 
 const inactivityDays = 5;
 const inactivityMs = inactivityDays * 24 * 60 * 60 * 1000;
+/** Sweeps are hourly, so this still allows 240 releases a day. */
+export const maxReleasesPerRun = 10;
 const actionsBot = "github-actions[bot]";
 
 export const expiryNotice =
@@ -58,6 +60,8 @@ export type SweepSummary = {
   protected: number;
   unverifiable: number;
   released: number;
+  /** Idle claims that the limit left for a later sweep. */
+  deferred: number;
   failed: string[];
 };
 
@@ -69,6 +73,7 @@ const emptyTally = (): Tally => ({
   protected: 0,
   unverifiable: 0,
   released: 0,
+  deferred: 0,
 });
 
 /** Carries the sweep's tally so the job summary can be written even when the
@@ -86,6 +91,7 @@ export class ExpirySweepError extends Error {
 export function formatSweepSummary(summary: SweepSummary) {
   const rows = [
     ["Released now", summary.released],
+    ["Left for a later sweep", summary.deferred],
     ["Protected by a linked pull request", summary.protected],
     ["Kept as unverifiable", summary.unverifiable],
     [`Still inside the ${inactivityDays}-day inactivity window`, summary.insideWindow],
@@ -107,6 +113,11 @@ export function formatSweepSummary(summary: SweepSummary) {
       "| Outcome | Count |",
       "| --- | --- |",
       ...rows.map(([label, count]) => `| ${label} | ${count} |`),
+    );
+  if (summary.deferred)
+    lines.push(
+      "",
+      `This run reached its limit of releases. The ${summary.deferred} claim(s) left are checked again in the next sweep.`,
     );
   if (summary.unverifiable)
     lines.push(
@@ -193,11 +204,18 @@ function lastActivity(comments: ClaimComment[], login: string, noticed: number) 
   return latest;
 }
 
-async function sweepIssue(
+type Claim = {
+  login: string;
+  noticed: number;
+  confirmationUrl: string | null;
+};
+
+async function findDue(
   api: ExpiryApi,
   issue: ClaimIssue,
   now: number,
   tally: Tally,
+  due: Claim[],
 ): Promise<void> {
   if (!claimable(issue) || !issue.assignees.length) return;
   const comments = await api.listComments(issue.number);
@@ -268,74 +286,108 @@ async function sweepIssue(
       continue;
     }
 
-    // The assignee may have posted while the sweep was looking up the PRs.
-    const refreshedComments = await api.listComments(issue.number);
-    if (noticeTime(refreshedComments, login) !== noticed) {
-      tally.unverifiable++;
-      continue;
-    }
-    if (now - lastActivity(refreshedComments, login, noticed) < inactivityMs) {
-      tally.inspected--;
-      tally.insideWindow++;
-      continue;
-    }
-
-    if (!(await api.unassign(issue.number, login)))
-      throw Error("GitHub did not confirm removal of the assignee");
-    tally.released++;
-    const confirmationLink = confirmationUrl
-      ? ` [Original assignment confirmation](${confirmationUrl}) identifies the recorded claim.`
-      : "";
-    await api.reply(
-      issue.number,
-      `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink} [Pick another open issue](${claimableQueueUrl}).`,
-    );
+    due.push({ login, noticed, confirmationUrl });
   }
 }
 
-/** Tallies one issue's sweep, and carries whatever it already counted when a
- * later call fails: a release that did happen must still show up in the summary
- * even though the run fails. */
-async function expireIssue(
+/** Finds the claims of one issue that can be released. It only reads. Claims
+ * found before a failed lookup still count, so they are returned with it. */
+async function checkIssue(
   api: ExpiryApi,
   issue: ClaimIssue,
   now: number,
-): Promise<Tally> {
+): Promise<{ tally: Tally; due: Claim[]; errors: unknown[] }> {
   const tally = emptyTally();
+  const due: Claim[] = [];
+  const errors: unknown[] = [];
   try {
-    await sweepIssue(api, issue, now, tally);
+    await findDue(api, issue, now, tally, due);
   } catch (error) {
-    if (error && typeof error === "object")
-      (error as { tally?: Tally }).tally = tally;
-    throw error;
+    errors.push(error);
   }
-  return tally;
+  return { tally, due, errors };
 }
 
+/** Reads the comments again right before a release, because the assignee may
+ * have posted since the check. It corrects the counts if the claim is kept. */
+async function stillIdle(
+  api: ExpiryApi,
+  number: number,
+  { login, noticed }: Claim,
+  now: number,
+  summary: SweepSummary,
+) {
+  const comments = await api.listComments(number);
+  if (noticeTime(comments, login) !== noticed) {
+    summary.unverifiable++;
+    return false;
+  }
+  if (now - lastActivity(comments, login, noticed) < inactivityMs) {
+    summary.inspected--;
+    summary.insideWindow++;
+    return false;
+  }
+  return true;
+}
+
+async function release(
+  api: ExpiryApi,
+  number: number,
+  { login, confirmationUrl }: Claim,
+  summary: SweepSummary,
+) {
+  if (!(await api.unassign(number, login)))
+    throw Error("GitHub did not confirm removal of the assignee");
+  summary.released++;
+  const confirmationLink = confirmationUrl
+    ? ` [Original assignment confirmation](${confirmationUrl}) identifies the recorded claim.`
+    : "";
+  await api.reply(
+    number,
+    `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink} [Pick another open issue](${claimableQueueUrl}).`,
+  );
+}
+
+/** Releases idle claims, at most `cap` in one run. Lower issue numbers go
+ * first, so the claims that are left do not depend on the order of the API. */
 export async function expireAssignments(
   api: ExpiryApi,
   now: Date,
+  cap = maxReleasesPerRun,
 ): Promise<SweepSummary> {
-  const issues = await api.listClaimableIssues();
+  const issues = (await api.listClaimableIssues())
+    .slice()
+    .sort((a, b) => a.number - b.number);
   const summary: SweepSummary = { ...emptyTally(), failed: [] };
+  // A failed attempt counts too. Otherwise an outage would try every claim.
+  let attempts = 0;
   for (let offset = 0; offset < issues.length; offset += 4) {
     const batch = issues.slice(offset, offset + 4);
-    const results = await Promise.allSettled(
-      batch.map((issue) => expireIssue(api, issue, now.getTime())),
+    const results = await Promise.all(
+      batch.map((issue) => checkIssue(api, issue, now.getTime())),
     );
-    results.forEach((result, index) => {
-      if (result.status === "fulfilled") {
-        for (const key of Object.keys(emptyTally()) as (keyof Tally)[])
-          summary[key] += result.value[key];
-      } else {
-        // A rejected issue keeps the tally of the releases it already made.
-        const partial = (result.reason as { tally?: Tally } | null)?.tally;
-        if (partial)
-          for (const key of Object.keys(emptyTally()) as (keyof Tally)[])
-            summary[key] += partial[key];
-        summary.failed.push(`#${batch[index].number}: ${String(result.reason)}`);
+    // The checks of a batch run together, but its releases go one by one.
+    for (const [index, { tally, due, errors }] of results.entries()) {
+      const { number } = batch[index];
+      for (const key of Object.keys(tally) as (keyof Tally)[])
+        summary[key] += tally[key];
+      for (const claim of due) {
+        if (attempts >= cap) {
+          summary.deferred++;
+          continue;
+        }
+        try {
+          if (!(await stillIdle(api, number, claim, now.getTime(), summary)))
+            continue;
+          attempts++;
+          await release(api, number, claim, summary);
+        } catch (error) {
+          errors.push(error);
+        }
       }
-    });
+      if (errors.length)
+        summary.failed.push(`#${number}: ${errors.map(String).join("; ")}`);
+    }
   }
   // A read failure is a failed sweep, not a quiet skip.
   if (summary.failed.length) throw new ExpirySweepError(summary);

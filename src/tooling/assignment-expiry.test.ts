@@ -7,6 +7,7 @@ import {
   claimableQueueUrl,
   expireAssignments,
   formatSweepSummary,
+  maxReleasesPerRun,
   writeStepSummary,
   type ClaimIssue,
   type ExpiryApi,
@@ -322,6 +323,7 @@ describe("expiring idle self-assign claims", () => {
       protected: 1,
       unverifiable: 0,
       released: 0,
+      deferred: 0,
       failed: [],
     });
     writeStepSummary(markdown, path);
@@ -550,6 +552,7 @@ describe("sweeps with no candidate work", () => {
       protected: 0,
       unverifiable: 0,
       released: 0,
+      deferred: 0,
       failed: [],
     });
     expect(api.unassign).not.toHaveBeenCalled();
@@ -568,6 +571,7 @@ describe("sweeps with no candidate work", () => {
       protected: 0,
       unverifiable: 0,
       released: 0,
+      deferred: 0,
       failed: [],
     });
 
@@ -584,10 +588,147 @@ describe("sweeps with no candidate work", () => {
       protected: 0,
       unverifiable: 0,
       released: 0,
+      deferred: 0,
       failed: ["42: 500 Server Error"],
     });
 
     expect(text).toContain("The sweep failed on 1 issue(s)");
     expect(text).not.toContain("No candidate work found");
+  });
+});
+
+/** Fake repository whose claims really go away when they are released. Issues
+ * come in reverse, as GitHub lists the newest first. */
+function backlog(numbers: number[]) {
+  const api = setup();
+  const open = new Map(
+    numbers.map((number) => [
+      number,
+      { ...issue, number, assignees: [{ login: "Learner" }] },
+    ]),
+  );
+  api.listClaimableIssues.mockImplementation(async () =>
+    [...open.values()].filter((i) => i.assignees.length).reverse(),
+  );
+  api.getIssue.mockImplementation(async (number) => open.get(number)!);
+  api.unassign.mockImplementation(async (number) => {
+    open.set(number, { ...open.get(number)!, assignees: [] });
+    return true;
+  });
+  return api;
+}
+const range = (length: number, from = 1) =>
+  Array.from({ length }, (_, i) => from + i);
+const releasedIssues = (api: ReturnType<typeof setup>) =>
+  api.unassign.mock.calls.map(([number]) => number);
+
+describe("limiting the releases of one run", () => {
+  it("releases a mixed backlog over several sweeps and keeps the other claims", async () => {
+    // 1 is manual, 2 has a pull request and 3 is still inside the window.
+    const api = backlog(range(maxReleasesPerRun + 7));
+    api.listComments.mockImplementation(async (number) => {
+      if (number === 1) return [];
+      if (number === 3) return [{ ...claim, created_at: "2027-01-04T09:00:00Z" }];
+      return [claim];
+    });
+    api.listLinkedPulls.mockImplementation(async (number) =>
+      number === 2 ? [pr] : [],
+    );
+
+    const first = await expireAssignments(api, now);
+    expect(first).toMatchObject({
+      released: maxReleasesPerRun,
+      deferred: 4,
+      protected: 1,
+      insideWindow: 1,
+      failed: [],
+    });
+    expect(releasedIssues(api)).toEqual(range(maxReleasesPerRun, 4));
+    expect(api.reply).toHaveBeenCalledTimes(maxReleasesPerRun);
+    const markdown = formatSweepSummary(first);
+    expect(markdown).toContain("| Left for a later sweep | 4 |");
+    expect(markdown).toContain("The 4 claim(s) left are checked again");
+
+    const second = await expireAssignments(api, now);
+    expect(second).toMatchObject({ released: 4, deferred: 0, protected: 1 });
+    expect(releasedIssues(api)).toEqual(range(maxReleasesPerRun + 4, 4));
+    expect(formatSweepSummary(second)).not.toContain("reached its limit");
+
+    expect(await expireAssignments(api, now)).toMatchObject({ released: 0 });
+  });
+
+  it("does not release a claim that got a pull request after it was left", async () => {
+    const api = backlog([1, 2]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({ deferred: 1 });
+    api.listLinkedPulls.mockResolvedValue([pr]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      released: 0,
+      protected: 1,
+    });
+    expect(releasedIssues(api)).toEqual([1]);
+  });
+
+  it("leaves nothing when the backlog is exactly the limit", async () => {
+    const api = backlog([1, 2, 3]);
+    expect(await expireAssignments(api, now, 3)).toMatchObject({
+      released: 3,
+      deferred: 0,
+    });
+  });
+
+  it("splits the assignees of one issue when the limit falls between them", async () => {
+    const api = setup();
+    const both = {
+      ...issue,
+      assignees: [{ login: "Learner" }, { login: "Second" }],
+    };
+    api.listClaimableIssues.mockResolvedValue([both]);
+    api.getIssue.mockResolvedValue(both);
+    api.listComments.mockResolvedValue([
+      claim,
+      { ...claim, body: claim.body.replace(":learner", ":second") },
+    ]);
+    api.listEvents.mockResolvedValue([
+      event,
+      { ...event, assignee: { login: "Second" } },
+    ]);
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      released: 1,
+      deferred: 1,
+    });
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+  });
+
+  it("gives the place to the next claim when an assignee posts at the last moment", async () => {
+    const api = backlog([1, 2]);
+    const update = {
+      body: "Still working on this",
+      user: { login: "Learner" },
+      created_at: "2027-01-06T09:59:00Z",
+    };
+    let reads = 0;
+    api.listComments.mockImplementation(async (number) =>
+      number === 1 && ++reads > 1 ? [claim, update] : [claim],
+    );
+    expect(await expireAssignments(api, now, 1)).toMatchObject({
+      inspected: 1,
+      insideWindow: 1,
+      released: 1,
+      deferred: 0,
+    });
+    expect(releasedIssues(api)).toEqual([2]);
+  });
+
+  it("counts failed releases, so an outage cannot try every claim", async () => {
+    const api = backlog(range(9));
+    api.unassign.mockRejectedValue(Error("GitHub is down"));
+    const failure = await expireAssignments(api, now, 3).catch((error) => error);
+    expect(failure).toBeInstanceOf(ExpirySweepError);
+    expect(api.unassign).toHaveBeenCalledTimes(3);
+    expect((failure as ExpirySweepError).summary).toMatchObject({
+      released: 0,
+      deferred: 6,
+      failed: [1, 2, 3].map((n) => `#${n}: Error: GitHub is down`),
+    });
   });
 });
