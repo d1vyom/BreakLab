@@ -1,13 +1,12 @@
 import { appendFileSync } from "node:fs";
 
 const inactivityDays = 5;
-const inactivityMs = inactivityDays * 24 * 60 * 60 * 1000;
+export const inactivityMs = inactivityDays * 24 * 60 * 60 * 1000;
 /** Sweeps are hourly, so this still allows 240 releases a day. */
 export const maxReleasesPerRun = 10;
 const actionsBot = "github-actions[bot]";
 
-export const expiryNotice =
-  `Open a linked pull request within ${inactivityDays} days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after ${inactivityDays} days without an update if you have no linked open or merged pull request.`;
+export const expiryNotice = `Open a linked pull request within ${inactivityDays} days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after ${inactivityDays} days without an update if you have no linked open or merged pull request.`;
 
 const normalLogin = (login: string) => login.toLowerCase();
 export const claimMarker = (login: string) =>
@@ -89,13 +88,18 @@ export function formatSweepSummary(summary: SweepSummary) {
     ["Left for a later sweep", summary.deferred],
     ["Protected by a linked pull request", summary.protected],
     ["Kept as unverifiable", summary.unverifiable],
-    [`Still inside the ${inactivityDays}-day inactivity window`, summary.insideWindow],
+    [
+      `Still inside the ${inactivityDays}-day inactivity window`,
+      summary.insideWindow,
+    ],
   ] as const;
   // `inspected` only counts claims past the window. A run where every claim is
   // still inside it examined those claims without inspecting one, so it must
   // keep its in-window count instead of reading as an empty run.
   const nothingToDo =
-    summary.inspected === 0 && summary.insideWindow === 0 && summary.failed.length === 0;
+    summary.inspected === 0 &&
+    summary.insideWindow === 0 &&
+    summary.failed.length === 0;
   const lead = nothingToDo
     ? `No candidate work found: no claim is past the ${inactivityDays}-day inactivity window, and no assignment was changed.`
     : summary.inspected === 0
@@ -159,7 +163,11 @@ function trustedConfirmationUrl(
   return pattern.test(url) ? url : null;
 }
 
-function claimNotice(comments: ClaimComment[], login: string, issueNumber: number) {
+function claimNotice(
+  comments: ClaimComment[],
+  login: string,
+  issueNumber: number,
+) {
   const notice = comments
     .slice()
     .reverse()
@@ -180,7 +188,11 @@ function noticeTime(comments: ClaimComment[], login: string) {
   return claimNotice(comments, login, 0).noticed;
 }
 
-function lastActivity(comments: ClaimComment[], login: string, noticed: number) {
+function lastActivity(
+  comments: ClaimComment[],
+  login: string,
+  noticed: number,
+) {
   const assignee = normalLogin(login);
   let latest = noticed;
   for (const comment of comments) {
