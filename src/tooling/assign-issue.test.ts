@@ -21,10 +21,10 @@ const replyFooter =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
   "Also, A star on this repository would be appreciated!";
 const assignFooter =
-  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.\n\n" +
+  "Open a linked pull request within 5 days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after 5 days without an update if you have no linked open or merged pull request.\n\n" +
   replyFooter;
 const fixedNow = new Date("2027-01-02T07:00:00Z");
-const deadlineAt = Math.floor((fixedNow.getTime() + 72 * 60 * 60 * 1000) / 1000);
+const deadlineAt = Math.floor((fixedNow.getTime() + 5 * 24 * 60 * 60 * 1000) / 1000);
 const deadlineLine =
   `The linked pull request is due by <t:${deadlineAt}:f> (<t:${deadlineAt}:R>). ` +
   "The sweep runs hourly, so the assignment is released at the first sweep after that unless a linked open or merged pull request exists.";
@@ -224,6 +224,30 @@ describe("/assign", () => {
     await handleAssignment(event, api);
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.assign).not.toHaveBeenCalled();
+  });
+
+  it("counts only issues when a full first page of pull requests precedes a final partial page", async () => {
+    const api = setup();
+    api.listAssigned
+      .mockResolvedValueOnce(
+        Array.from({ length: 100 }, (_, i) => ({
+          number: i + 100,
+          pull_request: {},
+        })),
+      )
+      .mockResolvedValueOnce([{ number: 10 }]);
+    await handleAssignment(event, api, fixedNow);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 1);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
+    expect(api.listAssigned).toHaveBeenCalledTimes(2);
+    expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        deadlineLine +
+        "\n\n" +
+        confirmedFooter,
+    );
   });
 
   it("does not claim success when GitHub refuses the assignment", async () => {
@@ -561,7 +585,7 @@ describe("GitHub adapter for claim expiry", () => {
 });
 
 describe("the claim deadline in the confirmation", () => {
-  it("shows the exact three-day mark only on a successful new claim", async () => {
+  it("shows the exact five-day mark only on a successful new claim", async () => {
     const api = setup();
     await handleAssignment(event, api, fixedNow);
     const body = api.reply.mock.calls[0][1] as string;

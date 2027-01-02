@@ -1,8 +1,14 @@
-export const claimDurationMs = 72 * 60 * 60 * 1000;
+import { appendFileSync } from "node:fs";
+
+const inactivityDays = 5;
+const inactivityMs = inactivityDays * 24 * 60 * 60 * 1000;
+
+// The claim deadline the bot shows in its confirmation.
+export const claimDurationMs = inactivityDays * 24 * 60 * 60 * 1000;
 const actionsBot = "github-actions[bot]";
 
 export const expiryNotice =
-  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.";
+  `Open a linked pull request within ${inactivityDays} days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after ${inactivityDays} days without an update if you have no linked open or merged pull request.`;
 
 const normalLogin = (login: string) => login.toLowerCase();
 export const claimMarker = (login: string) =>
@@ -16,7 +22,12 @@ export type ClaimIssue = {
   assignees: User[];
   pull_request?: unknown;
 };
-type ClaimComment = { body: string; user: User | null; created_at: string };
+type ClaimComment = {
+  body: string;
+  user: User | null;
+  created_at: string;
+  html_url?: string | null;
+};
 type ClaimEvent = {
   event: string;
   assignee?: User | null;
@@ -39,6 +50,88 @@ export type ExpiryApi = {
   reply(number: number, body: string): Promise<void>;
 };
 
+export type SweepSummary = {
+  inspected: number;
+  insideWindow: number;
+  protected: number;
+  unverifiable: number;
+  released: number;
+  failed: string[];
+};
+
+type Tally = Omit<SweepSummary, "failed">;
+
+const emptyTally = (): Tally => ({
+  inspected: 0,
+  insideWindow: 0,
+  protected: 0,
+  unverifiable: 0,
+  released: 0,
+});
+
+/** Carries the sweep's tally so the job summary can be written even when the
+ * run fails on an API error. */
+export class ExpirySweepError extends Error {
+  summary: SweepSummary;
+
+  constructor(summary: SweepSummary) {
+    super("Assignment expiration failed for " + summary.failed.join("\n"));
+    this.summary = summary;
+  }
+}
+
+/** A count-only report: no comment bodies, no source, no logins. */
+export function formatSweepSummary(summary: SweepSummary) {
+  const rows = [
+    ["Released now", summary.released],
+    ["Protected by a linked pull request", summary.protected],
+    ["Kept as unverifiable", summary.unverifiable],
+    [`Still inside the ${inactivityDays}-day inactivity window`, summary.insideWindow],
+  ] as const;
+  // `inspected` only counts claims past the window. A run where every claim is
+  // still inside it examined those claims without inspecting one, so it must
+  // keep its in-window count instead of reading as an empty run.
+  const nothingToDo =
+    summary.inspected === 0 && summary.insideWindow === 0 && summary.failed.length === 0;
+  const lead = nothingToDo
+    ? `No candidate work found: no claim is past the ${inactivityDays}-day inactivity window, and no assignment was changed.`
+    : summary.inspected === 0
+      ? `No claim is past the ${inactivityDays}-day inactivity window; ${summary.insideWindow} claim(s) are still inside it.`
+      : `Examined ${summary.inspected} claim(s) past the ${inactivityDays}-day inactivity window.`;
+  const lines = ["### Assignment expiry sweep", "", lead];
+  if (!nothingToDo)
+    lines.push(
+      "",
+      "| Outcome | Count |",
+      "| --- | --- |",
+      ...rows.map(([label, count]) => `| ${label} | ${count} |`),
+    );
+  if (summary.unverifiable)
+    lines.push(
+      "",
+      "Unverifiable claims were kept: their assignment could not be confirmed from GitHub metadata.",
+    );
+  if (summary.failed.length)
+    lines.push(
+      "",
+      "The sweep failed on " +
+        summary.failed.length +
+        " issue(s): " +
+        summary.failed.join("; "),
+    );
+  return lines.join("\n") + "\n";
+}
+
+/** Appends the summary to the job's step summary file when the runner
+ * provides one, and returns it so the caller can also log it. */
+export function writeStepSummary(
+  markdown: string,
+  path = process.env.GITHUB_STEP_SUMMARY,
+) {
+  if (path) appendFileSync(path, markdown);
+  return markdown;
+}
+
 function claimable(issue: ClaimIssue) {
   return (
     issue.state === "open" &&
@@ -47,7 +140,18 @@ function claimable(issue: ClaimIssue) {
   );
 }
 
-function noticeTime(comments: ClaimComment[], login: string) {
+function trustedConfirmationUrl(
+  url: string | null | undefined,
+  issueNumber: number,
+): string | null {
+  if (typeof url !== "string") return null;
+  const pattern = new RegExp(
+    `^https://github\\.com/d1vyom/BreakLab/issues/${issueNumber}#issuecomment-\\d+$`,
+  );
+  return pattern.test(url) ? url : null;
+}
+
+function claimNotice(comments: ClaimComment[], login: string, issueNumber: number) {
   const notice = comments
     .slice()
     .reverse()
@@ -56,29 +160,69 @@ function noticeTime(comments: ClaimComment[], login: string) {
         comment.user?.login === actionsBot &&
         comment.body.endsWith(claimMarker(login)),
     );
-  return notice ? Date.parse(notice.created_at) : NaN;
+  return {
+    noticed: notice ? Date.parse(notice.created_at) : NaN,
+    confirmationUrl: notice
+      ? trustedConfirmationUrl(notice.html_url, issueNumber)
+      : null,
+  };
 }
 
-async function expireIssue(api: ExpiryApi, issue: ClaimIssue, now: number) {
-  if (!claimable(issue) || !issue.assignees.length) return 0;
-  const comments = await api.listComments(issue.number);
-  const expired = issue.assignees.flatMap(({ login }) => {
-    const noticed = noticeTime(comments, login);
-    return Number.isFinite(noticed) && now - noticed >= claimDurationMs
-      ? [{ login, noticed }]
-      : [];
-  });
-  if (!expired.length) return 0;
+function noticeTime(comments: ClaimComment[], login: string) {
+  return claimNotice(comments, login, 0).noticed;
+}
 
-  let released = 0;
-  for (const { login, noticed } of expired) {
+function lastActivity(comments: ClaimComment[], login: string, noticed: number) {
+  const assignee = normalLogin(login);
+  let latest = noticed;
+  for (const comment of comments) {
+    const body = comment.body.trim();
+    if (
+      !comment.user ||
+      normalLogin(comment.user.login) !== assignee ||
+      !body ||
+      body === "/assign" ||
+      body === "/unassign"
+    )
+      continue;
+    const posted = Date.parse(comment.created_at);
+    if (posted > latest) latest = posted;
+  }
+  return latest;
+}
+
+async function sweepIssue(
+  api: ExpiryApi,
+  issue: ClaimIssue,
+  now: number,
+  tally: Tally,
+): Promise<void> {
+  if (!claimable(issue) || !issue.assignees.length) return;
+  const comments = await api.listComments(issue.number);
+  for (const { login } of issue.assignees) {
+    const { noticed, confirmationUrl } = claimNotice(
+      comments,
+      login,
+      issue.number,
+    );
+    // An assignee without the bot's own claim notice was never a tracked
+    // claim, so the sweep leaves it alone and does not count it.
+    if (!Number.isFinite(noticed)) continue;
+    if (now - lastActivity(comments, login, noticed) < inactivityMs) {
+      tally.insideWindow++;
+      continue;
+    }
+    tally.inspected++;
+
     const current = await api.getIssue(issue.number);
     const user = normalLogin(login);
     if (
       !claimable(current) ||
       !current.assignees.some(({ login }) => normalLogin(login) === user)
-    )
+    ) {
+      tally.unverifiable++;
       continue;
+    }
 
     const events = (await api.listEvents(issue.number)).filter(
       (event) => event.assignee && normalLogin(event.assignee.login) === user,
@@ -89,7 +233,10 @@ async function expireIssue(api: ExpiryApi, issue: ClaimIssue, now: number) {
       .find(({ event }) => event === "assigned" || event === "unassigned");
     // GitHub can attribute a bot assignment event to the assignee itself.
     // The bot-authored confirmation identifies the claim instead.
-    if (latest?.event !== "assigned") continue;
+    if (latest?.event !== "assigned") {
+      tally.unverifiable++;
+      continue;
+    }
     const assigned = Date.parse(latest.created_at);
     if (
       !Number.isFinite(assigned) ||
@@ -98,8 +245,10 @@ async function expireIssue(api: ExpiryApi, issue: ClaimIssue, now: number) {
         ({ event, created_at }) =>
           event === "unassigned" && Date.parse(created_at) >= noticed,
       )
-    )
+    ) {
+      tally.unverifiable++;
       continue;
+    }
 
     const pulls = await api.listLinkedPulls(issue.number);
     if (
@@ -112,35 +261,81 @@ async function expireIssue(api: ExpiryApi, issue: ClaimIssue, now: number) {
             (pull.state === "MERGED" &&
               Date.parse(pull.createdAt) >= assigned)),
       )
-    )
+    ) {
+      tally.protected++;
       continue;
+    }
+
+    // The assignee may have posted while the sweep was looking up the PRs.
+    const refreshedComments = await api.listComments(issue.number);
+    if (noticeTime(refreshedComments, login) !== noticed) {
+      tally.unverifiable++;
+      continue;
+    }
+    if (now - lastActivity(refreshedComments, login, noticed) < inactivityMs) {
+      tally.inspected--;
+      tally.insideWindow++;
+      continue;
+    }
 
     if (!(await api.unassign(issue.number, login)))
       throw Error("GitHub did not confirm removal of the assignee");
-    released++;
+    tally.released++;
+    const confirmationLink = confirmationUrl
+      ? ` [Original assignment confirmation](${confirmationUrl}) identifies the recorded claim.`
+      : "";
     await api.reply(
       issue.number,
-      `@${login} Your assignment was released after three days without a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
+      `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink}`,
     );
   }
-  return released;
 }
 
-export async function expireAssignments(api: ExpiryApi, now: Date) {
+/** Tallies one issue's sweep, and carries whatever it already counted when a
+ * later call fails: a release that did happen must still show up in the summary
+ * even though the run fails. */
+async function expireIssue(
+  api: ExpiryApi,
+  issue: ClaimIssue,
+  now: number,
+): Promise<Tally> {
+  const tally = emptyTally();
+  try {
+    await sweepIssue(api, issue, now, tally);
+  } catch (error) {
+    if (error && typeof error === "object")
+      (error as { tally?: Tally }).tally = tally;
+    throw error;
+  }
+  return tally;
+}
+
+export async function expireAssignments(
+  api: ExpiryApi,
+  now: Date,
+): Promise<SweepSummary> {
   const issues = await api.listClaimableIssues();
-  const problems: string[] = [];
-  let released = 0;
+  const summary: SweepSummary = { ...emptyTally(), failed: [] };
   for (let offset = 0; offset < issues.length; offset += 4) {
     const batch = issues.slice(offset, offset + 4);
     const results = await Promise.allSettled(
       batch.map((issue) => expireIssue(api, issue, now.getTime())),
     );
     results.forEach((result, index) => {
-      if (result.status === "fulfilled") released += result.value;
-      else problems.push(`#${batch[index].number}: ${String(result.reason)}`);
+      if (result.status === "fulfilled") {
+        for (const key of Object.keys(emptyTally()) as (keyof Tally)[])
+          summary[key] += result.value[key];
+      } else {
+        // A rejected issue keeps the tally of the releases it already made.
+        const partial = (result.reason as { tally?: Tally } | null)?.tally;
+        if (partial)
+          for (const key of Object.keys(emptyTally()) as (keyof Tally)[])
+            summary[key] += partial[key];
+        summary.failed.push(`#${batch[index].number}: ${String(result.reason)}`);
+      }
     });
   }
-  if (problems.length)
-    throw Error("Assignment expiration failed for " + problems.join("\n"));
-  return released;
+  // A read failure is a failed sweep, not a quiet skip.
+  if (summary.failed.length) throw new ExpirySweepError(summary);
+  return summary;
 }

@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import {
   claimDurationMs,
   claimMarker,
+  ExpirySweepError,
   expireAssignments,
   expiryNotice,
+  formatSweepSummary,
+  writeStepSummary,
   type ClaimIssue,
   type ExpiryApi,
   type LinkedPull,
@@ -52,7 +55,7 @@ function unavailable(issue: Issue, login: string) {
     return "A maintainer needs to assign this issue. Look for the `self-assign` label to claim another issue.";
 }
 
-/** The exact three-day mark in the reader's own timezone, plus the reason the
+/** The exact five-day mark in the reader's own timezone, plus the reason the
  * release can arrive later than it: the sweep runs hourly. */
 function deadlineNotice(now: Date) {
   const due = Math.floor((now.getTime() + claimDurationMs) / 1000);
@@ -289,8 +292,18 @@ if (import.meta.main) {
   }
   const api = githubApi(GITHUB_REPOSITORY, GH_TOKEN);
   if (GITHUB_EVENT_NAME === "schedule") {
-    const released = await expireAssignments(api, new Date());
-    console.log(`Released ${released} expired assignment(s).`);
+    // The summary goes to the run page, so a maintainer can tell protected
+    // claims from idle ones without reading the log.
+    const writeSummary = (markdown: string) =>
+      console.log(writeStepSummary(markdown));
+    try {
+      const summary = await expireAssignments(api, new Date());
+      writeSummary(formatSweepSummary(summary));
+      console.log(`Released ${summary.released} expired assignment(s).`);
+    } catch (error) {
+      if (error instanceof ExpirySweepError) writeSummary(formatSweepSummary(error.summary));
+      throw error;
+    }
   } else {
     const event = JSON.parse(
       readFileSync(GITHUB_EVENT_PATH, "utf8"),

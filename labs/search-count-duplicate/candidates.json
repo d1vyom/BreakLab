@@ -4,7 +4,7 @@
     "title": "Drop results that share a query",
     "approve": false,
     "reason": "duplicate",
-    "pitfall": "Search dune and deliver #1, then search dune again and deliver #2. Both results are real. This patch keeps one and deletes the other."
+    "pitfall": "Search dune and deliver #1, then search dune again. The list should be empty while you wait. This patch still shows dune #1 and keeps it even after you deliver #2."
   }
 ]
 
