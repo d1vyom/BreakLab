@@ -1,0 +1,55 @@
+{
+  "id": "cart-spill",
+  "revision": 1,
+  "title": "The spilled item",
+  "concept": "Quantity limits",
+  "difficulty": "Intermediate",
+  "report": "I had 19 notebooks and 19 pencils. The second Add notebook left the notebooks at 20 and gave me another pencil. Why?",
+  "author": {
+    "name": "ISHANT57",
+    "url": "https://github.com/ISHANT57"
+  },
+  "hints": [
+    "Add a notebook until the line is full, then add once more and read both quantities.",
+    "Compare cart.pencil before and after an Add notebook at 20. The limit holds, so look at where the extra unit went.",
+    "An add on a full line should change nothing. Cap the chosen product and leave the other one alone, for either product."
+  ],
+  "causes": [
+    {
+      "id": "spill",
+      "label": "An add on a full line moves the extra unit to the other product."
+    },
+    {
+      "id": "wrap",
+      "label": "Add wraps a full product back to zero."
+    },
+    {
+      "id": "shared",
+      "label": "Add counts both products toward one limit."
+    }
+  ],
+  "cause": "spill",
+  "reasons": [
+    {
+      "id": "pencils",
+      "label": "It still spills a full pencil line into the notebooks."
+    },
+    {
+      "id": "total",
+      "label": "It caps the combined cart instead of each product."
+    },
+    {
+      "id": "saves",
+      "label": "It stops saving the updated cart."
+    }
+  ],
+  "target": {
+    "action": "add",
+    "fields": [
+      "cart.notebook",
+      "cart.pencil"
+    ]
+  },
+  "example": "notebook-full",
+  "debrief": "The cap held for the chosen product, but the extra unit landed on the other line. A limit check needs to say what happens past the limit: nothing at all. Test both products, because a fix written for one line leaves the opposite line broken."
+}

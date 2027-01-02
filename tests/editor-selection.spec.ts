@@ -115,6 +115,71 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
   return offsets;
 }
 
+test("runs the checks with Ctrl or Cmd and Enter from either editor mode", async ({
+  page,
+}) => {
+  const draft = "function step(state, action) {\n  return state;\n}";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const textarea = page.locator(textareaSelector);
+  const summary = page.getByText(/\d+ of \d+ checks passed\./);
+  await expect(page.getByText(/Ctrl\+Enter or ⌘\+Enter/)).toBeVisible();
+
+  // Plain Enter only edits the draft.
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readCodeMirrorText(page)).toBe(draft + "\n");
+  await expect(summary).toHaveCount(0);
+
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await page.keyboard.press(key);
+    await expect(summary).toBeVisible();
+    expect(await readCodeMirrorText(page)).toBe(draft + "\n");
+    await expect(cm).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(summary).toHaveCount(0);
+    await page.keyboard.press("Enter");
+  }
+
+  await button(page, "Plain text").click();
+  await textarea.fill(draft);
+  await textarea.press("Enter");
+  await expect(textarea).toHaveValue(draft + "\n");
+  await expect(summary).toHaveCount(0);
+  for (const key of ["Control+Enter", "Meta+Enter"]) {
+    await textarea.press(key);
+    await expect(summary).toBeVisible();
+    await expect(textarea).toHaveValue(draft + "\n");
+    await expect(textarea).toBeFocused();
+    await textarea.fill(draft + "\n\n");
+    await expect(summary).toHaveCount(0);
+    await textarea.fill(draft + "\n");
+  }
+});
+
+test("ignores the run shortcut while checks are running", async ({ page }) => {
+  const draft = "function step() { while (true) {} }";
+  await page.goto(devUrl);
+  const cm = page.locator(codeMirrorSelector);
+  const running = page.getByText("Running JavaScript in isolation…");
+  await cm.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(draft);
+
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(running).toBeVisible();
+  expect(await readCodeMirrorText(page)).toBe(draft);
+
+  // One Stop ends the only run.
+  await button(page, "Stop").click();
+  await expect(page.getByText("Run stopped. No score changed.")).toBeVisible();
+  await expect(running).toHaveCount(0);
+});
+
 test("preserves mid-file selection and focus across mode switches and supports Tab navigation", async ({
   page,
 }) => {
@@ -492,69 +557,4 @@ test("clearing one lab preserves the editor preference and other lab drafts", as
   await expect(textarea).toBeVisible();
   await expect(cm).toHaveCount(0);
   await expect(textarea).toHaveValue(couponDraft);
-});
-
-test("runs the checks with Ctrl or Cmd and Enter from either editor mode", async ({
-  page,
-}) => {
-  const draft = "function step(state, action) {\n  return state;\n}";
-  await page.goto(devUrl);
-  const cm = page.locator(codeMirrorSelector);
-  const textarea = page.locator(textareaSelector);
-  const summary = page.getByText(/\d+ of \d+ checks passed\./);
-  await expect(page.getByText(/Ctrl\+Enter or ⌘\+Enter/)).toBeVisible();
-
-  // Plain Enter only edits the draft.
-  await cm.click();
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(draft);
-  await page.keyboard.press("Enter");
-  await expect.poll(() => readCodeMirrorText(page)).toBe(draft + "\n");
-  await expect(summary).toHaveCount(0);
-
-  for (const key of ["Control+Enter", "Meta+Enter"]) {
-    await page.keyboard.press(key);
-    await expect(summary).toBeVisible();
-    expect(await readCodeMirrorText(page)).toBe(draft + "\n");
-    await expect(cm).toBeFocused();
-    await page.keyboard.press("Backspace");
-    await expect(summary).toHaveCount(0);
-    await page.keyboard.press("Enter");
-  }
-
-  await button(page, "Plain text").click();
-  await textarea.fill(draft);
-  await textarea.press("Enter");
-  await expect(textarea).toHaveValue(draft + "\n");
-  await expect(summary).toHaveCount(0);
-  for (const key of ["Control+Enter", "Meta+Enter"]) {
-    await textarea.press(key);
-    await expect(summary).toBeVisible();
-    await expect(textarea).toHaveValue(draft + "\n");
-    await expect(textarea).toBeFocused();
-    await textarea.fill(draft + "\n\n");
-    await expect(summary).toHaveCount(0);
-    await textarea.fill(draft + "\n");
-  }
-});
-
-test("ignores the run shortcut while checks are running", async ({ page }) => {
-  const draft = "function step() { while (true) {} }";
-  await page.goto(devUrl);
-  const cm = page.locator(codeMirrorSelector);
-  const running = page.getByText("Running JavaScript in isolation…");
-  await cm.click();
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(draft);
-
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(running).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(running).toBeVisible();
-  expect(await readCodeMirrorText(page)).toBe(draft);
-
-  // One Stop ends the only run.
-  await button(page, "Stop").click();
-  await expect(page.getByText("Run stopped. No score changed.")).toBeVisible();
-  await expect(running).toHaveCount(0);
 });

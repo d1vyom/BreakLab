@@ -1282,6 +1282,60 @@ test("normal storage keeps a completed lab across reload (control)", async ({
   expect(errors).toEqual([]);
 });
 
+test("developer cannot continue saved steps after a draft edit until they are replayed", async ({
+  page,
+}) => {
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const badge = app.getByText(/^(Draft|Original)$/);
+  const quantity = app.getByText(/^Notebook quantity/).locator("b");
+  const evidenceItems = page
+    .getByRole("region", { name: /^Evidence/ })
+    .locator("ol > li");
+  const notice = app.getByText("Replay steps to restore the simulation for Original.");
+
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+  await button(page, "Try draft").click();
+  await expect(quantity).toHaveText("2");
+  await expect(evidenceItems).toHaveCount(3);
+
+  await draft.fill(reference + "\n// changed");
+  await expect(notice).toBeVisible();
+  await expect(quantity).toHaveCount(0);
+  await expect(button(page, "Add notebook")).toHaveCount(0);
+  await expect(button(page, "Reload shop")).toHaveCount(0);
+
+  await button(page, "Replay steps").click();
+  await expect(quantity).toHaveText("0");
+  await expect(evidenceItems).toHaveCount(3);
+  await expect(button(page, "Add notebook")).toBeEnabled();
+  await button(page, "Try draft").click();
+  await expect(badge).toHaveText("Draft");
+  await expect(quantity).toHaveText("2");
+  await button(page, "Add notebook").click();
+  await expect(quantity).toHaveText("3");
+  await expect(evidenceItems).toHaveCount(4);
+
+  // A draft that cannot run keeps its message, and Original is still one click away.
+  await draft.fill("function step( {");
+  await expect(notice).toBeVisible();
+  await button(page, "Try draft").click();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(notice).toBeVisible();
+  await expect(button(page, "Add notebook")).toHaveCount(0);
+  await button(page, "Try original").click();
+  await expect(badge).toHaveText("Original");
+  await expect(quantity).toHaveText("1");
+  await expect(evidenceItems).toHaveCount(4);
+
+  // Editing the draft leaves a preview of Original alone.
+  await draft.fill(reference);
+  await expect(quantity).toHaveText("1");
+  await expect(button(page, "Add notebook")).toBeEnabled();
+});
+
 test("developer can switch the same trace between Draft and Original without losing progress", async ({
   page,
 }) => {

@@ -62,13 +62,17 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **Move your progress** and download the backup. In the other browser, open that file in the same place. BreakLab checks the whole file and shows each lab before it writes anything. Labs with different progress in that browser stay as they are unless you choose to replace them. A lab saved for another revision cannot be restored.
 
+To move bookmarks without moving progress, use **Move your bookmarks** on Labs. Download the separate bookmark list, open it in another browser, and review the new, existing and unavailable labs before adding them. Existing bookmarks, drafts and grades stay in place.
+
 ## Which reset should I use?
 
 | Action | When to use it | What stays |
 | --- | --- | --- |
 | Restart simulation | Clear the current role’s events and evidence to replay from scratch. Restarting Detective also clears its credit and event selection. | Your draft and other roles’ traces and credit. |
 | Restore original | In Developer, confirm replacing your draft with the original function. Copy any edits you need first. | Saved action sequences and other roles. Restoring a changed draft clears Developer credit. |
-| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs and the browser-wide Plain text editor preference. |
+| Clear lab data | Confirm a fresh start for this lab. This removes drafts, traces and progress across its revisions and roles. | Other labs. |
+
+All three actions keep your bookmarks and **Plain text** editor setting in this browser profile. When you [move progress to another browser](#move-progress-to-another-browser), the backup can carry your drafts, but it leaves out bookmarks and editor settings. Even if you replace a lab’s progress, the receiving browser keeps its own preferences.
 
 ## Run locally
 
@@ -132,7 +136,7 @@ Add a regression case, improve keyboard navigation or turn a bug into a new lab.
 - **First contribution** — Find a scoped task and comment with how you would verify it. [Good first issues](https://github.com/d1vyom/BreakLab/labels/good%20first%20issue)
 - **New lab** — Describe the bug, a working control case and what a learner will discover. [Lab proposal form](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml)
 - **Event contributions** — Find tasks with acceptance criteria and verification steps. [SWoC27 issues](https://github.com/d1vyom/BreakLab/labels/SWoC27) · [woc-2027 issues](https://github.com/d1vyom/BreakLab/labels/woc-2027)
-- **Claim or release an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). You can hold five open issues across both programs. Open a linked PR within three days to keep a new claim, or post `/unassign` to free a slot.
+- **Claim or release an issue** — Post `/assign` on an open, unassigned issue labeled [`self-assign`](https://github.com/d1vyom/BreakLab/labels/self-assign). You can hold five open issues across both programs. Open a linked PR within five days or post a progress update if you need more time. Use `/unassign` to free a slot.
 
 Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security concerns.
 
