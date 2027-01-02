@@ -40,6 +40,33 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+### Moving a draft PR to ready for review
+
+Open a linked draft PR when you need early feedback
+or your contribution is not yet ready for review.
+For a bot-confirmed claim, an open linked draft PR
+protects the assignment from the five-day inactivity
+sweep described above. If you need more time before
+opening a PR, post a progress update on the issue.
+
+Before marking the PR ready for review:
+
+- [ ] Confirm that the changes address the assigned issue.
+- [ ] Review the diff and remove unrelated changes.
+- [ ] Run the relevant checks and record their results.
+- [ ] Explain skipped checks and any remaining risks.
+- [ ] Include the verification evidence in the PR description.
+- [ ] Complete the applicable PR template checklist.
+- [ ] Use `Closes #123` for complete work or `Refs #123`
+      for partial work, outside HTML comments.
+
+Keep the PR in draft while required work or verification
+is incomplete. Once the checklist is satisfied, mark it
+ready for review.
+
+See the [pull request template](.github/PULL_REQUEST_TEMPLATE.md)
+for the review requirements.
+
 ### When an expired claim is not released
 
 The [Assign issue](.github/workflows/assign-issue.yml) workflow scans hourly at minute 23. GitHub can start a scheduled run late, so check what happened before reporting a fault. These commands only read:
