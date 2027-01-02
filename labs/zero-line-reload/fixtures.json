@@ -1,0 +1,173 @@
+[
+  {
+    "id": "one-line",
+    "title": "Two notebooks, then Reload shop",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "cart.notebook",
+        "value": 0
+      },
+      "patch-1": "pass"
+    }
+  },
+  {
+    "id": "pencil-only",
+    "title": "One pencil, then Reload shop",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "patch-1": {
+        "step": 2,
+        "path": "cart.pencil",
+        "value": 0
+      }
+    }
+  },
+  {
+    "id": "mixed",
+    "title": "Two notebooks and a pencil, then Reload shop",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "patch-1": "pass"
+    }
+  }
+]
