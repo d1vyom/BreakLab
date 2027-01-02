@@ -71,6 +71,18 @@ test("titles follow keyboard navigation and browser history", async ({ page }) =
   await expect(page).toHaveTitle(developer);
 });
 
+for (const [section, title] of [
+  ["how", "How it works"],
+  ["faq", "FAQ"],
+] as const) {
+  test(`direct ${section} links identify the section`, async ({ page }) => {
+    await page.goto("/#/" + section);
+    await expect(page).toHaveTitle(title + " · BreakLab");
+    await expect(page.locator("#" + section)).toBeFocused();
+    await expect(page.locator("#" + section)).toBeInViewport();
+  });
+}
+
 test("other routes keep their heading titles", async ({ page }) => {
   for (const [route, heading] of [
     ["/", "Debugging labs"],
