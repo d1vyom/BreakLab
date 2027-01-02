@@ -645,6 +645,68 @@ test("role explorer supports End, Home and arrow wraparound keys", async ({
   }
 });
 
+test("Back to Home restores the explored role and a fresh visit starts on Detective", async ({
+  page,
+}) => {
+  const selected = page
+    .getByRole("tablist", { name: "Explore roles" })
+    .getByRole("tab", { selected: true });
+  const destination = page.getByRole("tabpanel").getByRole("link");
+  const expectRole = async (name: string) => {
+    await expect(selected).toHaveAccessibleName(new RegExp("^" + name));
+    await expect(
+      page.getByRole("tabpanel").getByRole("heading", { name }),
+    ).toBeVisible();
+    await expect(destination).toHaveAttribute(
+      "href",
+      "#/lab/vanishing-cart/" + name.toLowerCase(),
+    );
+  };
+  const nav = page.getByRole("navigation", { name: "Main" });
+
+  await page.goto("/");
+  await expectRole("Detective");
+  const entries = await page.evaluate(() => history.length);
+  await page.getByRole("tab", { name: /Tester/ }).click();
+  await page.getByRole("button", { name: "Next role" }).click();
+  await page.getByRole("tab", { name: /Developer/ }).press("End");
+  await expectRole("Reviewer");
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+
+  await destination.click();
+  await expect(page).toHaveURL(/vanishing-cart\/reviewer$/);
+  await expect(selected).toHaveCount(0);
+  await page.goBack();
+  await expectRole("Reviewer");
+
+  await page.goForward();
+  await expect(selected).toHaveCount(0);
+  await nav.getByRole("link", { name: "BreakLab" }).click();
+  await expectRole("Detective");
+});
+
+test("the explored role survives Back to another Home section", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: /Tester/ }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "How it works" })
+    .click();
+  await expect(page).toHaveURL(/#\/how$/);
+  const destination = page.getByRole("tabpanel").getByRole("link");
+  await destination.click();
+  await expect(page).toHaveURL(/vanishing-cart\/tester$/);
+  await expect(page.getByRole("tabpanel")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/how$/);
+  await expect(destination).toHaveAttribute(
+    "href",
+    "#/lab/vanishing-cart/tester",
+  );
+});
+
 const titles = (page: Page) => page.locator("article h2");
 const cartCards = [
   "Cart at capacity",
