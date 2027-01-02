@@ -82,6 +82,30 @@ The backup file can contain your drafts, so check it before you share it.
 
 Each patch needs its own review, and Reviewer is complete only when every patch has been reviewed correctly. For example, Coupon boundary has two patches. After your first correct review, the page shows "1 of 2 patches reviewed · 1 remaining". Select the other patch, check it against the test cases, choose a verdict and a reason, then press **Submit review**.
 
+## Why do I need to enter an expected value after importing a Tester case?
+
+Import JSON restores the action sequence, not an accepted regression
+test. The exported file includes full reference snapshots, but importing
+it does not turn those snapshots into an assertion or award role credit.
+
+Import clears Expected value and resets Event to the final step.
+Choose the Field you want to check, select the Event where the bug
+appears, enter the expected value, and click Check test. The test is
+accepted only when the reference matches your expectation and the
+original does not.
+
+For example, in Stale search:
+
+1. Import a case that searches for ca, searches for cat, delivers cat #2,
+   and then delivers ca #1.
+2. Select After step 4 under Event and First result under Field.
+3. Enter cat #2 under Expected value.
+4. Click Check test. The original returns ca #1 while the reference
+   returns cat #2, so the regression is caught.
+
+To export an accepted case, complete all four roles and click
+Export test case on the lab's Debrief page.
+
 ## Where can I get help?
 
 Search existing issues first. Include your browser, operating system, the lab name, and the steps that trigger the problem.
