@@ -68,8 +68,10 @@ export function readLabAtRef(
   if (!tree.ok) throw new Error(tree.stderr);
   const found: { name: string; object: string }[] = [];
   for (const line of tree.stdout.toString().split("\0").filter(Boolean)) {
-    const [info, path] = line.split("\t");
-    const [mode, , object] = info.split(" ");
+    // Only the first tab is a separator. A file name can contain one too.
+    const tab = line.indexOf("\t");
+    const [mode, , object] = line.slice(0, tab).split(" ");
+    const path = line.slice(tab + 1);
     // Regular files only: no folders, symlinks or submodules.
     if (mode.startsWith("100") && [".json", ".js"].includes(extname(path)))
       found.push({ name: path.slice(folder.length), object });

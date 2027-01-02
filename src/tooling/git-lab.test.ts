@@ -12,11 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compareFolders } from "./compare-labs";
+import { readLabAtRef } from "./git-lab";
 
 const id = "vanishing-cart";
 let root: string;
 let repo: string;
 let old: string;
+
+let env: Record<string, string> = {};
 
 function git(...args: string[]) {
   const { status, stdout, stderr } = spawnSync(
@@ -26,7 +29,12 @@ function git(...args: string[]) {
       ...["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"],
       ...args,
     ],
-    { cwd: repo, encoding: "utf8" },
+    {
+      cwd: repo,
+      encoding: "utf8",
+      // A second index, so building a commit does not touch the real one.
+      env: { ...process.env, ...env },
+    },
   );
   if (status !== 0) throw new Error(stderr);
   return stdout.trim();
@@ -174,6 +182,29 @@ test("says when the lab does not exist at a ref", () => {
   ).toThrow(
     'Cannot read stale-search at the "before" ref main\nThere are no lab files in labs/stale-search/ at this commit.',
   );
+});
+
+test("a tab in a file name does not replace another file", () => {
+  // Windows cannot create this file, so it only goes into a commit of the
+  // temporary repository.
+  let odd: string;
+  env = { GIT_INDEX_FILE: join(root, "other-index") };
+  try {
+    git("read-tree", "main");
+    const blob = git("rev-parse", `main:labs/${id}/reference.js`);
+    const path = `labs/${id}/original.js\tscratch.js`;
+    git(
+      ...["-c", "core.protectNTFS=false", "update-index", "--add"],
+      ...["--cacheinfo", `100644,${blob},${path}`],
+    );
+    odd = git("commit-tree", git("write-tree"), "-m", "odd name");
+  } finally {
+    env = {};
+  }
+  expect(Object.keys(readLabAtRef(odd, id, repo))).toContain("original.js\tscratch.js");
+  expect(JSON.parse(compareFolders(["--refs", "main", odd, id, "--json"], repo))).toMatchObject({
+    evidence: [],
+  });
 });
 
 test("needs a Git repository", () => {
