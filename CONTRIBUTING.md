@@ -670,6 +670,29 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
 
 
+### When to change the revision
+
+Saved progress is stored under `breaklab:v1:<lab id>:<revision>`. Increase `revision` in `manifest.json` when a change makes saved answers, actions or earned credit wrong.
+
+No new revision is needed for copy-only changes that keep the same meaning:
+
+- Rewording the title, report, hints, debrief, or the label of a cause or reason.
+- Renaming a fixture ID. Saved progress stores actions, not fixture IDs. Update `example` in `manifest.json` if it uses the old ID.
+
+Use a new revision when you:
+
+- Change `original.js`. Otherwise learners with saved progress keep the old code.
+- Rename or remove a cause, reason or candidate ID, or add a candidate.
+- Change controls, actions or view fields that saved traces and tests use.
+- Change the correct answer or grading: `cause`, `target`, `reference.js`, or a candidate's code, verdict or reason. Otherwise old credit can remain.
+
+A new revision starts with fresh progress. The older JavaScript draft can be restored in the Developer role with **Recover older draft**, if it differs from the new `original.js`. If `original.js` changed, this can be the old starting code, even if the learner never edited it.   Traces, hints, tests, reviews and earned credit are not carried over.
+
+Without a new revision, saved IDs or actions that no longer exist can reset all progress for that lab, including the draft.
+
+Reviewers: check changes against the saved fields in [src/session/index.ts](src/session/index.ts): `source`, `traces`, `event`, `cause`, `test`, `accepted`, `candidate`, `reviews`, `hints` and `earned`.
+
+
 ### Choose a canonical fixture
 
 The `example` field in `manifest.json` names one fixture in `fixtures.json`. Developer and Reviewer replay its actions with **Load example**. Before choosing it:
@@ -724,6 +747,8 @@ npm run report -- coupon-boundary
 ```
 
 The command runs the same bounded QuickJS audit before printing the table. The list above the table shows the expected Reviewer verdict for each patch, taken from `approve` in `candidates.json`. Each cell shows `pass` or the first mismatching event, counted from 1. For example, `below` and `change` catch the `lower` patch at events 2 and 5. They share a pass/fail pattern even though the events differ. These groups are informational. A patch with `none` under distinguishing fixtures matches the reference on every fixture.
+
+To get the exact IDs, `npm run --silent report -- --list` prints every catalog lab ID, one per line, sorted alphabetically. It does not run any lab code.
 
 An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
 

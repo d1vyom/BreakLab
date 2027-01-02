@@ -4,7 +4,7 @@ import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
 
 const cart = "/#/lab/vanishing-cart/";
-const cartManifest: Pick<Lab, "debrief"> = JSON.parse(
+const cartManifest: Pick<Lab, "debrief" | "revision"> = JSON.parse(
   readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
 );
 const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
@@ -448,7 +448,9 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   const downloading = page.waitForEvent("download");
   await exportButton.click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(download.suggestedFilename()).toBe(
+    `vanishing-cart-r${cartManifest.revision}-case.json`,
+  );
   const data = JSON.parse(readFileSync(await download.path(), "utf8"));
   expect(Object.keys(data)).toEqual(["id", "actions", "expected"]);
   expect(data.expected).toHaveLength(data.actions.length);
@@ -468,6 +470,15 @@ test("leaving the Debrief during export cancels it without a download or stale e
   page,
 }) => {
   await openCompletedCartDebrief(page);
+  const exportWorker = await page.evaluateHandle(() => {
+    const state = { terminated: false };
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function () {
+      terminate.call(this);
+      state.terminated = true;
+    };
+    return state;
+  });
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -479,7 +490,7 @@ test("leaving the Debrief during export cancels it without a download or stale e
     if (!intercepted) {
       intercepted = true;
       await gate;
-      await route.continue().catch(() => {});
+      await route.abort().catch(() => {});
       return;
     }
     await route.continue();
@@ -495,10 +506,11 @@ test("leaving the Debrief during export cancels it without a download or stale e
       .getByRole("link", { name: "Labs", exact: true })
       .click();
     await expect(page.getByRole("searchbox")).toBeVisible();
+    // The held request cannot finish until leaving Debrief stops the worker.
+    await expect.poll(() => exportWorker.evaluate((worker) => worker.terminated)).toBe(true);
   } finally {
     release();
   }
-  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(downloads).toBe(0);
 
@@ -509,7 +521,9 @@ test("leaving the Debrief during export cancels it without a download or stale e
   const downloading = page.waitForEvent("download");
   await exportButton.click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(download.suggestedFilename()).toBe(
+    `vanishing-cart-r${cartManifest.revision}-case.json`,
+  );
   expect(downloads).toBe(1);
 });
 

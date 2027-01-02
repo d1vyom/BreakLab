@@ -1194,6 +1194,90 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   await expect(status).not.toContainText("no bookmarked labs");
 });
 
+test("removing a bookmark in another tab updates a filtered directory without a reload", async ({
+  page,
+  context,
+}) => {
+  const library = (tab: Page) =>
+    tab.getByRole("region", { name: "Lab library" });
+  const bookmark = (tab: Page, title: string) =>
+    library(tab).getByRole("button", {
+      name: "Bookmark: " + title,
+      exact: true,
+    });
+
+  await page.goto("/#/labs");
+  await bookmark(page, "Vanishing cart").click();
+  await bookmark(page, "Coupon boundary").click();
+
+  const saved = library(page).getByRole("button", {
+    name: "Bookmarks",
+    exact: true,
+  });
+  await saved.click();
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Vanishing cart", "Coupon boundary"]);
+
+  // A reload would drop this marker.
+  await page.evaluate(() => {
+    (window as Window & { sameDocument?: boolean }).sameDocument = true;
+  });
+  const sameDocument = () =>
+    page.evaluate(
+      () => (window as Window & { sameDocument?: boolean }).sameDocument,
+    );
+
+  const other = await context.newPage();
+  await other.goto("/#/labs");
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Removing one bookmark in the other tab drops its card from the filtered tab without a reload.
+  await bookmark(other, "Vanishing cart").click();
+  await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(
+    library(page).getByRole("status").filter({ hasText: "1 lab matches" }),
+  ).toContainText("1 lab matches your filters.");
+  expect(await sameDocument()).toBe(true);
+
+  // Removing the last bookmark transitions the filtered tab to the empty state.
+  await bookmark(other, "Coupon boundary").click();
+  await expect(bookmark(other, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await expect(titles(page)).toHaveCount(0);
+  await expect(
+    library(page).getByRole("status").filter({
+      has: page.getByRole("button", { name: "Reset filters" }),
+    }),
+  ).toContainText("You have no bookmarked labs yet.");
+  expect(await sameDocument()).toBe(true);
+
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(titles(page)).toHaveCount(labCount);
+  await expect(bookmark(page, "Vanishing cart")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark(page, "Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
 test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({
   page,
 }) => {

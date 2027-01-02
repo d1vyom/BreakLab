@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -25,6 +26,7 @@ import {
   SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
+  draftCheck,
   roles,
   type Role,
   type Progress,
@@ -413,6 +415,14 @@ export function Workbench({
       }
     });
   }
+  // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
+  function runFromEditor(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey === e.metaKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSuite();
+  }
   function jump(id: string) {
     document.getElementById(id)?.focus();
   }
@@ -771,8 +781,17 @@ export function Workbench({
                   </label>
                 </>
               )}
+              {isDev && (
+                <p id="draft-check">
+                  <small>{draftCheck(lab, p)}</small>
+                </p>
+              )}
               <div className={s.actions}>
-                <button className={s.primary} aria-disabled={busy}>
+                <button
+                  className={s.primary}
+                  aria-disabled={busy}
+                  aria-describedby={isDev ? "draft-check" : undefined}
+                >
                   {isDev
                     ? "Run checks"
                     : isTest
@@ -900,7 +919,8 @@ export function Workbench({
                 />
                 <div className={s.bar}>
                   <small>
-                    Escape then Tab to leave the editor. Draft size:{" "}
+                    Ctrl+Enter or ⌘+Enter in the editor runs the checks. Escape
+                    then Tab to leave the editor. Draft size:{" "}
                     {sourceByteLength(p.source)} / {SOURCE_LIMIT_BYTES} bytes
                     (16 KiB limit).
                   </small>
@@ -908,7 +928,7 @@ export function Workbench({
                     {plain ? "Code editor" : "Plain text"}
                   </button>
                 </div>
-                <div className={s.editor}>
+                <div className={s.editor} onKeyDownCapture={runFromEditor}>
                   {plain ? (
                     <textarea
                       ref={textareaRef}

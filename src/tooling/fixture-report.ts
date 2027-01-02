@@ -63,6 +63,7 @@ export interface FixtureReportJson {
   }[];
   distinguishingFixtures: Record<string, string[]>;
   identicalPatternGroups: string[][];
+  identicalCandidatePatternGroups: string[][];
   /** Only with the controls option. */
   unusedControls?: string[];
   /** Only with the pairs option. */
@@ -154,14 +155,29 @@ function summarize(lab: Lab, only?: string) {
   const identicalPatternGroups = [...groups.values()].filter(
     (ids) => ids.length > 1 && (only === undefined || ids.includes(only)),
   );
+  const candidateGroups = new Map<string, string[]>();
+
+  for (const patch of patches) {
+    const pattern = lab.fixtures
+      .map(({ outcomes }) => outcomes[patch] === "pass")
+      .join(",");
+
+    const group = candidateGroups.get(pattern) ?? [];
+    group.push(patch);
+    candidateGroups.set(pattern, group);
+  }
+
+  const identicalCandidatePatternGroups = [...candidateGroups.values()].filter(
+    (ids) => ids.length > 1,
+  );
 
   return {
     variants,
-    fixtures: only === undefined
-      ? fixtures
-      : fixtures.filter(({ id }) => id === only),
+    fixtures:
+      only === undefined ? fixtures : fixtures.filter(({ id }) => id === only),
     distinctions,
     identicalPatternGroups,
+    identicalCandidatePatternGroups,
   };
 }
 
@@ -182,8 +198,13 @@ function fixtureTitles(lab: Lab, only?: string): Record<string, string> {
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
-  const { variants, fixtures, distinctions, identicalPatternGroups } =
-    summarize(lab, only);
+  const {
+    variants,
+    fixtures,
+    distinctions,
+    identicalPatternGroups,
+    identicalCandidatePatternGroups,
+  } = summarize(lab, only);
 
   return {
     labId: lab.id,
@@ -207,13 +228,19 @@ function formatJson(lab: Lab, only?: string): FixtureReportJson {
       distinctions.map(({ patch, ids }) => [patch, ids]),
     ),
     identicalPatternGroups,
+    identicalCandidatePatternGroups,
   };
 }
 
 function format(lab: Lab, only?: string, markdown = false) {
   const escape = markdown ? escapeMarkdown : (value: string) => value;
-  const { variants, fixtures, distinctions, identicalPatternGroups } =
-    summarize(lab, only);
+  const {
+    variants,
+    fixtures,
+    distinctions,
+    identicalPatternGroups,
+    identicalCandidatePatternGroups,
+  } = summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
     id,
     ...entries.map(({ result }) =>
@@ -224,6 +251,10 @@ function format(lab: Lab, only?: string, markdown = false) {
   const notes = identicalPatternGroups.map(
     (ids) =>
       `- ${list.format(ids.map(escape))} share the same pattern across all variants.`,
+  );
+  const candidateNotes = identicalCandidatePatternGroups.map(
+    (ids) =>
+      `- ${list.format(ids)} share the same candidate pass/fail pattern across all fixtures.`,
   );
 
   return [
@@ -242,9 +273,18 @@ function format(lab: Lab, only?: string, markdown = false) {
       ({ patch, ids }) => `- ${escape(patch)}: ${ids.map(escape).join(", ") || "none"}`,
     ),
     "",
-    "Informational (identical pass/fail patterns):",
+    "Informational (identical fixture pass/fail patterns):",
     ...(notes.length ? notes : ["- none"]),
+    "",
+    "Informational (identical candidate pass/fail patterns):",
+    ...(candidateNotes.length ? candidateNotes : ["- none"]),
   ].join("\n");
+}
+
+// Reads the validated catalog only; no lab code runs.
+export function list(labs = catalog) {
+  const ids = labs.map((lab) => lab.id).sort();
+  return { status: 0, output: ids.join("\n") };
 }
 
 export async function report(
@@ -252,7 +292,6 @@ export async function report(
   labs = catalog,
   options: ReportOptions = {},
   labsRoot = "labs",
-
 ) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
@@ -261,7 +300,10 @@ export async function report(
   }
   // A filter that names no fixture is a typo, not an empty table.
   const only = options.fixture;
-  if (only !== undefined && !lab.fixtures.some(({ id: fixture }) => fixture === only)) {
+  if (
+    only !== undefined &&
+    !lab.fixtures.some(({ id: fixture }) => fixture === only)
+  ) {
     const ids = lab.fixtures.map(({ id: fixture }) => fixture).join(", ");
     return {
       status: 1,

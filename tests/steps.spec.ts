@@ -197,6 +197,106 @@ test.describe("steps keyboard focus", () => {
   });
 });
 
+test.describe("Tester file imports", () => {
+  const tester = "/#/lab/vanishing-cart/tester";
+  const input = (page: Page) => page.getByLabel("Import test case JSON");
+  const rows = (page: Page) => page.locator('ol[class*="steps"] li');
+
+  async function importPencil(page: Page) {
+    await input(page).setInputFiles({
+      name: "new.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ actions: [{ type: "add", sku: "pencil" }] })),
+    });
+  }
+
+  async function startSlowImport(page: Page) {
+    const finish = await page.evaluateHandle(() => {
+      const original = File.prototype.text;
+      let finish!: (fail: boolean) => void;
+      const pending = new Promise<string>((resolve, reject) => {
+        finish = (fail) => {
+          if (fail) reject(new Error("Old file failed"));
+          else resolve(JSON.stringify({ actions: [{ type: "reload" }] }));
+        };
+      });
+      File.prototype.text = function () {
+        File.prototype.text = original;
+        return pending;
+      };
+      return finish;
+    });
+    await input(page).setInputFiles({
+      name: "slow.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(""),
+    });
+    return async (fail = false) => {
+      await finish.evaluate(async (release, failed) => {
+        release(failed);
+        await new Promise(requestAnimationFrame);
+      }, fail);
+      await finish.dispose();
+    };
+  }
+
+  test("a slower file cannot replace a newer import or the accepted case", async ({ page }) => {
+    await page.goto(tester);
+    await button(page, "Load example").click();
+    const expected = page.getByLabel("Expected value");
+    await expected.fill("2");
+    await button(page, "Check test").click();
+    await expect(page.getByText(/Regression caught/)).toBeVisible();
+    const accepted = () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find((key) => key.startsWith("breaklab:v1:vanishing-cart:"))!;
+      return JSON.parse(localStorage.getItem(key)!).accepted;
+    });
+    const saved = await accepted();
+    expect(saved).toBeTruthy();
+
+    const finish = await startSlowImport(page);
+    await importPencil(page);
+    await expect(rows(page)).toHaveText(["1. Add pencil"]);
+    await expected.fill("1");
+    await finish();
+    await expect(rows(page)).toHaveText(["1. Add pencil"]);
+    await expect(expected).toHaveValue("1");
+    await expect(page.getByText(/Imported 1 step/)).toBeVisible();
+    expect(await accepted()).toEqual(saved);
+  });
+
+  test("editing the draft still cancels the current import", async ({ page }) => {
+    await page.goto(tester);
+    const finish = await startSlowImport(page);
+    await button(page, "Add step").click();
+    await finish();
+    await expect(rows(page)).toHaveText(["1. Add notebook"]);
+    await expect(page.getByText("Import cancelled because the draft changed.")).toBeVisible();
+  });
+
+  test("a stale read error cannot hide the newer import feedback", async ({ page }) => {
+    await page.goto(tester);
+    const finish = await startSlowImport(page);
+    await importPencil(page);
+    const status = page.getByText(/Imported 1 step/);
+    await expect(status).toBeVisible();
+    await finish(true);
+    await expect(status).toBeVisible();
+    await expect(page.getByText("Old file failed")).toHaveCount(0);
+  });
+
+  test("leaving Tester invalidates an unfinished import", async ({ page }) => {
+    await page.goto(tester);
+    await button(page, "Add step").click();
+    const finish = await startSlowImport(page);
+    await page.goto("/#/lab/vanishing-cart/detective");
+    await expect(button(page, "Add notebook")).toBeVisible();
+    await finish();
+    await page.goto(tester);
+    await expect(rows(page)).toHaveText(["1. Add notebook"]);
+  });
+});
+
 test.describe("duplicate a step", () => {
   const rows = (page: Page) => page.locator('ol[class*="steps"] li');
   const add = async (page: Page, label: string) => {
