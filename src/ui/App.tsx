@@ -468,7 +468,10 @@ function Library({ directory = false }: { directory?: boolean }) {
       </div>
       {directory && (
         <>
-          <Backup labs={labs} />
+          <Backup
+            labs={labs}
+            currentLabHref={(lab) => link(lab, "detective")}
+          />
           <BookmarkBackup labs={labs} />
         </>
       )}

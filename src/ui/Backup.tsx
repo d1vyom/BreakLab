@@ -51,7 +51,13 @@ function BackupCounts({ entries }: { entries: BackupEntry[] }) {
   );
 }
 
-export function Backup({ labs }: { labs: Lab[] }) {
+export function Backup({
+  labs,
+  currentLabHref,
+}: {
+  labs: Lab[];
+  currentLabHref: (lab: Lab) => string;
+}) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [entries, setEntries] = useState<BackupEntry[]>();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -237,7 +243,15 @@ export function Backup({ labs }: { labs: Lab[] }) {
               </label>
             ) : (
               <p key={e.lab ? e.lab.id : e.id}>
-                {e.lab ? e.lab.title : e.id}
+                {e.state === "revision" ? (
+                  <a href={currentLabHref(e.lab)}>
+                    Open current lab: {e.lab.title}
+                  </a>
+                ) : e.lab ? (
+                  e.lab.title
+                ) : (
+                  e.id
+                )}
                 <small>{unavailable(e)}</small>
               </p>
             ),
