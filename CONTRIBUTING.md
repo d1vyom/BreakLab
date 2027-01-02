@@ -118,6 +118,8 @@ Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
 
+For definitions of trace, fixture, and accepted case, see the [glossary](FAQ.md#glossary).
+
 Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
 
 ```sh
