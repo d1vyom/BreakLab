@@ -638,7 +638,7 @@ test("home points to completed Debrief and Contribute when all labs are complete
       cause: "",
       test: accepted,
       accepted,
-      candidate: "",
+      candidate: candidates[0].id,
       reviews,
     };
     return { key, raw: JSON.stringify(progress) };
