@@ -129,7 +129,9 @@ describe("expiring idle self-assign claims", () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([earlierMerge]);
 
-    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 1 });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
     expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
     expect(api.reply).toHaveBeenCalledOnce();
   });
@@ -138,7 +140,10 @@ describe("expiring idle self-assign claims", () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([earlierMerge, pr]);
 
-    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 0 });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 0,
+      protected: 1,
+    });
     expect(api.unassign).not.toHaveBeenCalled();
     expect(api.reply).not.toHaveBeenCalled();
   });
@@ -371,6 +376,37 @@ describe("expiring idle self-assign claims", () => {
     api.unassign.mockResolvedValue(false);
     await expect(expireAssignments(api, now)).rejects.toThrow(/expiration/);
     expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it("links the release message to a trusted confirmation comment URL", async () => {
+    const api = setup();
+    const url = "https://github.com/d1vyom/BreakLab/issues/42#issuecomment-123456";
+    api.listComments.mockResolvedValue([{ ...claim, html_url: url }]);
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      42,
+      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit. " +
+        `[Original assignment confirmation](${url}) identifies the recorded claim.`,
+    );
+  });
+
+  it.each([
+    null,
+    "https://evil.example/d1vyom/BreakLab/issues/42#issuecomment-123456",
+    "https://github.com/d1vyom/BreakLab/issues/99#issuecomment-123456",
+    "javascript:alert(1)",
+  ])("falls back cleanly when confirmation URL is missing or untrusted (%s)", async (badUrl) => {
+    const api = setup();
+    api.listComments.mockResolvedValue([{ ...claim, html_url: badUrl }]);
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({
+      released: 1,
+    });
+    const message = api.reply.mock.calls[0][1];
+    expect(message).toBe(
+      "@Learner Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.",
+    );
   });
 
   it("uses only the latest confirmation marker after release and reclaim while preserving slot count", async () => {
