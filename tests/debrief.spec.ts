@@ -228,6 +228,7 @@ async function completeOtherLabs(page: Page) {
     ["premature-search-result", "results", ""],
     ["receipt-reset-basket", "discount", "5010"],
     ["search-count-duplicate", "results.length", "1"],
+    ["cart-spill", "cart.pencil", "19"],
     ["search-empty-pending", "pending.length", "0"],
   ];
   for (const [id, field, value] of cases) {

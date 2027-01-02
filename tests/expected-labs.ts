@@ -13,6 +13,7 @@ export const labs = {
   "vanishing-cart": "Vanishing cart",
   "receipt-reset-basket": "Apply resets the basket",
   "search-count-duplicate": "Duplicate search result",
+  "cart-spill": "The spilled item",
   "search-empty-pending": "Empty search stays pending",
 };
 
