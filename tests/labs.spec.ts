@@ -410,6 +410,44 @@ test("Reload changes replays a pending search before delivery", async ({
   await expect(page.locator("#Evidence li")).toHaveCount(3);
 });
 
+test("Reload changes replays a completed search without pending delivery controls", async ({
+  page,
+  context,
+}) => {
+  await context.clock.setFixedTime(Date.now());
+  await page.goto("/#/lab/stale-search/detective");
+  const other = await openOtherTab(page);
+  await button(other, "Search ca").click();
+  await button(other, "Deliver ca #1").click();
+  await expect(other.getByText("Results ca #1", { exact: true })).toBeVisible();
+  await expect(
+    other.getByText("Pending requests None", { exact: true }),
+  ).toBeVisible();
+  await expect(other.locator("#Evidence li")).toHaveCount(2);
+
+  const reload = button(page, "Reload changes");
+  await expect(reload).toBeVisible();
+  const saved = await page.evaluate(() => ({ ...localStorage }));
+  await context.clock.setFixedTime(Date.now());
+  await reload.click();
+
+  await expect(page.getByText("Results ca #1", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Pending requests None", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 2 events" }),
+  ).toBeVisible();
+  await expect(page.locator("#Evidence li")).toHaveCount(2);
+  await expect(page.locator("#Evidence li b")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+  ]);
+  await expect(page.getByRole("button", { name: /^Deliver / })).toHaveCount(0);
+  await expect(button(other, "Reload changes")).toHaveCount(0);
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(saved);
+});
+
 test("Reload changes hides delivery controls until a failed replay recovers", async ({
   page,
   context,
