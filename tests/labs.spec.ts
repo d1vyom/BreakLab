@@ -53,6 +53,38 @@ async function failNextReplay(page: Page) {
   });
 }
 
+test("snapshot controls announce the selected event when stepping by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/detective");
+  const events = ["Search ca", "Search cat", "Deliver cat #2", "Deliver ca #1"];
+  for (const [index, action] of events.entries()) {
+    await button(page, action).click();
+    await expect(page.locator("#Evidence li")).toHaveCount(index + 1);
+  }
+
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const announcement = controls.locator('[aria-live="polite"]');
+  const previous = button(page, "Previous snapshot");
+  const next = button(page, "Next snapshot");
+  await previous.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await expect(announcement).toHaveAttribute("aria-atomic", "true");
+  await expect(previous).toBeFocused();
+  await previous.press("Space");
+  await expect(announcement).toHaveText("Viewing step 2 of 4: Search cat");
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Return to live")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Live (step 4 of 4): Deliver ca #1");
+  await expect(next).toBeDisabled();
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {

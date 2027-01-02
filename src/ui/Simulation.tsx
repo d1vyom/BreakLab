@@ -142,11 +142,15 @@ export function Simulation({
   );
 }
 export function SnapshotControls({
+  lab,
+  actions,
   total,
   viewingStep,
   busy,
   onSelect,
 }: {
+  lab: Lab;
+  actions: Action[];
   total: number;
   viewingStep: number | null;
   busy: boolean;
@@ -164,12 +168,13 @@ export function SnapshotControls({
       >
         Previous snapshot
       </button>
-      <span aria-live="polite">
-        {isViewingHistory
-          ? activeStep === 0
-            ? "Viewing initial state"
-            : `Viewing step ${activeStep} of ${total}`
-          : `Live (step ${total} of ${total})`}
+      <span aria-live="polite" aria-atomic="true">
+        {activeStep === 0
+          ? "Viewing initial state"
+          : isViewingHistory
+            ? `Viewing step ${activeStep} of ${total}`
+            : `Live (step ${total} of ${total})`}
+        {activeStep > 0 && `: ${actionLabel(lab, actions, activeStep - 1)}`}
       </span>
       <button
         type="button"
