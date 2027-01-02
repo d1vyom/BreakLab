@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
+import { labs as expectedLabs } from "./expected-labs";
 
 const cart = "/#/lab/vanishing-cart/";
 const cartManifest: Pick<Lab, "debrief" | "revision"> = JSON.parse(
@@ -242,11 +243,14 @@ async function completeOtherLabs(page: Page) {
     ["replace-cart-item", "cart.notebook", "1"],
     ["premature-search-result", "results", ""],
     ["receipt-reset-basket", "discount", "5010"],
+    ["receipt-coupon-selection", "total", "501"],
     ["search-count-duplicate", "results.length", "1"],
     ["search-query-reset", "query", "pine"],
     ["cart-spill", "cart.pencil", "19"],
     ["mixed-cart-clear", "cart.pencil", "0"],
     ["reload-swap", "cart.notebook", "2"],
+    ["zero-line-reload", "cart.notebook", "2"],
+    ["search-empty-pending", "pending.length", "0"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
@@ -285,13 +289,10 @@ async function completeOtherLabs(page: Page) {
         ]),
       ),
     };
-    await page.evaluate(
-      ({ key, saved }) => localStorage.setItem(key, saved),
-      {
-        key: `breaklab:v1:${id}:${manifest.revision}`,
-        saved: JSON.stringify(progress),
-      },
-    );
+    await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
+      key: `breaklab:v1:${id}:${manifest.revision}`,
+      saved: JSON.stringify(progress),
+    });
   }
 }
 
@@ -470,6 +471,15 @@ test("leaving the Debrief during export cancels it without a download or stale e
   page,
 }) => {
   await openCompletedCartDebrief(page);
+  const exportWorker = await page.evaluateHandle(() => {
+    const state = { terminated: false };
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function () {
+      terminate.call(this);
+      state.terminated = true;
+    };
+    return state;
+  });
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -481,7 +491,7 @@ test("leaving the Debrief during export cancels it without a download or stale e
     if (!intercepted) {
       intercepted = true;
       await gate;
-      await route.continue().catch(() => {});
+      await route.abort().catch(() => {});
       return;
     }
     await route.continue();
@@ -497,10 +507,11 @@ test("leaving the Debrief during export cancels it without a download or stale e
       .getByRole("link", { name: "Labs", exact: true })
       .click();
     await expect(page.getByRole("searchbox")).toBeVisible();
+    // The held request cannot finish until leaving Debrief stops the worker.
+    await expect.poll(() => exportWorker.evaluate((worker) => worker.terminated)).toBe(true);
   } finally {
     release();
   }
-  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(downloads).toBe(0);
 
@@ -511,7 +522,9 @@ test("leaving the Debrief during export cancels it without a download or stale e
   const downloading = page.waitForEvent("download");
   await exportButton.click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(download.suggestedFilename()).toBe(
+    `vanishing-cart-r${cartManifest.revision}-case.json`,
+  );
   expect(downloads).toBe(1);
 });
 
@@ -753,4 +766,68 @@ test("printing an incomplete Debrief does not reveal the solution", async ({
   await page.goto("/#/contribute");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toBeVisible();
+});
+
+test("home points to completed Debrief and Contribute when all labs are complete", async ({
+  page,
+}) => {
+  const entries = Object.keys(expectedLabs).map((id) => {
+    const manifest: Pick<Lab, "id" | "revision"> = JSON.parse(
+      readFileSync(`labs/${id}/manifest.json`, "utf8"),
+    );
+    const candidates: Array<{ id: string; approve: boolean; reason: string }> =
+      JSON.parse(readFileSync(`labs/${id}/candidates.json`, "utf8"));
+    const view: Pick<Lab["view"], "fields"> = JSON.parse(
+      readFileSync(`labs/${id}/view.json`, "utf8"),
+    );
+    const fixtures: Array<{ actions: Progress["test"]["actions"] }> =
+      JSON.parse(readFileSync(`labs/${id}/fixtures.json`, "utf8"));
+    const field = view.fields[0];
+    const value =
+      field.format === "first" || field.format === "text" ? "ok" : "0";
+    const key = `breaklab:v1:${manifest.id}:${manifest.revision}`;
+    const reviews = Object.fromEntries(
+      candidates.map((c) => [
+        c.id,
+        { approve: c.approve, reason: c.reason, passed: true },
+      ]),
+    );
+    const accepted = {
+      actions: fixtures[0].actions.slice(0, 1),
+      field: field.path,
+      value,
+    };
+    const progress: Progress = {
+      id: manifest.id,
+      revision: manifest.revision,
+      lastRole: "reviewer",
+      visited: id === "vanishing-cart" ? 2000 : 1000,
+      source: "",
+      traces: { detective: [], tester: [], developer: [], reviewer: [] },
+      hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+      earned: { detective: true, tester: true, developer: true, reviewer: true },
+      event: 0,
+      cause: "",
+      test: accepted,
+      accepted,
+      candidate: candidates[0].id,
+      reviews,
+    };
+    return { key, raw: JSON.stringify(progress) };
+  });
+
+  await page.goto("/#/");
+  await page.evaluate((items) => {
+    for (const item of items) localStorage.setItem(item.key, item.raw);
+  }, entries);
+  await page.reload();
+
+  const nextSteps = page.getByRole("navigation", { name: "Next steps" });
+  await expect(nextSteps).toBeVisible();
+  await expect(
+    nextSteps.getByRole("link", { name: "Review Vanishing cart debrief" }),
+  ).toHaveAttribute("href", "#/lab/vanishing-cart/debrief");
+  await expect(
+    nextSteps.getByRole("link", { name: "Contribute a lab" }),
+  ).toHaveAttribute("href", "#/contribute");
 });

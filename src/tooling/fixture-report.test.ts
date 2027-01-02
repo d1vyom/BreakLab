@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
+import { markdownTable, report, suggestId, type FixtureReportJson } from "./fixture-report";
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -378,6 +378,49 @@ test("an unknown fixture ID is refused with the list of IDs", async () => {
   );
 });
 
+test("a misspelled fixture gets one suggestion and keeps the full list", async () => {
+  expect(await report(coupon.id, undefined, { fixture: "boundry" })).toEqual({
+    status: 1,
+    output:
+      'Unknown fixture "boundry". Did you mean "boundary"? Choose from boundary, below, twice, invalid, change, empty, recovery.',
+  });
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--json", "--fixture=belwo"],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain('Did you mean "below"? Choose from boundary, below,');
+});
+
+test.each([
+  ["a missing letter", "recovry", "recovery"],
+  ["an extra letter", "emptyy", "empty"],
+  ["a wrong letter", "chanje", "change"],
+  ["two swapped letters", "twcie", "twice"],
+  ["other capitals", "Below", "below"],
+  ["two mistakes in a long ID", "boundery-casse", "boundary-case"],
+])("suggests an ID for %s", (_, typed, id) => {
+  const ids = coupon.fixtures.map((fixture) => fixture.id);
+  expect(suggestId(typed, [...ids, "boundary-case"])).toBe(id);
+});
+
+test.each([
+  ["a tie", "add-x", ["add-a", "add-b"]],
+  ["an unrelated word", "checkout", ["below", "boundary"]],
+  ["a short word", "ab", ["ac", "twice"]],
+  ["too many mistakes", "bndry", ["boundary"]],
+  ["an empty value", "", ["a", "below"]],
+])("suggests nothing for %s", (_, typed, ids) => {
+  expect(suggestId(typed, ids)).toBeUndefined();
+});
+
+test("the closest ID wins over another close one", () => {
+  expect(suggestId("case-10", ["case-1", "case-100", "case-10a", "case-12"])).toBeUndefined();
+  expect(suggestId("mixed-ordr", ["mixed-order", "mixed-orders"])).toBe("mixed-order");
+});
+
 test("a focused report still fails when the rest of the lab does not audit", async () => {
   const lab = structuredClone(coupon);
   // Break a fixture the focused report does not print.
@@ -495,6 +538,30 @@ test("reports unreferenced JavaScript files in a lab folder without hiding valid
   }
 });
 
+test("audits an external lab folder whose parent path contains spaces", () => {
+  const tempRoot = mkdtempSync(
+    join(tmpdir(), "breaklab report folder with spaces-"),
+  );
+  try {
+    const extDir = join(tempRoot, coupon.id);
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+    const before = snapshotFolder(extDir);
+
+    const result = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir],
+      { encoding: "utf8" },
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(result.stdout).toContain("Distinguishing fixtures (vs. reference):");
+    expect(snapshotFolder(extDir)).toEqual(before);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);
 test("audits an external lab folder via --folder without changing tracked labs", () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-ext-"));
   try {
@@ -1104,4 +1171,167 @@ test("the CLI marks a catalog that fails to load as invalid", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+function multiPathLab() {
+  const lab = structuredClone(coupon);
+  lab.candidates[0].source = lab.reference.replace(
+    "code: action.value",
+    'code: action.value === "INVALID" ? "" : action.value',
+  );
+  // Keep the original discount failure, a different code-only candidate
+  // failure, and a passing control, all with audited full state snapshots.
+  lab.fixtures = lab.fixtures.filter(({ id }) =>
+    ["boundary", "invalid", "empty"].includes(id),
+  );
+  for (const fixture of lab.fixtures) {
+    fixture.outcomes.lower =
+      fixture.id === "invalid" ? { step: 4, path: "code", value: "" } : "pass";
+  }
+  return lab;
+}
+
+const failurePaths = [
+  {
+    path: "discount",
+    failures: [{ fixtureId: "boundary", variant: "original", failStep: 3 }],
+  },
+  {
+    path: "code",
+    failures: [{ fixtureId: "invalid", variant: "lower", failStep: 4 }],
+  },
+];
+
+test("grouped first failures include distinct audited paths and exclude passing controls", async () => {
+  const lab = multiPathLab();
+  const base = await report(lab.id, [lab], { format: "json" });
+  const grouped = await report(lab.id, [lab], {
+    format: "json",
+    groupFailures: true,
+  });
+  expect(base.status).toBe(0);
+  expect(grouped.status).toBe(0);
+  expect(JSON.parse(base.output)).not.toHaveProperty("failurePaths");
+  expect(JSON.parse(grouped.output)).toEqual({
+    ...JSON.parse(base.output),
+    failurePaths,
+  });
+});
+
+test("failure path groups preserve fixture and variant order with multiple failures at one path", async () => {
+  const result = await report(coupon.id, [coupon], {
+    format: "json",
+    groupFailures: true,
+  });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.output).failurePaths).toEqual([
+    {
+      path: "discount",
+      failures: [
+        { fixtureId: "boundary", variant: "original", failStep: 3 },
+        { fixtureId: "below", variant: "lower", failStep: 2 },
+        { fixtureId: "change", variant: "lower", failStep: 5 },
+        { fixtureId: "recovery", variant: "original", failStep: 5 },
+      ],
+    },
+  ]);
+});
+
+test("grouping respects the displayed fixture; a passing fixture shows no failures", async () => {
+  const lab = multiPathLab();
+  const result = await report(lab.id, [lab], {
+    fixture: "invalid",
+    format: "json",
+    groupFailures: true,
+  });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.output).failurePaths).toEqual([failurePaths[1]]);
+  const control = await report(lab.id, [lab], {
+    fixture: "empty",
+    groupFailures: true,
+  });
+  expect(control.status).toBe(0);
+  expect(control.output).toContain(
+    "Informational (declared first failure paths):\n- none",
+  );
+});
+
+test("grouping never hides an audit failure beyond the selected fixture", async () => {
+  const lab = multiPathLab();
+  lab.candidates[0].source = lab.reference;
+  const result = await report(lab.id, [lab], {
+    fixture: "empty",
+    format: "json",
+    groupFailures: true,
+  });
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(
+    "invalid/lower did not reproduce the declared failure",
+  );
+  expect(result.output).not.toContain("failurePaths");
+});
+
+test("grouped text and Markdown append only failure rows", async () => {
+  const lab = multiPathLab();
+  const normal = await report(lab.id, [lab]);
+  const grouped = await report(lab.id, [lab], { groupFailures: true });
+  expect(grouped.status).toBe(0);
+  expect(grouped.output.startsWith(normal.output)).toBe(true);
+  const section = grouped.output.split(
+    "Informational (declared first failure paths):",
+  )[1];
+  expect(section).toMatch(/discount\s+\| boundary\s+\| original\s+\| 3/);
+  expect(section).toMatch(/code\s+\| invalid\s+\| lower\s+\| 4/);
+  expect(section).not.toContain("empty");
+  const markdown = await report(lab.id, [lab], {
+    format: "markdown",
+    groupFailures: true,
+  });
+  expect(markdown.status).toBe(0);
+  expect(markdown.output).toContain(
+    "| Path | Fixture | Variant | First failing step |",
+  );
+  expect(markdown.output).toContain("| discount | boundary | original | 3 |");
+  expect(markdown.output).toContain("| code | invalid | lower | 4 |");
+});
+
+test("CLI groups audited failures for catalog labs and external folders", () => {
+  const args = ["src/tooling/cli.ts", "--group-failures", "--json"];
+  const result = spawnSync(process.execPath, [...args, coupon.id], {
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(JSON.parse(result.stdout).failurePaths[0].path).toBe("discount");
+  const temp = mkdtempSync(join(tmpdir(), "breaklab-group-report-"));
+  try {
+    const folder = join(temp, coupon.id);
+    cpSync(join("labs", coupon.id), folder, { recursive: true });
+    const external = spawnSync(
+      process.execPath,
+      [...args, "--folder", folder],
+      { encoding: "utf8" },
+    );
+    expect(external.status).toBe(0);
+    expect(external.stderr).toBe("");
+    expect(JSON.parse(external.stdout).failurePaths).toEqual(
+      JSON.parse(result.stdout).failurePaths,
+    );
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("failure groups compose with upstream pairs, titles and controls", async () => {
+  const options = { format: "json", pairs: true, titles: true, controls: true } as const;
+  const base = await report(coupon.id, [coupon], options);
+  const combined = await report(coupon.id, [coupon], { ...options, groupFailures: true });
+  expect(base.status).toBe(0);
+  expect(combined.status).toBe(0);
+  const data = JSON.parse(combined.output);
+  expect(data).toEqual({ ...JSON.parse(base.output), failurePaths: data.failurePaths });
+  expect(data.failurePaths).not.toHaveLength(0);
+  expect(data).toHaveProperty("uncoveredPairs");
+  expect(data).toHaveProperty("fixtureTitles");
+  expect(data).toHaveProperty("unusedControls");
 });

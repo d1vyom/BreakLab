@@ -42,6 +42,39 @@ export function markdownTable(header: string[], rows: string[][]) {
   return [line(header), line(header.map(() => "---")), ...rows.map(line)];
 }
 
+// Counts the edits between two IDs. Swapping two neighbours is one edit.
+function distance(a: string, b: string) {
+  const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i++) {
+    rows[i] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1];
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + (same ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+/**
+ * The one ID that `typed` was probably meant to be. Short IDs allow fewer
+ * edits, because almost any short word is close to another one.
+ */
+export function suggestId(typed: string, ids: string[]): string | undefined {
+  const allowed = Math.min(2, Math.floor(typed.length / 3));
+  const ranked = ids
+    .map((id) => ({ id, edits: distance(typed.toLowerCase(), id.toLowerCase()) }))
+    .sort((a, b) => a.edits - b.edits);
+  const [best, next] = ranked;
+  if (!best || best.edits > allowed || best.edits === next?.edits) return;
+  return best.id;
+}
+
 export type ReportFormat = "text" | "json" | "markdown";
 
 export interface ReportOptions {
@@ -51,6 +84,12 @@ export interface ReportOptions {
   controls?: boolean;
   pairs?: boolean;
   titles?: boolean;
+  groupFailures?: boolean;
+}
+
+export interface FailurePathGroup {
+  path: string;
+  failures: { fixtureId: string; variant: string; failStep: number }[];
 }
 
 export interface FixtureReportJson {
@@ -66,6 +105,8 @@ export interface FixtureReportJson {
   identicalCandidatePatternGroups: string[][];
   /** Only with the controls option. */
   unusedControls?: string[];
+  /** Only with the groupFailures option, after the full audit succeeds. */
+  failurePaths?: FailurePathGroup[];
   /** Only with the pairs option. */
   uncoveredPairs?: ReturnType<typeof findUncoveredPairs>;
   /** Only with the titles option: fixture ID to its title, in report order. */
@@ -179,6 +220,56 @@ function summarize(lab: Lab, only?: string) {
     identicalPatternGroups,
     identicalCandidatePatternGroups,
   };
+}
+
+// The audit guarantees each declaration names the first failing step and
+// a differing field. Keep fixture and variant declaration order within groups.
+function groupFailurePaths(lab: Lab, only?: string): FailurePathGroup[] {
+  const groups = new Map<string, FailurePathGroup>();
+  const variants = ["original", ...lab.candidates.map(({ id }) => id)];
+  for (const fixture of lab.fixtures) {
+    if (only !== undefined && fixture.id !== only) continue;
+    for (const variant of variants) {
+      const result = fixture.outcomes[variant];
+      if (result === "pass") continue;
+      const group = groups.get(result.path) ?? {
+        path: result.path,
+        failures: [],
+      };
+      group.failures.push({
+        fixtureId: fixture.id,
+        variant,
+        failStep: result.step,
+      });
+      groups.set(result.path, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+function formatFailurePaths(groups: FailurePathGroup[], markdown: boolean) {
+  const rows = groups.flatMap(({ path, failures }) =>
+    failures.map(({ fixtureId, variant, failStep }) => [
+      path,
+      fixtureId,
+      variant,
+      String(failStep),
+    ]),
+  );
+  return [
+    "",
+    "",
+    "Informational (declared first failure paths):",
+    ...(rows.length
+      ? [
+          "",
+          ...(markdown ? markdownTable : table)(
+            ["Path", "Fixture", "Variant", "First failing step"],
+            rows,
+          ),
+        ]
+      : ["- none"]),
+  ].join("\n");
 }
 
 // Keep each title on one line in text output; JSON retains the original title.
@@ -300,14 +391,12 @@ export async function report(
   }
   // A filter that names no fixture is a typo, not an empty table.
   const only = options.fixture;
-  if (
-    only !== undefined &&
-    !lab.fixtures.some(({ id: fixture }) => fixture === only)
-  ) {
-    const ids = lab.fixtures.map(({ id: fixture }) => fixture).join(", ");
+  if (only !== undefined && !lab.fixtures.some(({ id: fixture }) => fixture === only)) {
+    const ids = lab.fixtures.map(({ id: fixture }) => fixture);
+    const close = suggestId(only, ids);
     return {
       status: 1,
-      output: `Unknown fixture "${only}". Choose from ${ids}.`,
+      output: `Unknown fixture "${only}". ${close ? `Did you mean "${close}"? ` : ""}Choose from ${ids.join(", ")}.`,
     };
   }
   try {
@@ -315,6 +404,9 @@ export async function report(
     // for the whole lab even when the table shows one fixture.
     await audit(lab, { details: options.details });
     const uncovered = options.pairs ? findUncoveredPairs(lab) : undefined;
+    const failurePaths = options.groupFailures
+      ? groupFailurePaths(lab, only)
+      : undefined;
     if (options.format === "json") {
       return {
         status: 0,
@@ -324,6 +416,7 @@ export async function report(
             ...(uncovered ? { uncoveredPairs: uncovered } : {}),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
             ...(options.titles ? { fixtureTitles: fixtureTitles(lab, only) } : {}),
+            ...(failurePaths ? { failurePaths } : {}),
           },
           null,
           2,
@@ -376,7 +469,13 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${titlesSection}${diagnostic}` };
+    const failureSection = failurePaths
+      ? formatFailurePaths(failurePaths, markdown)
+      : "";
+    return {
+      status: 0,
+      output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${titlesSection}${failureSection}${diagnostic}`,
+    };
   } catch (error) {
     return {
       status: 1,
