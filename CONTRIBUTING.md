@@ -458,8 +458,19 @@ State fields for a receipt lab:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
-| `code` | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three state values are permitted, and `""` is not a valid `code` action value. There is no typed input. |
+| `code` | string | Coupon code. It starts as `""` (no coupon selected), and a button sets it to a declared code. Without `codes`, only `"SAVE10"` and `"INVALID"` are permitted; `""` is never a valid `code` action value or allowlist entry. There is no typed input. |
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
+
+By default, receipt labs allow `SAVE10` and `INVALID`. To teach with different fictional offers, add an optional `codes` allowlist to `view.json`:
+
+```json
+"codes": ["SPRING20", "EXPIRED-26", "VIP_15"]
+```
+
+- **Bounds:** `1` to `6` unique codes (empty arrays and duplicates are rejected).
+- **Format:** Each code must match `/^[A-Z0-9][A-Z0-9_-]{0,19}$/` (1–20 characters, uppercase ASCII letters, digits, `_`, or `-`, starting with a letter or digit). Matching is exact and case-sensitive.
+- **Empty state:** `""` remains valid only in receipt state to represent no coupon selected; it is rejected in `view.codes` and `code` actions.
+- **Validation:** Only `receipt` labs may declare `codes`. Controls, initial state, fixture actions, fixture expected snapshots, imported Tester assertions, saved session traces, and runtime-produced states must all use declared codes (or `""` in state). Integer paise amounts and discount business logic stay in `step(state, action)`.
 
 Receipt views can also opt into observing the computed total (`subtotal - discount` in integer paise, displayed and tested in rupees) without storing a `total` key in state:
 
