@@ -640,6 +640,7 @@ export function Workbench({
                   <Steps
                     lab={lab}
                     test={p.test}
+                    accepted={p.accepted}
                     edit={(test) => edit({ test })}
                     copy={trace.length ? trace : p.traces.detective}
                     example={example}

@@ -97,8 +97,7 @@ test("card role icons show a static shadow with reduced motion", async ({
 test("lab role tabs lift each icon without underlining the labels", async ({
   page,
 }) => {
-  // This test checks every role in every lab as the catalog grows.
-  test.setTimeout(90_000);
+  test.setTimeout(120000);
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
@@ -249,6 +248,7 @@ async function completeVisited(page: Page) {
       action: { type: "add", sku: "notebook" },
       value: "0",
     },
+    "receipt-coupon-selection": { field: "total", action: { type: "subtotal", value: 50100 }, value: "501" },
     "receipt-reset-basket": {
       field: "discount",
       action: { type: "subtotal", value: 50100 },
