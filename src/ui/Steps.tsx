@@ -16,7 +16,7 @@ import {
   type Lab,
 } from "../content";
 import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
-import type { Assertion } from "../grading/roles";
+import { eventOffset, type Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import s from "./App.module.css";
 
@@ -33,6 +33,10 @@ const expectedHints: Partial<
   first: "Leave blank for no result.",
   text: "Leave blank for empty text.",
 };
+
+function sameSteps(a: Action[], b: Action[]) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export function Steps({
   lab,
@@ -57,9 +61,16 @@ export function Steps({
     [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState(""),
     [importStatus, setImportStatus] = useState(""),
-    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
+    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null),
+    // The draft that Load example replaced, and what it was replaced with.
+    [replaced, setReplaced] = useState<{
+      draft: Assertion;
+      by: Assertion;
+    } | null>(null);
   const pickerRef = useRef<HTMLSelectElement | null>(null);
+  const exampleRef = useRef<HTMLButtonElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const importVersion = useRef(0);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
     if (focusAfterClear.current) {
@@ -80,6 +91,8 @@ export function Steps({
     insertAt ?? test.actions.length,
     test.actions.length,
   );
+  // The step the grader reads, also when the chosen one no longer exists.
+  const observed = eventOffset(test.actions, test.event) + 1;
   const atLimit = test.actions.length >= MAX_ACTIONS;
   // Search steps carry request numbers, and each request arrives only once.
   const canDuplicate = lab.view.kind !== "search";
@@ -143,6 +156,9 @@ export function Steps({
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    const version = ++importVersion.current;
+    const isCurrent = () =>
+      version === importVersion.current && importRef.current === input;
     if (file.size > MAX_IMPORT_BYTES) {
       setImportStatus("");
       setWarning(
@@ -152,6 +168,7 @@ export function Steps({
     }
     try {
       const text = await file.text();
+      if (!isCurrent()) return;
       if (latestTest.current !== test) {
         setImportStatus("Import cancelled because the draft changed.");
         return;
@@ -166,9 +183,31 @@ export function Steps({
       );
       expectedInputRef?.current?.focus();
     } catch (error) {
+      if (!isCurrent()) return;
       setImportStatus("");
       setWarning(error instanceof Error ? error.message : String(error));
     }
+  }
+  function loadExample() {
+    if (!replace(example)) return;
+    setReplaced(
+      test.actions.length && !sameSteps(test.actions, example)
+        ? { draft: test, by: { ...test, actions: example } }
+        : null,
+    );
+  }
+  // Any other change to the draft ends the offer, so an undo never loses newer work.
+  const canUndo =
+    replaced !== null &&
+    sameSteps(test.actions, replaced.by.actions) &&
+    test.event === replaced.by.event &&
+    test.field === replaced.by.field &&
+    test.value === replaced.by.value;
+  function undoExample() {
+    if (!replaced || !replace(replaced.draft.actions)) return;
+    edit(replaced.draft);
+    setReplaced(null);
+    exampleRef.current?.focus();
   }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
@@ -214,9 +253,14 @@ export function Steps({
   return (
     <>
       <div className={s.actions}>
-        <button type="button" onClick={() => replace(example)}>
+        <button ref={exampleRef} type="button" onClick={loadExample}>
           Load example
         </button>
+        {canUndo && (
+          <button type="button" onClick={undoExample}>
+            Undo load example
+          </button>
+        )}
         <button
           type="button"
           disabled={!copy.length}
@@ -399,6 +443,15 @@ export function Steps({
         />
       </label>
       {hint && <small id={hintId}>{hint}</small>}
+      {test.actions.length > 0 && (
+        <p>
+          <small>
+            Checked after{" "}
+            {test.event === undefined ? "the last step, " : "step "}
+            {observed}: {actionLabel(lab, test.actions, observed - 1)}
+          </small>
+        </p>
+      )}
     </>
   );
 }

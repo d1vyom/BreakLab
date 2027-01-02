@@ -306,6 +306,11 @@ h1 small,
   padding: 28px 32px;
   border-top: 1px solid var(--line);
 }
+.task h3 {
+  margin: 24px 0 8px;
+  font-size: 17px;
+  line-height: 1.25;
+}
 .sim {
   border-right: 1px solid var(--line);
   background: #f8fbf8;
@@ -463,6 +468,20 @@ pre {
   background: #33232a;
   color: #ffd4c2;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.compare .diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.compare .diff > div {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .compare .diff {
+    grid-template-columns: 1fr;
+  }
 }
 .diff div + div pre {
   background: #142f27;
@@ -804,11 +823,16 @@ pre {
 .file {
   font-weight: 600;
 }
-.backup fieldset label {
+.backup fieldset label,
+.backupChoice {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   padding: 8px 0;
+}
+.backupChoice label {
+  display: inline;
+  padding: 0;
 }
 .backup [type="checkbox"] {
   flex: none;
@@ -829,14 +853,32 @@ pre {
   gap: 6px;
   justify-items: start;
 }
+.people,
+.people ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 20px;
   margin-top: 16px;
 }
-.people a {
+.people li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.people ul {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.person {
   display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
   font-size: 14px;
   gap: 5px;
@@ -847,7 +889,7 @@ pre {
   overflow-wrap: anywhere;
   text-decoration: none;
 }
-.people a:hover {
+.person:hover {
   background: #c5eacb;
 }
 .paper h1,
@@ -890,7 +932,7 @@ pre {
   :is(.tabs, .paths) a:is(:hover, :focus-visible) svg {
     transform: var(--role-icon-lift);
   }
-  main :where(button, .primary, .paths a, .tabs a, .people a) {
+  main :where(button, .primary, .paths a, .tabs a, .person) {
     transition:
       background-color 0.16s,
       border-color 0.16s,
@@ -940,4 +982,73 @@ pre {
 .backupSummary {
   margin: 8px 0 4px;
   font-weight: 600;
+}
+
+/* Debrief is a classroom handout in print; other routes keep their own layout. */
+@media print {
+  :root:has(.debrief) {
+    color: #000;
+    background: #fff;
+    --muted: #000;
+    --teal: #000;
+    --line: #aaa;
+  }
+  :root:has(.debrief) :is(header, footer),
+  .debrief :is(.paths, .printHidden) {
+    display: none;
+  }
+  :root:has(.debrief) main {
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .paper.debrief {
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+  .debrief h1,
+  .debrief h2 {
+    letter-spacing: normal;
+    break-after: avoid;
+  }
+  .debrief h1 {
+    font-size: 20pt;
+    margin-top: 8pt;
+  }
+  .debrief h2 {
+    font-size: 14pt;
+    margin-top: 12pt;
+  }
+  .debrief p {
+    margin: 6pt 0;
+  }
+  .debrief .steps {
+    margin: 6pt 0;
+  }
+  .debrief .steps li {
+    display: block;
+    padding: 3pt 0;
+  }
+  .debrief :is(.steps, .credits) li {
+    break-inside: avoid;
+  }
+  .debrief :is(.count, .credits ul, .diff, code, pre) {
+    font-size: 10pt;
+    line-height: 1.4;
+  }
+  .debrief .diff pre {
+    color: #000;
+    background: #fff;
+    overflow: visible;
+    white-space: pre-wrap;
+    padding: 6pt;
+  }
 }
