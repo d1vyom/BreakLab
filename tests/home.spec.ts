@@ -1024,6 +1024,38 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   await expect(titles(page)).toHaveCount(labCount);
 });
 
+test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await saved.click();
+  await expect(titles(page)).toHaveCount(2);
+
+  // The focused card leaves the page, so focus moves to the stable search box.
+  await bookmark("Vanishing cart").focus();
+  await page.keyboard.press("Enter");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(search).toBeFocused();
+
+  // Control: when the card stays visible, focus stays on its bookmark button.
+  await saved.click();
+  await bookmark("Coupon boundary").focus();
+  await page.keyboard.press("Enter");
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark("Coupon boundary")).toBeFocused();
+});
+
 test("an unavailable saved bookmark ID is ignored in a fresh directory", async ({
   page,
 }) => {

@@ -118,6 +118,8 @@ Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
 
+For definitions of trace, fixture, and accepted case, see the [glossary](FAQ.md#glossary).
+
 Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
 
 ```sh
@@ -267,6 +269,20 @@ To search a single approved patch, name its candidate ID. It gets the whole budg
 ```sh
 npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 ```
+
+To try a reported divergence in Tester, use the same patch and search budget with
+`--export-trace N`, where `N` is its one-based position in that patch's
+divergences (use `--json` to see the full list). For example, if the first
+divergence exists:
+
+```sh
+npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000 --export-trace 1 > trace.json
+```
+
+Open the matching lab's Tester and import `trace.json`. It contains only the
+ordered actions, not an accepted assertion, expected values or graded result.
+The export mode requires `--patch`, cannot be combined with `--json`, and
+exits nonzero without JSON when the selected divergence does not exist.
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
