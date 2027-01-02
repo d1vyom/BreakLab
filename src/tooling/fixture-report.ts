@@ -49,6 +49,12 @@ export interface ReportOptions {
   details?: boolean;
   fixture?: string;
   controls?: boolean;
+  groupFailures?: boolean;
+}
+
+export interface FailurePathGroup {
+  path: string;
+  failures: { fixtureId: string; variant: string; failStep: number }[];
 }
 
 export interface FixtureReportJson {
@@ -63,6 +69,8 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
   /** Only with the controls option. */
   unusedControls?: string[];
+  /** Only with the groupFailures option, after the full audit succeeds. */
+  failurePaths?: FailurePathGroup[];
 }
 
 // Labels of the controls in view.json that no fixture of the lab uses. A search
@@ -132,6 +140,56 @@ function summarize(lab: Lab, only?: string) {
     distinctions,
     identicalPatternGroups,
   };
+}
+
+// The audit guarantees each declaration names the first failing step and
+// a differing field. Keep fixture and variant declaration order within groups.
+function groupFailurePaths(lab: Lab, only?: string): FailurePathGroup[] {
+  const groups = new Map<string, FailurePathGroup>();
+  const variants = ["original", ...lab.candidates.map(({ id }) => id)];
+  for (const fixture of lab.fixtures) {
+    if (only !== undefined && fixture.id !== only) continue;
+    for (const variant of variants) {
+      const result = fixture.outcomes[variant];
+      if (result === "pass") continue;
+      const group = groups.get(result.path) ?? {
+        path: result.path,
+        failures: [],
+      };
+      group.failures.push({
+        fixtureId: fixture.id,
+        variant,
+        failStep: result.step,
+      });
+      groups.set(result.path, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+function formatFailurePaths(groups: FailurePathGroup[], markdown: boolean) {
+  const rows = groups.flatMap(({ path, failures }) =>
+    failures.map(({ fixtureId, variant, failStep }) => [
+      path,
+      fixtureId,
+      variant,
+      String(failStep),
+    ]),
+  );
+  return [
+    "",
+    "",
+    "Informational (declared first failure paths):",
+    ...(rows.length
+      ? [
+          "",
+          ...(markdown ? markdownTable : table)(
+            ["Path", "Fixture", "Variant", "First failing step"],
+            rows,
+          ),
+        ]
+      : ["- none"]),
+  ].join("\n");
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
@@ -225,6 +283,9 @@ export async function report(
     // The audit proves every declared first mismatch and every reference pass,
     // for the whole lab even when the table shows one fixture.
     await audit(lab, { details: options.details });
+    const failurePaths = options.groupFailures
+      ? groupFailurePaths(lab, only)
+      : undefined;
     if (options.format === "json") {
       return {
         status: 0,
@@ -232,6 +293,7 @@ export async function report(
           {
             ...formatJson(lab, only),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
+            ...(failurePaths ? { failurePaths } : {}),
           },
           null,
           2,
@@ -259,7 +321,13 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${diagnostic}` };
+    const failureSection = failurePaths
+      ? formatFailurePaths(failurePaths, markdown)
+      : "";
+    return {
+      status: 0,
+      output: `${format(lab, only, markdown)}${unusedSection}${failureSection}${diagnostic}`,
+    };
   } catch (error) {
     return {
       status: 1,

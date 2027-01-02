@@ -593,6 +593,15 @@ An unknown ID, invalid lesson, reference mismatch or execution error stops the r
 
 To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
 
+To group declared first failure paths after the full audit, add `--group-failures`:
+
+```sh
+npm run report -- coupon-boundary --group-failures
+npm run report -- coupon-boundary --json --group-failures
+```
+
+Each group retains the fixture ID, failing variant (original or candidate), and one-based first failing step. Passing variants are omitted. Groups follow the first path encountered in fixture and variant declaration order. The option works with text, Markdown, JSON and external folders; when `--fixture` is used, the grouping covers only that displayed fixture, while the audit still checks the whole lab. Default output is unchanged.
+
 To see which buttons in `view.json` no fixture presses, add `--controls`:
 
 ```sh
@@ -616,6 +625,7 @@ JSON fields:
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
 - `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
+- `failurePaths`: grouped declared first failure paths, only with `--group-failures`; each group has a `path` and `failures` entries containing `fixtureId`, `variant` and `failStep`.
 
 For Markdown evidence in GitHub reviews, pass `--format markdown` (or
 `--format=markdown`). This prints the same audited matrix as a Markdown table
