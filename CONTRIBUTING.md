@@ -622,14 +622,33 @@ State fields for a receipt lab:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `subtotal` | number | Order subtotal in paise, so `50000` is ₹500. Money is always integer paise, never a decimal. Only `49900`, `50000` and `50100` are permitted. |
-| `code` | string | Coupon code. It starts as `""`, and a button sets it to `"SAVE10"` or `"INVALID"`. Only those three state values are permitted, and `""` is not a valid `code` action value. There is no typed input. |
+| `code` | string | Coupon code. It starts as `""` (no coupon selected), and a button sets it to a declared code. Without `codes`, only `"SAVE10"` and `"INVALID"` are permitted; `""` is never a valid `code` action value or allowlist entry. There is no typed input. |
 | `discount` | number | Discount in paise. The `fields` entry observes it with `path: "discount"` and `format: "rupees"`. |
+
+By default, receipt labs allow `SAVE10` and `INVALID`. To teach with different fictional offers, add an optional `codes` allowlist to `view.json`:
+
+```json
+"codes": ["SPRING20", "EXPIRED-26", "VIP_15"]
+```
+
+- **Bounds:** `1` to `6` unique codes (empty arrays and duplicates are rejected).
+- **Format:** Each code must match `/^[A-Z0-9][A-Z0-9_-]{0,19}$/` (1–20 characters, uppercase ASCII letters, digits, `_`, or `-`, starting with a letter or digit). Matching is exact and case-sensitive.
+- **Empty state:** `""` remains valid only in receipt state to represent no coupon selected; it is rejected in `view.codes` and `code` actions.
+- **Validation:** Only `receipt` labs may declare `codes`. Controls, initial state, fixture actions, fixture expected snapshots, imported Tester assertions, saved session traces, and runtime-produced states must all use declared codes (or `""` in state). Integer paise amounts and discount business logic stay in `step(state, action)`.
 
 Receipt views can also opt into observing the computed total (`subtotal - discount` in integer paise, displayed and tested in rupees) without storing a `total` key in state:
 
 ```json
 { "path": "total", "label": "Total", "format": "rupees" }
 ```
+
+Receipt views can also opt into observing the derived checkout discount percentage (`Math.round((discount * 10000) / subtotal) / 100`) without storing a percentage key in state:
+
+```json
+{ "path": "discountPercent", "label": "Discount rate", "format": "percent" }
+```
+
+The percentage uses pre-discount integer `subtotal` paise as the denominator, rounds half-up to two decimal places (dropping trailing zeros, e.g. `10%`, `10.02%`, `3.13%`), returns `0` when `subtotal <= 0` or `discount <= 0`, and leaves over-discounts (`discount > subtotal`, e.g. `100.4%`) unclamped so bugs remain visible. In Tester, enter a bare non-negative decimal without the `%` sign (for example `10`, `10.00`, `3.13`, or `0`).
 
 Receipt views can also opt into observing the currently selected coupon code before Apply:
 
@@ -834,7 +853,7 @@ The command runs the same bounded QuickJS audit before printing the table. The l
 
 To get the exact IDs, `npm run --silent report -- --list` prints every catalog lab ID, one per line, sorted alphabetically. It does not run any lab code.
 
-An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
+An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery. If a `--fixture` ID looks like a typo of exactly one fixture, the error suggests that one before the full list.
 
 To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
 
@@ -941,6 +960,8 @@ Changes that you have not committed are not part of this comparison. Use the fol
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
+
+Add `--outcomes` to also list every declared outcome in `fixtures.json` that changed from pass to fail or the reverse, for the original and for each patch. This shows when a changed fixture no longer tells one of them from the reference.
 
 To check one saved Tester assertion against the newer lab, put it in a JSON file and pass it with `--assertion`:
 

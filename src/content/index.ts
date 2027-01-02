@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Action, State, Json } from "../runner/engine";
 
+export const DEFAULT_COUPON_CODES = ["SAVE10", "INVALID"] as const;
+const couponCode = z.string().regex(/^[A-Z0-9][A-Z0-9_-]{0,19}$/);
 export const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/);
 const label = z.string().trim().min(1).max(120);
 const prose = z.string().trim().min(1).max(600);
@@ -63,13 +65,26 @@ const schema = z.strictObject({
       .max(6)
       .refine((q) => new Set(q).size === q.length, "Duplicate query")
       .optional(),
+    codes: z
+      .array(couponCode)
+      .min(1)
+      .max(6)
+      .refine((c) => new Set(c).size === c.length, "Duplicate coupon code")
+      .optional(),
     initial: record,
     fields: z
       .array(
         z.strictObject({
           path: label,
           label,
-          format: z.enum(["quantity", "rupees", "first", "count", "text"]),
+          format: z.enum([
+            "quantity",
+            "rupees",
+            "first",
+            "count",
+            "text",
+            "percent",
+          ]),
         }),
       )
       .min(1)
@@ -117,11 +132,16 @@ function checkQuery(lab: Lab, value: unknown) {
   if (!allowed.includes(value as string))
     throw new Error(`Unknown query "${String(value)}"`);
 }
+function checkCouponCode(lab: Lab, value: unknown) {
+  const allowed: readonly string[] = lab.view.codes ?? DEFAULT_COUPON_CODES;
+  if (!allowed.includes(value as string))
+    throw new Error(`Unknown coupon code "${String(value)}"`);
+}
 const states = {
   shop: z.strictObject({ cart: quantities, saved: quantities }),
   receipt: z.strictObject({
     subtotal: z.literal([49900, 50000, 50100]),
-    code: z.enum(["", "SAVE10", "INVALID"]),
+    code: couponCode.or(z.literal("")),
     discount: z.int().min(0).max(50100),
   }),
   search: z.strictObject({
@@ -145,7 +165,7 @@ const actions = {
   ]),
   receipt: z.union([
     command("subtotal").extend({ value: states.receipt.shape.subtotal }),
-    command("code").extend({ value: z.enum(["SAVE10", "INVALID"]) }),
+    command("code").extend({ value: couponCode }),
     command("apply"),
   ]),
   search: z.union([command("search").extend({ query }), command("clear")]),
@@ -157,7 +177,12 @@ const formats: Record<string, Record<string, string>> = {
     "cart.count": "count",
     "saved.count": "count",
   },
-  receipt: { discount: "rupees", total: "rupees", code: "text" },
+  receipt: {
+    discount: "rupees",
+    total: "rupees",
+    code: "text",
+    discountPercent: "percent",
+  },
   search: {
     query: "text",
     results: "first",
@@ -167,6 +192,20 @@ const formats: Record<string, Record<string, string>> = {
 };
 export function receiptTotal(state: State): number {
   return Number(state.subtotal) - Number(state.discount);
+}
+export function receiptDiscountPercent(state: State): number {
+  const subtotal = Number(state.subtotal);
+  const discount = Number(state.discount);
+  if (
+    !Number.isFinite(subtotal) ||
+    !Number.isFinite(discount) ||
+    subtotal <= 0 ||
+    discount <= 0
+  )
+    return 0;
+  // Compute basis points (hundredths of a percent) in one division.
+  // states.receipt bounds discount <= 50100, so discount * 10000 <= 501_000_000 (safe integer).
+  return Math.round((discount * 10000) / subtotal) / 100;
 }
 export function cartCount(state: State): number {
   const { notebook, pencil } = state.cart as z.infer<typeof quantities>;
@@ -182,10 +221,14 @@ const computed: Partial<
   Record<Lab["view"]["kind"], Record<string, (state: State) => number>>
 > = {
   shop: { "cart.count": cartCount, "saved.count": savedCartCount },
-  receipt: { total: receiptTotal },
+  receipt: { total: receiptTotal, discountPercent: receiptDiscountPercent },
 };
 export function validateState(lab: Lab, state: State) {
   states[lab.view.kind].parse(state);
+  if (lab.view.kind === "receipt") {
+    const { code } = state as { code: string };
+    if (code) checkCouponCode(lab, code);
+  }
   if (lab.view.kind === "search") {
     const { query, pending } = state as {
       query: string;
@@ -312,6 +355,10 @@ export function validateLab(input: unknown): Lab {
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
   check(view.kind === "search" || !view.queries, "Only search labs take queries");
+  check(
+    view.kind === "receipt" || !view.codes,
+    "Only receipt labs take coupon codes",
+  );
   within(["view", "initial"], () => validateState(lab, view.initial));
   if (view.kind === "search")
     within(["view", "initial", "pending"], () =>
@@ -331,6 +378,8 @@ export function validateLab(input: unknown): Lab {
     );
     within(["view", "controls", i, "action"], () => {
       actions[view.kind].parse(c.action);
+      if (view.kind === "receipt" && c.action.type === "code")
+        checkCouponCode(lab, c.action.value);
       if (view.kind === "search" && c.action.type === "search")
         checkQuery(lab, c.action.query);
       const match = previous.find((other) => same(other.action, c.action));

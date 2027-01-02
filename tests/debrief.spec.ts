@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
 import type { Progress } from "../src/session";
+import { labs as expectedLabs } from "./expected-labs";
 
 const cart = "/#/lab/vanishing-cart/";
 const cartManifest: Pick<Lab, "debrief" | "revision"> = JSON.parse(
@@ -765,4 +766,68 @@ test("printing an incomplete Debrief does not reveal the solution", async ({
   await page.goto("/#/contribute");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toBeVisible();
+});
+
+test("home points to completed Debrief and Contribute when all labs are complete", async ({
+  page,
+}) => {
+  const entries = Object.keys(expectedLabs).map((id) => {
+    const manifest: Pick<Lab, "id" | "revision"> = JSON.parse(
+      readFileSync(`labs/${id}/manifest.json`, "utf8"),
+    );
+    const candidates: Array<{ id: string; approve: boolean; reason: string }> =
+      JSON.parse(readFileSync(`labs/${id}/candidates.json`, "utf8"));
+    const view: Pick<Lab["view"], "fields"> = JSON.parse(
+      readFileSync(`labs/${id}/view.json`, "utf8"),
+    );
+    const fixtures: Array<{ actions: Progress["test"]["actions"] }> =
+      JSON.parse(readFileSync(`labs/${id}/fixtures.json`, "utf8"));
+    const field = view.fields[0];
+    const value =
+      field.format === "first" || field.format === "text" ? "ok" : "0";
+    const key = `breaklab:v1:${manifest.id}:${manifest.revision}`;
+    const reviews = Object.fromEntries(
+      candidates.map((c) => [
+        c.id,
+        { approve: c.approve, reason: c.reason, passed: true },
+      ]),
+    );
+    const accepted = {
+      actions: fixtures[0].actions.slice(0, 1),
+      field: field.path,
+      value,
+    };
+    const progress: Progress = {
+      id: manifest.id,
+      revision: manifest.revision,
+      lastRole: "reviewer",
+      visited: id === "vanishing-cart" ? 2000 : 1000,
+      source: "",
+      traces: { detective: [], tester: [], developer: [], reviewer: [] },
+      hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+      earned: { detective: true, tester: true, developer: true, reviewer: true },
+      event: 0,
+      cause: "",
+      test: accepted,
+      accepted,
+      candidate: candidates[0].id,
+      reviews,
+    };
+    return { key, raw: JSON.stringify(progress) };
+  });
+
+  await page.goto("/#/");
+  await page.evaluate((items) => {
+    for (const item of items) localStorage.setItem(item.key, item.raw);
+  }, entries);
+  await page.reload();
+
+  const nextSteps = page.getByRole("navigation", { name: "Next steps" });
+  await expect(nextSteps).toBeVisible();
+  await expect(
+    nextSteps.getByRole("link", { name: "Review Vanishing cart debrief" }),
+  ).toHaveAttribute("href", "#/lab/vanishing-cart/debrief");
+  await expect(
+    nextSteps.getByRole("link", { name: "Contribute a lab" }),
+  ).toHaveAttribute("href", "#/contribute");
 });

@@ -572,3 +572,98 @@ test("pending entries and snapshots follow the lab's query list", () => {
     validateState(lab, { ...state, pending: [{ id: 1, query: "cat" }] }),
   ).toThrow(/Unknown query/);
 });
+
+test("receipt labs can declare custom coupon codes including a single-code list", () => {
+  const coupon = catalog.find((l) => l.id === "coupon-boundary")!;
+  const single = JSON.parse(
+    JSON.stringify(coupon).replace(/"INVALID"/g, '"LEGACY"'),
+  ) as Lab;
+  single.view.codes = ["SAVE10", "LEGACY"];
+  expect(() => validateLab(single)).not.toThrow();
+
+  // Single-code allowlist (min 1) is accepted when controls and fixtures match.
+  const onlyOne: Lab = {
+    ...structuredClone(coupon),
+    view: {
+      ...structuredClone(coupon.view),
+      codes: ["ONLY1"],
+      controls: [
+        { label: "₹499", action: { type: "subtotal", value: 49900 } },
+        { label: "₹500", action: { type: "subtotal", value: 50000 } },
+        { label: "₹501", action: { type: "subtotal", value: 50100 } },
+        { label: "ONLY1", action: { type: "code", value: "ONLY1" } },
+        { label: "Apply", action: { type: "apply" } },
+      ],
+    },
+    fixtures: [
+      {
+        id: "eligible",
+        title: "Apply ONLY1 at ₹500",
+        actions: [
+          { type: "subtotal", value: 50000 },
+          { type: "code", value: "ONLY1" },
+          { type: "apply" },
+        ],
+        expected: [
+          { subtotal: 50000, code: "", discount: 0 },
+          { subtotal: 50000, code: "ONLY1", discount: 0 },
+          { subtotal: 50000, code: "ONLY1", discount: 5000 },
+        ],
+        outcomes: Object.fromEntries(
+          ["original", ...coupon.candidates.map((c) => c.id)].map((id) => [
+            id,
+            "pass",
+          ]),
+        ),
+      },
+      {
+        id: "below",
+        title: "Apply ONLY1 at ₹499",
+        actions: [
+          { type: "subtotal", value: 49900 },
+          { type: "code", value: "ONLY1" },
+          { type: "apply" },
+        ],
+        expected: [
+          { subtotal: 49900, code: "", discount: 0 },
+          { subtotal: 49900, code: "ONLY1", discount: 0 },
+          { subtotal: 49900, code: "ONLY1", discount: 0 },
+        ],
+        outcomes: Object.fromEntries(
+          ["original", ...coupon.candidates.map((c) => c.id)].map((id) => [
+            id,
+            "pass",
+          ]),
+        ),
+      },
+    ],
+  };
+  onlyOne.example = "eligible";
+  onlyOne.fixtures[0].outcomes.original = {
+    step: 3,
+    path: "discount",
+    value: 0,
+  };
+  onlyOne.candidates = coupon.candidates.map((c) => ({ ...c, approve: true }));
+  expect(() => validateLab(onlyOne)).not.toThrow();
+
+  single.fixtures[0].actions[1].value = "SAVE99";
+  expect(() => validateLab(single)).toThrow(/fixtures/);
+});
+
+test("receipt state snapshots follow the lab's coupon allowlist", () => {
+  const coupon = catalog.find((l) => l.id === "coupon-boundary")!;
+  const lab: Lab = {
+    ...coupon,
+    view: { ...coupon.view, codes: ["SPRING20", "EXPIRED-26"] },
+  };
+  expect(() =>
+    validateState(lab, { subtotal: 50000, code: "", discount: 0 }),
+  ).not.toThrow();
+  expect(() =>
+    validateState(lab, { subtotal: 50000, code: "SPRING20", discount: 0 }),
+  ).not.toThrow();
+  expect(() =>
+    validateState(lab, { subtotal: 50000, code: "SAVE10", discount: 0 }),
+  ).toThrow(/Unknown coupon code/);
+});
