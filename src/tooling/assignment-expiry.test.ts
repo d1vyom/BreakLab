@@ -132,7 +132,6 @@ describe("expiring idle self-assign claims", () => {
     await expect(expireAssignments(api, now)).resolves.toMatchObject({
       released: 1,
     });
-    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 1 });
     expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
     expect(api.reply).toHaveBeenCalledOnce();
   });
