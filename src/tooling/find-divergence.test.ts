@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test, vi } from "vitest";
 import { catalog, observe, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
+import { parseImportedCase } from "../grading/exportCase";
 import { execute } from "../runner/engine";
 import { findDivergences, run } from "./find-divergence";
 
@@ -201,6 +202,89 @@ test("search traces deliver only requests that are pending", async () => {
     patch: "1",
   });
 });
+
+test("exports a selected search divergence as an ungraded Tester import", async () => {
+  const source = search.reference.replace(
+    "return { ...state, pending };",
+    "return state;",
+  );
+  const lab = {
+    ...search,
+    candidates: [{ ...search.candidates[0], approve: true, source }],
+  };
+  const args = [lab.id, "--patch", lab.candidates[0].id, "--steps", "3"];
+  const before = structuredClone(lab);
+  const report = JSON.parse(await run([...args, "--json"], [lab]));
+  const divergences = report.patches[0].divergences;
+  expect(divergences.length).toBeGreaterThan(1);
+  const raw = await run([...args, "--export-trace", "1"], [lab]);
+  expect(JSON.parse(raw)).toEqual({
+    actions: [
+      { type: "search", query: "ca", id: 1 },
+      { type: "search", query: "ca", id: 2 },
+      { type: "deliver", id: 1 },
+    ],
+  });
+  expect(parseImportedCase(lab, raw)).toEqual(divergences[0].actions);
+
+  const second = await run([...args, "--export-trace", "2"], [lab]);
+  expect(parseImportedCase(lab, second)).toEqual(divergences[1].actions);
+  expect(lab).toEqual(before);
+});
+
+test("an export with no matching divergence fails instead of writing a report", async () => {
+  await expect(
+    run(
+      [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "1",
+        "--export-trace",
+        "1",
+      ],
+      [staleClear],
+    ),
+  ).rejects.toThrow("has 0 divergence(s)");
+  await expect(
+    run(
+      [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "2",
+        "--export-trace",
+        "3",
+      ],
+      [staleClear],
+    ),
+  ).rejects.toThrow("has 2 divergence(s)");
+});
+
+test.each([
+  [["--export-trace", "1"], "--export-trace requires --patch"],
+  [
+    ["--patch", "patch", "--export-trace", "1", "--json"],
+    "cannot be combined with --json",
+  ],
+  [["--patch", "patch", "--export-trace", "0"], "positive whole number"],
+  [["--patch", "patch", "--export-trace", "1.5"], "positive whole number"],
+  [
+    ["--patch", "patch", "--export-trace", "9007199254740992"],
+    "positive whole number",
+  ],
+])(
+  "rejects invalid export options %j before running the engine",
+  async (args, message) => {
+    vi.mocked(execute).mockClear();
+    await expect(
+      run(["vanishing-cart", ...args], [staleClear]),
+    ).rejects.toThrow(message);
+    expect(execute).not.toHaveBeenCalled();
+  },
+);
 
 test("a failing reference stops the command with the trace", async () => {
   const lab = {
