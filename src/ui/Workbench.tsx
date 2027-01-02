@@ -1104,7 +1104,9 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
     });
   }
   function jumpToTask() {
-    document.getElementById("Task")?.focus();
+    const task = document.getElementById("Task");
+    task?.focus({ preventScroll: true });
+    task?.scrollIntoView({ block: "start" });
   }
   return (
     <>

@@ -42,6 +42,7 @@ test("returns focus to Task from expanded result without changing route or step"
   await page.keyboard.press("Enter");
 
   await expect(page.locator("#Task")).toBeFocused();
+  await expect(page.locator("#task-heading")).toBeInViewport();
   expect(page.url()).toContain(url);
   await expect(expanded.locator("summary")).toHaveText(summaryBefore);
 });
