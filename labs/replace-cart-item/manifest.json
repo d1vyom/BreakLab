@@ -1,0 +1,52 @@
+{
+  "id": "replace-cart-item",
+  "revision": 1,
+  "title": "The replaced cart",
+  "concept": "Cart updates",
+  "difficulty": "Intermediate",
+  "report": "I added a notebook and then a pencil, but the notebook count fell to zero before I reloaded.",
+  "author": {
+    "name": "srikar-naidu",
+    "url": "https://github.com/srikar-naidu"
+  },
+  "hints": [
+    "Add a notebook, then a pencil. Watch both quantities before using Reload shop.",
+    "Compare cart.notebook immediately before and after the pencil add. The failure happens during Add.",
+    "The add branch should update the selected product without replacing the rest of the cart."
+  ],
+  "causes": [
+    {
+      "id": "replace",
+      "label": "Adding a product replaces the other cart quantity."
+    },
+    {
+      "id": "reload",
+      "label": "Reload removes the earlier product."
+    },
+    {
+      "id": "save",
+      "label": "The second add is not saved."
+    }
+  ],
+  "cause": "replace",
+  "reasons": [
+    {
+      "id": "update",
+      "label": "It increments the selected product and preserves the other."
+    },
+    {
+      "id": "one",
+      "label": "It keeps both products but sets the selected quantity to one."
+    },
+    {
+      "id": "reload",
+      "label": "It restores the cart only when Reload shop is selected."
+    }
+  ],
+  "target": {
+    "action": "add",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "replace",
+  "debrief": "The pencil add rebuilt the cart with no notebook, so the notebook disappeared before reload. Update only the selected product and keep the other quantity. Adding the same product twice should increase its count twice; preserving both product names is not enough if a later add resets a quantity."
+}

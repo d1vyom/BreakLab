@@ -5,11 +5,16 @@ import { cart } from "../content";
 import { execute } from "../runner/engine";
 import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
 import {
+  key,
   load,
+  loadCheckpoint,
   save,
   editSource,
+  useSavedProgress,
   useSession,
   fitsSource,
+  sourceByteLength,
+  SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
 } from ".";
@@ -108,6 +113,76 @@ test("review requires evidence for this patch, correct reason and full suite to 
   expect(review(lab, "seed", false, "seed", failed).passed).toBe(true);
   expect(review(lab, "seed", false, "seed", rows).passed).toBe(false);
 });
+test.each(["cause", "event", "trace", "restart"] as const)(
+  "changing Detective evidence (%s) clears only Detective credit",
+  (change) => {
+    const progress = load(cart);
+    progress.traces.detective = actions;
+    progress.traces.tester = actions;
+    progress.event = 3;
+    progress.cause = cart.cause;
+    progress.accepted = valid;
+    progress.source = cart.reference;
+    progress.reviews.seed = { approve: false, reason: "seed", passed: true };
+    progress.earned = {
+      detective: true,
+      tester: true,
+      developer: true,
+      reviewer: true,
+    };
+    save(progress);
+    const session = renderHook(() => useSession(cart, "detective"));
+    const patches = {
+      cause: { cause: "add" },
+      event: { event: 1 },
+      trace: {
+        traces: {
+          ...progress.traces,
+          detective: [...actions, { type: "clear" }],
+        },
+      },
+      restart: { traces: { ...progress.traces, detective: [] }, event: 0 },
+    };
+    act(() => session.result.current.update(patches[change]));
+    expect(session.result.current.progress.earned.detective).toBe(false);
+    expect(load(cart)).toMatchObject({
+      earned: { ...progress.earned, detective: false },
+      accepted: valid,
+      source: cart.reference,
+      reviews: progress.reviews,
+      traces: { tester: actions },
+    });
+    session.unmount();
+  },
+);
+
+test("equal diagnosis evidence and unrelated edits preserve Detective credit", () => {
+  const session = renderHook(() => useSession(cart, "detective"));
+  const { update, progress } = session.result.current;
+  act(() =>
+    update({
+      traces: { ...progress.traces, detective: actions },
+      cause: cart.cause,
+      event: 3,
+    }),
+  );
+  act(() => update({ earned: { ...progress.earned, detective: true } }));
+  act(() =>
+    update({
+      traces: {
+        ...progress.traces,
+        detective: structuredClone(actions),
+        tester: actions,
+      },
+      cause: cart.cause,
+      event: 3,
+      test: valid,
+    }),
+  );
+  expect(load(cart).earned.detective).toBe(true);
+  session.unmount();
+});
+
 test("developer credit follows the source and accepted case, pending test edits preserve both", () => {
   const session = renderHook(() => useSession(cart, "developer"));
   act(() =>
@@ -186,6 +261,27 @@ test("a draft preview lasts until its source changes, whatever the developer cre
   act(() => s.result.current.update({ accepted: valid }));
   expect(load(cart).earned.developer).toBe(false);
   expect(load(cart).draftPreview).toBe(true);
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() =>
+    s.result.current.update({
+      traces: { ...s.result.current.progress.traces, developer: actions },
+      draftPreview: undefined,
+    }),
+  );
+  expect(s.result.current.progress.draftPreview).toBeUndefined();
+  expect(load(cart)).toMatchObject({
+    source: "first",
+    accepted: valid,
+    earned: { developer: true },
+  });
+  expect(
+    JSON.parse(localStorage.getItem(localStorage.key(0)!)!),
+  ).not.toHaveProperty("draftPreview");
+  act(() => s.result.current.update({ draftPreview: true }));
   act(() => s.result.current.update({ source: "second" }));
   expect(s.result.current.progress.draftPreview).toBeUndefined();
   s.unmount();
@@ -208,6 +304,68 @@ test("debounces draft for 300 ms and flushes on page hide", () => {
   expect(load(cart).source).toBe("second");
   s.unmount();
 });
+test("another role visit keeps a run active until the other session saves a draft", async () => {
+  vi.useFakeTimers();
+  const first = renderHook(() => useSession(cart, "developer"));
+  let run!: Promise<boolean | undefined>;
+  let runSignal!: AbortSignal;
+  let finish!: (value: boolean) => void;
+  act(() => {
+    run = first.result.current.operate((_, signal) => {
+      runSignal = signal;
+      return new Promise<boolean>((resolve) => {
+        finish = resolve;
+      });
+    });
+  });
+  vi.advanceTimersByTime(1);
+  const second = renderHook(() => useSession(cart, "tester"));
+  const storageChanged = () =>
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+
+  act(storageChanged);
+  expect(first.result.current).toMatchObject({ status: "saved", busy: true });
+  expect(runSignal.aborted).toBe(false);
+  expect(load(cart).lastRole).toBe("tester");
+
+  act(() => {
+    second.result.current.update({ source: "other tab draft" });
+    vi.advanceTimersByTime(300);
+    storageChanged();
+  });
+  expect(first.result.current).toMatchObject({
+    status: "conflict",
+    busy: false,
+  });
+  expect(runSignal.aborted).toBe(true);
+  finish(true);
+  await expect(run).resolves.toBeUndefined();
+});
+
+test("a pending draft save preserves a newer visit and still saves the draft", () => {
+  vi.useFakeTimers();
+  const first = renderHook(() => useSession(cart, "developer"));
+  act(() => first.result.current.update({ source: "pending draft" }));
+  act(() => vi.advanceTimersByTime(1));
+  const second = renderHook(() => useSession(cart, "reviewer"));
+  const { visited } = load(cart);
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+    vi.advanceTimersByTime(299);
+  });
+  expect(first.result.current.status).toBe("saved");
+  expect(load(cart)).toMatchObject({
+    lastRole: "reviewer",
+    visited,
+    source: "pending draft",
+  });
+  second.unmount();
+});
+
 test("another tab cannot overwrite a draft without resolution", () => {
   const s = renderHook(() => useSession(cart, "developer"));
   act(() => s.result.current.update({ source: "mine" }));
@@ -323,6 +481,33 @@ test("blocked storage warns and retains in-session edits", () => {
   expect(load(cart).cause).toBe("restore");
   s.unmount();
 });
+test("saved progress re-renders only when its own keys change", () => {
+  let renders = 0;
+  const h = renderHook(() => {
+    renders++;
+    useSavedProgress([cart]);
+  });
+  const fire = (key: string | null) =>
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+  localStorage.setItem("theme", "dark");
+  fire("theme");
+  expect(renders).toBe(1);
+  save({ ...load(cart), visited: 1 });
+  fire(localStorage.key(1));
+  expect(renders).toBe(2);
+  localStorage.clear();
+  fire(null);
+  expect(renders).toBe(3);
+  h.unmount();
+});
+test("saved progress tolerates blocked storage", () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  const h = renderHook(() => useSavedProgress([cart]));
+  act(() => void window.dispatchEvent(new StorageEvent("storage")));
+  h.unmount();
+});
 test("navigation flushes pending source before loading the new role", () => {
   const s = renderHook(
     (role: "developer" | "tester") => useSession(cart, role),
@@ -334,6 +519,139 @@ test("navigation flushes pending source before loading the new role", () => {
   expect(s.result.current.status).toBe("saved");
   s.unmount();
 });
+
+test("draft checkpoint isolates per revision, restores, respects size limit, and clears on reset", () => {
+  const nextRev = { ...cart, revision: cart.revision + 1 };
+  const s = renderHook(() => useSession(cart, "developer"));
+
+  // Save a bounded checkpoint before replacing draft.
+  act(() => s.result.current.saveCheckpoint("function step(s) { return s; }"));
+  expect(s.result.current.checkpoint).toBe("function step(s) { return s; }");
+  expect(loadCheckpoint(cart)).toBe("function step(s) { return s; }");
+  expect(loadCheckpoint(nextRev)).toBeNull();
+
+  // Oversized checkpoint is ignored without overwriting the valid snapshot.
+  act(() => s.result.current.saveCheckpoint("x".repeat(20000)));
+  expect(s.result.current.checkpoint).toBe("function step(s) { return s; }");
+
+  // Restore applies the checkpoint back to progress and removes the snapshot.
+  act(() => {
+    expect(s.result.current.restoreCheckpoint()).toBe(
+      "function step(s) { return s; }",
+    );
+  });
+  expect(s.result.current.progress.source).toBe(
+    "function step(s) { return s; }",
+  );
+  expect(s.result.current.checkpoint).toBeNull();
+
+  // Conflict reload captures the overwritten local draft into the checkpoint.
+  act(() => s.result.current.update({ source: "local draft" }));
+  save({ ...load(cart), source: "other tab draft", visited: Date.now() + 50 });
+  act(() =>
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: `breaklab:v1:${cart.id}:${cart.revision}`,
+      }),
+    ),
+  );
+  act(() => s.result.current.resolve("reload"));
+  expect(s.result.current.progress.source).toBe("other tab draft");
+  expect(s.result.current.checkpoint).toBe("local draft");
+
+  // Reset clears the checkpoint along with lab data.
+  act(() => s.result.current.reset());
+  expect(s.result.current.checkpoint).toBeNull();
+  expect(loadCheckpoint(cart)).toBeNull();
+  s.unmount();
+});
+
+test.each([
+  { label: "keeps fresh unearned credit false", previouslyEarned: false },
+  {
+    label: "clears previously earned credit from a different source",
+    previouslyEarned: true,
+  },
+])(
+  "exact UTF-8 byte-limit draft checkpoint survives reload, restores, and $label",
+  ({ previouslyEarned }) => {
+    const prefix = "function step(state, action) { /* ";
+    const suffix = " */ return state; }";
+    const fillerBytes =
+      SOURCE_LIMIT_BYTES -
+      Buffer.byteLength(prefix, "utf8") -
+      Buffer.byteLength(suffix, "utf8");
+    const draft =
+      prefix +
+      "é".repeat(Math.floor(fillerBytes / 2)) +
+      "a".repeat(fillerBytes % 2) +
+      suffix;
+
+    // Independent UTF-8 byte-length check and multibyte verification.
+    expect(Buffer.byteLength(draft, "utf8")).toBe(SOURCE_LIMIT_BYTES);
+    expect(sourceByteLength(draft)).toBe(SOURCE_LIMIT_BYTES);
+    expect(draft.length).toBeLessThan(SOURCE_LIMIT_BYTES);
+    expect(fitsSource(draft)).toBe(true);
+    expect(draft).not.toBe(cart.original);
+    expect(draft).not.toBe(cart.reference);
+
+    if (previouslyEarned) {
+      const prior = load(cart);
+      save({
+        ...prior,
+        source: cart.reference,
+        accepted: valid,
+        earned: { ...prior.earned, developer: true },
+      });
+    }
+
+    const expectedBefore = previouslyEarned ? cart.reference : cart.original;
+    const initial = renderHook(() => useSession(cart, "developer"));
+    expect(initial.result.current.progress.source).toBe(expectedBefore);
+    expect(initial.result.current.progress.earned.developer).toBe(
+      previouslyEarned,
+    );
+
+    act(() => initial.result.current.saveCheckpoint(draft));
+    expect(initial.result.current.checkpoint).toBe(draft);
+    expect(loadCheckpoint(cart)).toBe(draft);
+    initial.unmount();
+
+    // Verify the checkpoint persisted before remounting.
+    expect(loadCheckpoint(cart)).toBe(draft);
+    expect(load(cart).source).toBe(expectedBefore);
+    expect(load(cart).earned.developer).toBe(previouslyEarned);
+
+    const reloaded = renderHook(() => useSession(cart, "developer"));
+    expect(reloaded.result.current.checkpoint).toBe(draft);
+
+    act(() => {
+      expect(reloaded.result.current.restoreCheckpoint()).toBe(draft);
+    });
+    expect(reloaded.result.current.progress.source).toBe(draft);
+    expect(
+      Buffer.byteLength(reloaded.result.current.progress.source, "utf8"),
+    ).toBe(SOURCE_LIMIT_BYTES);
+    expect(reloaded.result.current.checkpoint).toBeNull();
+    expect(loadCheckpoint(cart)).toBeNull();
+    expect(reloaded.result.current.progress.earned.developer).toBe(false);
+    if (previouslyEarned) {
+      expect(reloaded.result.current.progress.accepted).toEqual(valid);
+    }
+
+    // Unmount flushes the debounced source write through JSON serialization.
+    reloaded.unmount();
+
+    const persisted = load(cart);
+    expect(persisted.source).toBe(draft);
+    expect(Buffer.byteLength(persisted.source, "utf8")).toBe(
+      SOURCE_LIMIT_BYTES,
+    );
+    expect(sourceByteLength(persisted.source)).toBe(SOURCE_LIMIT_BYTES);
+    expect(persisted.earned.developer).toBe(false);
+    expect(loadCheckpoint(cart)).toBeNull();
+  },
+);
 test("partial review persists but only all candidates earn credit", () => {
   const lab = {
     ...cart,
@@ -365,6 +683,19 @@ test("partial review persists but only all candidates earn credit", () => {
     }),
   );
   expect(load(lab).earned.reviewer).toBe(true);
+  const complete = s.result.current.progress.reviews;
+  for (const change of [{ approve: true }, { reason: "copies" }]) {
+    act(() =>
+      s.result.current.update({
+        reviews: { ...complete, seed: { ...complete.seed, ...change } },
+      }),
+    );
+    expect(load(lab).reviews.seed.passed).toBe(false);
+    expect(load(lab).reviews.fixed.passed).toBe(true);
+    expect(load(lab).earned.reviewer).toBe(false);
+    act(() => s.result.current.update({ reviews: complete }));
+    expect(load(lab).earned.reviewer).toBe(true);
+  }
   s.unmount();
 });
 
@@ -570,4 +901,51 @@ test("editor preference survives reset and never raises a tab conflict", () => {
   act(() => s.result.current.reset());
   expect(prefersPlainText()).toBe(true);
   s.unmount();
+});
+
+test("swapping the scratch slot survives reload and keeps accepted evidence", () => {
+  const other = { ...valid, value: "7" };
+  const s = renderHook(() => useSession(cart, "tester"));
+  act(() =>
+    s.result.current.update({ test: valid, accepted: valid, scratch: other }),
+  );
+  act(() =>
+    s.result.current.update({
+      earned: { ...s.result.current.progress.earned, developer: true },
+    }),
+  );
+  act(() => s.result.current.update({ test: other, scratch: valid }));
+  s.unmount();
+  const saved = load(cart);
+  expect(saved.test).toEqual(other);
+  expect(saved.scratch).toEqual(valid);
+  expect(saved.accepted).toEqual(valid);
+  expect(saved.earned.developer).toBe(true);
+  expect(saved.earned.tester).toBe(true);
+});
+
+test("restoring a checkpoint leaves another lab's draft and credit unchanged", () => {
+  const other = { ...cart, id: cart.id + "-other" };
+  const untouched = {
+    ...load(other),
+    source: "other draft",
+    earned: { detective: true, tester: false, developer: true, reviewer: false },
+  };
+  save(untouched);
+  const stored = localStorage.getItem(key(other));
+  const s = renderHook(() => useSession(cart, "developer"));
+  const o = renderHook(() => useSession(other, "developer"));
+  act(() => s.result.current.saveCheckpoint("cart checkpoint"));
+  act(() => o.result.current.saveCheckpoint("other checkpoint"));
+  o.unmount();
+  const before = localStorage.getItem(key(other));
+  act(() => s.result.current.update({ source: "cart newer draft" }));
+  act(() => void s.result.current.restoreCheckpoint());
+  s.unmount();
+
+  expect(load(cart).source).toBe("cart checkpoint");
+  expect(localStorage.getItem(key(other))).toBe(before);
+  expect(load(other).source).toBe("other draft");
+  expect(load(other).earned).toEqual(JSON.parse(stored!).earned);
+  expect(loadCheckpoint(other)).toBe("other checkpoint");
 });

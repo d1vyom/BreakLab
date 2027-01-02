@@ -5,16 +5,10 @@ import {
   Search,
   ReceiptText,
 } from "lucide-react";
-import { controls, observe, same, type Lab } from "../content";
+import { actionLabel, controls, observe, receiptTotal, type Lab } from "../content";
 import type { Action, State } from "../runner/engine";
 import s from "./App.module.css";
 
-export function actionLabel(lab: Lab, actions: Action[], i: number) {
-  return (
-    controls(lab, actions.slice(0, i)).find((c) => same(c.action, actions[i]))
-      ?.label ?? "Invalid step"
-  );
-}
 export function formatRupees(paise: number) {
   return "₹" + paise / 100;
 }
@@ -102,10 +96,7 @@ export function Simulation({
             Discount <b>{formatRupees(Number(state.discount))}</b>
           </div>
           <div>
-            Total{" "}
-            <b>
-              {formatRupees(Number(state.subtotal) - Number(state.discount))}
-            </b>
+            Total <b>{formatRupees(receiptTotal(state))}</b>
           </div>
         </div>
       ) : (
@@ -126,11 +117,20 @@ export function Simulation({
           </div>
           <div>
             Results{" "}
-            <b>
-              {(state.results as string[]).length
-                ? (state.results as string[]).join(", ")
-                : "No results"}
-            </b>
+            {(state.results as string[]).length === 0 ? (
+              <b>No results</b>
+            ) : (state.results as string[]).length === 1 ? (
+              <b>{(state.results as string[])[0]}</b>
+            ) : (
+              <details className={s.resultList}>
+                <summary>{(state.results as string[]).length} results</summary>
+                <ul>
+                  {(state.results as string[]).map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         </div>
       )}
@@ -139,6 +139,56 @@ export function Simulation({
         {!items.length && "20 event limit reached. Restart to try again."}
       </div>
     </>
+  );
+}
+export function SnapshotControls({
+  lab,
+  actions,
+  total,
+  viewingStep,
+  busy,
+  onSelect,
+}: {
+  lab: Lab;
+  actions: Action[];
+  total: number;
+  viewingStep: number | null;
+  busy: boolean;
+  onSelect: (step: number | null) => void;
+}) {
+  if (total === 0) return null;
+  const isViewingHistory = viewingStep !== null && viewingStep < total;
+  const activeStep = isViewingHistory ? viewingStep : total;
+  return (
+    <div className={s.actions} role="group" aria-label="Replay snapshot controls">
+      <button
+        type="button"
+        disabled={busy || activeStep === 0}
+        onClick={() => onSelect(Math.max(0, activeStep - 1))}
+      >
+        Previous snapshot
+      </button>
+      <span aria-live="polite" aria-atomic="true">
+        {activeStep === 0
+          ? "Viewing initial state"
+          : isViewingHistory
+            ? `Viewing step ${activeStep} of ${total}`
+            : `Live (step ${total} of ${total})`}
+        {activeStep > 0 && `: ${actionLabel(lab, actions, activeStep - 1)}`}
+      </span>
+      <button
+        type="button"
+        disabled={busy || !isViewingHistory}
+        onClick={() => onSelect(activeStep + 1 >= total ? null : activeStep + 1)}
+      >
+        Next snapshot
+      </button>
+      {isViewingHistory && (
+        <button type="button" disabled={busy} onClick={() => onSelect(null)}>
+          Return to live
+        </button>
+      )}
+    </div>
   );
 }
 export function Evidence({

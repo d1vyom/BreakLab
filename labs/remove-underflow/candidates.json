@@ -1,0 +1,9 @@
+[
+  {
+    "id": "off-by-one",
+    "title": "Only decrement above one",
+    "approve": false,
+    "reason": "skips-one",
+    "pitfall": "Guard condition > 1 prevents wrapping at zero, but treats a quantity of 1 as empty so the last notebook cannot be removed."
+  }
+]

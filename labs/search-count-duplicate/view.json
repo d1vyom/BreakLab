@@ -1,0 +1,44 @@
+{
+  "kind": "search",
+  "queries": ["dune", "emma"],
+  "initial": {
+    "query": "",
+    "latest": null,
+    "pending": [],
+    "results": []
+  },
+  "fields": [
+    {
+      "path": "results",
+      "label": "First result",
+      "format": "first"
+    },
+    {
+      "path": "results.length",
+      "label": "Number of results",
+      "format": "count"
+    }
+  ],
+  "controls": [
+    {
+      "label": "Search dune",
+      "action": {
+        "type": "search",
+        "query": "dune"
+      }
+    },
+    {
+      "label": "Search emma",
+      "action": {
+        "type": "search",
+        "query": "emma"
+      }
+    },
+    {
+      "label": "Clear",
+      "action": {
+        "type": "clear"
+      }
+    }
+  ]
+}

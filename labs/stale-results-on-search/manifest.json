@@ -1,0 +1,52 @@
+{
+  "id": "stale-results-on-search",
+  "revision": 2,
+  "author": {
+    "name": "Omganesh Matiwade",
+    "url": "https://github.com/Omganesh014"
+  },
+  "title": "Lingering search results",
+  "difficulty": "Intermediate",
+  "concept": "Resetting derived state",
+  "report": "When I start a new search for cat, the old result for ca stays on screen while the new request is still pending.",
+  "hints": [
+    "Search ca and deliver it first. Then click Search cat and look at First result before delivering #2.",
+    "Compare results right after the second search starts: should a previous query stay visible while a new one is pending?",
+    "On every search action, clear results to an empty array instead of keeping state.results."
+  ],
+  "causes": [
+    {
+      "id": "clear",
+      "label": "Clear leaves the previous search result on screen."
+    },
+    {
+      "id": "stale-on-search",
+      "label": "Starting a new search preserves the previous query's results while the new request is pending."
+    },
+    {
+      "id": "deliver",
+      "label": "Deliver appends older results behind newer ones."
+    }
+  ],
+  "cause": "stale-on-search",
+  "reasons": [
+    {
+      "id": "hides-delivered",
+      "label": "It clears results on delivery too, hiding valid answers for the latest request."
+    },
+    {
+      "id": "clears-pending",
+      "label": "It cancels pending requests when a new query starts."
+    },
+    {
+      "id": "reuses-id",
+      "label": "It reuses request ID 1 for the second search."
+    }
+  ],
+  "target": {
+    "action": "search",
+    "fields": ["results"]
+  },
+  "example": "switch-query",
+  "debrief": "Starting a new search must reset results so learners never see data belonging to an earlier query while the new response is in flight. Clearing results in the search branch removes the stale display on Search cat while keeping valid deliveries intact."
+}

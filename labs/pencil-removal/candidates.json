@@ -1,0 +1,9 @@
+[
+  {
+    "id": "visible-only",
+    "title": "Remove the selected product from the visible cart",
+    "approve": false,
+    "reason": "unsaved",
+    "pitfall": "The displayed pencil quantity is correct immediately after removal, but reload brings the pencil back because the saved cart was not updated."
+  }
+]

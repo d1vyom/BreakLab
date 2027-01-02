@@ -1,0 +1,9 @@
+[
+  {
+    "id": "notebook-only",
+    "title": "Stop the spill for notebooks",
+    "approve": false,
+    "reason": "pencils",
+    "pitfall": "A full notebook line now stays at 20, but adding to a full pencil line still increments the notebooks."
+  }
+]
