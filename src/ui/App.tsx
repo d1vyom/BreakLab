@@ -475,9 +475,17 @@ function Library({ directory = false }: { directory?: boolean }) {
     </section>
   );
 }
-export function Diff({ lab, source }: { lab: Lab; source: string }) {
-  const old = lab.original.trimEnd().split(/\r?\n/),
-    updated = source.trimEnd().split(/\r?\n/);
+export function Diff({
+  lab,
+  source,
+  labels = ["Removed", "Added"],
+}: {
+  lab: Lab;
+  source: string;
+  labels?: [string, string];
+}) {
+  const old = lab.original.replace(/\r?\n$/, "").split(/\r?\n/),
+    updated = source.replace(/\r?\n$/, "").split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
     updated.shift();
@@ -489,11 +497,11 @@ export function Diff({ lab, source }: { lab: Lab; source: string }) {
   return (
     <div className={s.diff}>
       <div>
-        <span>Removed</span>
+        <span>{labels[0]}</span>
         <pre>{old.join("\n") || "—"}</pre>
       </div>
       <div>
-        <span>Added</span>
+        <span>{labels[1]}</span>
         <pre>{updated.join("\n") || "—"}</pre>
       </div>
     </div>
@@ -551,8 +559,8 @@ function Debrief({ lab }: { lab: Lab }) {
                     : field?.format === "text" && expected === ""
                       ? "Empty"
                       : field?.format === "first" && expected === ""
-                      ? "No results"
-                      : String(expected ?? "")}
+                        ? "No results"
+                        : String(expected ?? "")}
                 </code>
               </p>
               <ExportTest key={lab.id} lab={lab} accepted={accepted} />
