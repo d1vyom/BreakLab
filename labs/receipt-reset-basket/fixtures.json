@@ -82,6 +82,26 @@
       "original": { "step": 3, "path": "subtotal", "value": 49900 },
       "default-calc": "pass"
     }
+  },
+  {
+    "id": "apply-twice-at-500",
+    "title": "Apply SAVE10 twice at ₹500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "discount", "value": 0 },
+      "default-calc": { "step": 3, "path": "discount", "value": 0 }
+    }
   }
 ]
 
