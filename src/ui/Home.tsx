@@ -271,17 +271,42 @@ export function Guide() {
   );
 }
 
+// The selected role belongs to its history entry, so Back can restore it.
+const savedRole = () =>
+  roles.findIndex((role) => role === history.state?.explorerRole);
+function saveRole(index: number) {
+  history.replaceState(
+    { ...history.state, explorerRole: roles[index] },
+    "",
+  );
+}
+
 function wrapRoleIndex(index: number) {
   return (index + roles.length) % roles.length;
 }
 
 export function Hero() {
-  const [index, select] = useState(0);
+  const [index, setIndex] = useState(() => Math.max(savedRole(), 0));
+  const select = (next: number) => {
+    setIndex(next);
+    saveRole(next);
+  };
+  useEffect(() => {
+    // Home sections share this explorer but have their own history entries.
+    const follow = () => {
+      if (!["", "#/", "#/how", "#/faq"].includes(location.hash)) return;
+      const saved = savedRole();
+      if (saved === -1) saveRole(index);
+      else setIndex(saved);
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [index]);
   const touch = useRef<{ x: number; y: number; id: number } | null>(null);
   const role = roles[index];
   const profile = profiles[role];
   const picture = "/roles/" + role + ".webp";
-  const move = (delta: number) => select((i) => wrapRoleIndex(i + delta));
+  const move = (delta: number) => select(wrapRoleIndex(index + delta));
   return (
     <section className={h.hero}>
       <div className={h.intro}>
