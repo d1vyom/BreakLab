@@ -42,14 +42,17 @@ function parseArgs(args: string[]): {
     else if (arg === "--pairs") pairs = true;
     else if (arg === "--titles") titles = true;
     else if (arg === "--folder") folder = true;
-    else if (arg === "--fixture") {
-      const value = args[index + 1];
-      if (value === undefined || value.startsWith("-"))
-        throw new Error(`--fixture needs a fixture ID. ${usage}`);
-      fixture = value;
-      index++;
-    } else if (arg.startsWith("--fixture=")) fixture = arg.slice("--fixture=".length);
-    else if (arg.startsWith("-")) throw new Error(`Unknown flag "${arg}". ${usage}`);
+    else if (arg === "--fixture" || arg.startsWith("--fixture=")) {
+      if (fixture !== undefined)
+        throw new Error(`--fixture can only be given once. ${usage}`);
+      if (arg === "--fixture") {
+        const value = args[index + 1];
+        if (value === undefined || value.startsWith("-"))
+          throw new Error(`--fixture needs a fixture ID. ${usage}`);
+        fixture = value;
+        index++;
+      } else fixture = arg.slice("--fixture=".length);
+    } else if (arg.startsWith("-")) throw new Error(`Unknown flag "${arg}". ${usage}`);
     else positional.push(arg);
   }
 

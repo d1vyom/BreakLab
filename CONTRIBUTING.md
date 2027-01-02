@@ -234,7 +234,10 @@ To see the labs you can start from, grouped by view kind, use `--list`. Add a ki
 ```sh
 npm run new-lab -- --list
 npm run new-lab -- --list search
+npm run new-lab -- --list --details
 ```
+
+Add `--details` with `--list` to include each template's canonical fixture ID and title (the fixture replayed by **Load example**).
 
 Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
 
@@ -539,7 +542,41 @@ Receipt views can also opt into observing the computed total (`subtotal - discou
 { "path": "total", "label": "Total", "format": "rupees" }
 ```
 
+Receipt views can also opt into observing the currently selected coupon code before Apply:
+
+```json
+{ "path": "code", "label": "Selected coupon", "format": "text" }
+```
+
+In Tester, choose **Selected coupon** and enter the exact code (`SAVE10` or `INVALID`) or leave the expected value blank for no selection (`""` in the receipt state). Use a step before Apply to catch bugs that affect the selected code even when discount and total are unchanged. This optional field does not change the supported coupon actions, state values or existing receipt fixtures.
+
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+
+#### Worked sequence: selecting a code versus applying it
+
+Two different things happen in a receipt lab, and the state shows which one you are looking at. A `code` action records the choice and grants nothing; only `apply` computes a discount. Starting from the `coupon-boundary` initial state (`subtotal: 49900`, `code: ""`, `discount: 0`), the shipped [reference.js](labs/coupon-boundary/reference.js) produces:
+
+| Step | Action | `subtotal` | `code` | `discount` | What changed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ₹500 | `50000` | `""` | `0` | `subtotal` only; `discount` is reset to `0` |
+| 2 | SAVE10 | `50000` | `"SAVE10"` | `0` | `code` only, and nothing is granted yet |
+| 3 | Apply | `50000` | `"SAVE10"` | `5000` | `discount` only |
+| 4 | ₹501 | `50100` | `"SAVE10"` | `0` | `subtotal` changes and the granted discount is reset |
+| 5 | Apply | `50100` | `"SAVE10"` | `5010` | `discount` only, now 10% of the new subtotal |
+
+Step 2 is the one that separates a correct implementation from a plausible wrong one. A `step` that grants the discount when the code is selected shows `5000` there instead of `0`, and every later snapshot in the case drifts with it.
+
+The invalid-code control is the same shape with a code that never qualifies:
+
+| Step | Action | `subtotal` | `code` | `discount` | What changed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ₹501 | `50100` | `""` | `0` | `subtotal` only |
+| 2 | INVALID | `50100` | `"INVALID"` | `0` | `code` only; a new selection drops any earlier discount |
+| 3 | Apply | `50100` | `"INVALID"` | `0` | nothing changes |
+
+There is no error field to assert on: an ineligible code leaves `discount` at `0` and the state otherwise untouched. That is also why an implementation that only checks the subtotal, and ignores which code is set, passes the ₹500 case but shows `5010` at step 3 of the invalid control.
+
+These snapshots match the shipped cases: `boundary` in [coupon-boundary/fixtures.json](labs/coupon-boundary/fixtures.json) and `invalid` in [invalid-coupon/fixtures.json](labs/invalid-coupon/fixtures.json). Treat those files as the source of truth and copy the shape into your own `fixtures.json` rather than the numbers above.
 
 #### Translating fixture discounts into Tester assertions
 
@@ -622,7 +659,7 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 #### Checklist for receipt and search labs
 
 1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
-2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first` or `count`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first`, `count` or `text`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
 3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
