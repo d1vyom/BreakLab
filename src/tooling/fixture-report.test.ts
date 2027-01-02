@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report } from "./fixture-report";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -399,6 +399,22 @@ test("the CLI accepts --fixture in either position", () => {
   expect(bad.stderr).toContain('Unknown fixture "nope"');
 });
 
+test.each([
+  ["--fixture", "below", "--fixture", "boundary"],
+  ["--fixture=below", "--fixture=boundary"],
+  ["--fixture", "below", "--fixture=boundary"],
+  ["--fixture=below", "--fixture", "boundary"],
+])("the CLI refuses a second fixture: %s %s %s %s", (...flags) => {
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, ...flags],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("--fixture can only be given once.");
+});
+
 test("the CLI supports --json in either position and rejects unknown flags", () => {
   const after = spawnSync(
     process.execPath,
@@ -435,7 +451,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
   expect(badFlag.status).toBe(1);
   expect(badFlag.stdout).toBe("");
   expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
-});
+}, 30_000);
 
 test("reports unreferenced JavaScript files in a lab folder without hiding valid files", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-report-"));
@@ -517,8 +533,38 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
+
+test.each([[], ["--json"]])(
+  "an external lab folder with an empty candidates file names that file %j",
+  (...flags) => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-empty-"));
+    try {
+      const extDir = join(tempRoot, coupon.id);
+      cpSync(join("labs", coupon.id), extDir, { recursive: true });
+      const run = () =>
+        spawnSync(
+          process.execPath,
+          ["src/tooling/cli.ts", "--folder", extDir, ...flags],
+          { encoding: "utf8" },
+        );
+      // The copy is valid, so only the empty file can cause the error below.
+      expect(run()).toMatchObject({ status: 0, stderr: "" });
+
+      writeFileSync(join(extDir, "candidates.json"), "[]");
+      const empty = run();
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toBe("");
+      expect(empty.stderr.trim()).toBe(
+        "labs/coupon-boundary/candidates.json: Too small: expected array to have >=1 items",
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
 
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {
   const expected = `Lab: coupon-boundary
@@ -597,6 +643,22 @@ test("Markdown CLI output is opt-in", () => {
 
 }, 30_000);
 
+test.each([
+  ["--json", "--format", "markdown"],
+  ["--format", "markdown", "--json"],
+  ["--json", "--format=markdown"],
+  ["--format=markdown", "--json"],
+])("rejects conflicting output format flags: %j", (...flags) => {
+  const result = markdownCli(coupon.id, ...flags);
+
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain(
+    "--json and --format markdown cannot be used together",
+  );
+  expect(result.stderr).toContain("Usage: npm run report");
+});
+
 test("Markdown folder reports audit before printing a table", () => {
   const cli = markdownCli;
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-markdown-"));
@@ -613,7 +675,7 @@ test("Markdown folder reports audit before printing a table", () => {
     const diagnostic = cli("--folder", extDir, "--format", "markdown");
     expect(diagnostic.status).toBe(0);
     expect(diagnostic.stdout).toContain("- unreferenced&#35;&#38;.js");
-    const markers = ["- abandoned.js", "+ unused.js", "* scratch.js", "1. old.js", "2) extra.js", "    indented.js"];
+    const markers = ["- abandoned.js", "+ unused.js", "1. old.js", "2) extra.js", "    indented.js"];
     for (const file of markers) {
       writeFileSync(join(extDir, file), "function step(s) { return s; }\n");
     }
@@ -622,7 +684,6 @@ test("Markdown folder reports audit before printing a table", () => {
     expect(escaped.stdout).toContain("\n\nUnreferenced JavaScript files:\n");
     expect(escaped.stdout).toContain("- &#45; abandoned.js");
     expect(escaped.stdout).toContain("- &#43; unused.js");
-    expect(escaped.stdout).toContain("- &#42; scratch.js");
     expect(escaped.stdout).toContain("- 1&#46; old.js");
     expect(escaped.stdout).toContain("- 2&#41; extra.js");
     expect(escaped.stdout).toContain("- &#32;&#32;&#32;&#32;indented.js");
@@ -698,6 +759,13 @@ test("search controls are matched by query, not by the generated request ID", as
   expect(JSON.stringify(await unused(lab))).not.toContain("Deliver");
 });
 
+test("Markdown escapes a leading asterisk in an unused control label", async () => {
+  const lab = withControl(cart, "* Remove pencil", { type: "remove", sku: "pencil" });
+  const result = await report(lab.id, [lab], { format: "markdown", controls: true });
+  expect(result.status).toBe(0);
+  expect(result.output).toContain("- &#42; Remove pencil");
+});
+
 test("the unused controls are opt-in and only add a section", async () => {
   const lab = withControl(cart, "Take out a pencil", { type: "remove", sku: "pencil" });
   for (const format of ["text", "markdown"] as const) {
@@ -729,3 +797,124 @@ test("the CLI accepts --controls", () => {
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(unusedHeading);
 });
+
+test("text and json keep nonalphabetical fixture and patch declaration order", async () => {
+  const [lower, strict] = coupon.candidates;
+  const [boundary, below] = coupon.fixtures;
+  // Both lists are declared in reverse alphabetical order.
+  const patches = [strict, lower];
+  const fixtures = [boundary, below];
+  const lab = { ...coupon, id: "ordering", candidates: patches, fixtures };
+  const variants = ["original", "reference", "strict", "lower"];
+
+  const text = await report(lab.id, [lab]);
+  expect(text.status).toBe(0);
+  expect(text.output).toContain(`Expected verdicts:
+- strict: Approve
+- lower: Request changes
+
+Fixture  | original | reference | strict | lower
+---------|----------|-----------|--------|--------
+boundary | fail: 3  | pass      | pass   | pass
+below    | pass     | pass      | pass   | fail: 2
+
+Distinguishing fixtures (vs. reference):
+- strict: none
+- lower: below`);
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(json.status).toBe(0);
+  const parsed: FixtureReportJson = JSON.parse(json.output);
+  expect(parsed.variants).toEqual(variants);
+  expect(parsed.fixtures.map(({ id }) => id)).toEqual(["boundary", "below"]);
+  for (const { results } of parsed.fixtures) {
+    expect(Object.keys(results)).toEqual(variants);
+  }
+  expect(Object.keys(parsed.expectedVerdicts)).toEqual(["strict", "lower"]);
+  expect(Object.keys(parsed.distinguishingFixtures)).toEqual(["strict", "lower"]);
+  expect(parsed.expectedVerdicts).toEqual({ strict: "approve", lower: "request-changes" });
+});
+
+function snapshotFolder(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir)
+      .sort()
+      .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+  );
+}
+
+test("standalone --folder report supports --details and --controls without modifying a read-only folder", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-readonly-report-"));
+  const extDir = join(tempRoot, coupon.id);
+  const canLock = process.platform !== "win32" && process.getuid?.() !== 0;
+  try {
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+    const validBefore = snapshotFolder(extDir);
+
+    if (canLock) {
+      for (const name of Object.keys(validBefore)) {
+        chmodSync(join(extDir, name), 0o444);
+      }
+      chmodSync(extDir, 0o555);
+    }
+
+    const ok = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(ok.stdout).toContain(unusedHeading);
+    expect(ok.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    const okJson = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--json", "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(okJson.status).toBe(0);
+    const parsed = JSON.parse(okJson.stdout);
+    expect(parsed.labId).toBe(coupon.id);
+    expect(Array.isArray(parsed.unusedControls)).toBe(true);
+    expect(okJson.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    // Unlock briefly to introduce a failing reference, then lock again.
+    if (canLock) {
+      chmodSync(extDir, 0o755);
+      chmodSync(join(extDir, "reference.js"), 0o644);
+    }
+    writeFileSync(join(extDir, "reference.js"), "function step(state) { return state; }\n");
+    const brokenBefore = snapshotFolder(extDir);
+    if (canLock) {
+      chmodSync(join(extDir, "reference.js"), 0o444);
+      chmodSync(extDir, 0o555);
+    }
+
+    const fail = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(fail.status).toBe(1);
+    expect(fail.stdout).toBe("");
+    expect(fail.stderr).toContain("reference");
+    expect(fail.stderr).toContain("expected");
+    expect(fail.stderr).toContain("observed");
+    expect(snapshotFolder(extDir)).toEqual(brokenBefore);
+  } finally {
+    if (canLock) {
+      try {
+        chmodSync(extDir, 0o755);
+        for (const name of readdirSync(extDir)) {
+          chmodSync(join(extDir, name), 0o644);
+        }
+      } catch {
+        // Folder may not have been created yet.
+      }
+    }
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -112,6 +112,34 @@ test("replay initial snapshot stays read-only during keyboard navigation", async
   await expect(events).toHaveCount(3);
 });
 
+test("Detective keeps evidence and the selected event when undo replay fails", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/detective");
+  const events = page.locator("#Evidence ol li b");
+  for (const [index, name] of ["₹500", "SAVE10", "Apply"].entries()) {
+    await button(page, name).click();
+    await expect(events).toHaveCount(index + 1);
+  }
+
+  const labels = ["1. ₹500", "2. SAVE10", "3. Apply"];
+  const selected = page.getByLabel("First unexpected event");
+  const retry = button(page, "Retry");
+  await expect(events).toHaveText(labels);
+  await selected.selectOption("3");
+
+  await failNextReplay(page);
+  await button(page, "Undo last event").click();
+  await expect(retry).toBeVisible();
+  await expect(events).toHaveText(labels);
+  await expect(selected).toHaveValue("3");
+
+  await retry.click();
+  await expect(events).toHaveText(labels.slice(0, -1));
+  await expect(selected).toHaveValue("");
+  await expect(retry).toHaveCount(0);
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {
@@ -153,6 +181,33 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(patch).toHaveValue("strict");
   await expect(page.locator("#Evidence li")).toContainText(["SAVE10", "Apply"]);
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
+});
+
+test("Reviewer verdict control describes the evidence each verdict needs", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+  const verdict = page.getByRole("combobox", { name: "Verdict", exact: true });
+  await expect(verdict).toHaveAccessibleDescription(
+    "Approve needs a passing full suite. Request changes needs a failing test case.",
+  );
+
+  // Missing evidence is still reported by the result, not by the control.
+  await page
+    .getByRole("combobox", { name: "Patch" })
+    .selectOption("strict");
+  await verdict.selectOption("approve");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("integer");
+  await button(page, "Submit review").click();
+  await expect(
+    page.getByText("Approval needs a passing full suite."),
+  ).toBeVisible();
+
+  await runEvidence(page);
+  await button(page, "Submit review").click();
+  await expect(
+    page.getByText("Your review matches the evidence."),
+  ).toBeVisible();
 });
 
 test("Coupon boundary Reviewer requires fresh evidence when switching back to a reviewed patch", async ({
@@ -423,6 +478,38 @@ test("Clear keeps the pending request deliverable and the empty result testable"
   await expect(page.getByText("Leave blank for no result.")).toHaveCount(0);
 });
 
+test("snapshot controls announce the selected event when stepping by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/#/lab/stale-search/detective");
+  const events = ["Search ca", "Search cat", "Deliver cat #2", "Deliver ca #1"];
+  for (const [index, action] of events.entries()) {
+    await button(page, action).click();
+    await expect(page.locator("#Evidence li")).toHaveCount(index + 1);
+  }
+
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const announcement = controls.locator('[aria-live="polite"]');
+  const previous = button(page, "Previous snapshot");
+  const next = button(page, "Next snapshot");
+  await previous.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await expect(announcement).toHaveAttribute("aria-atomic", "true");
+  await expect(previous).toBeFocused();
+  await previous.press("Space");
+  await expect(announcement).toHaveText("Viewing step 2 of 4: Search cat");
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Viewing step 3 of 4: Deliver cat #2");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Return to live")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(announcement).toHaveText("Live (step 4 of 4): Deliver ca #1");
+  await expect(next).toBeDisabled();
+});
+
 async function openOtherTab(page: Page) {
   const other = await page.context().newPage();
   await other.goto(page.url());
@@ -467,6 +554,44 @@ test("Reload changes replays a pending search before delivery", async ({
   await expect(page.getByText("Results cat #2", { exact: true })).toBeVisible();
   await expect(page.getByText(pending, { exact: true })).toBeVisible();
   await expect(page.locator("#Evidence li")).toHaveCount(3);
+});
+
+test("Reload changes replays a completed search without pending delivery controls", async ({
+  page,
+  context,
+}) => {
+  await context.clock.setFixedTime(Date.now());
+  await page.goto("/#/lab/stale-search/detective");
+  const other = await openOtherTab(page);
+  await button(other, "Search ca").click();
+  await button(other, "Deliver ca #1").click();
+  await expect(other.getByText("Results ca #1", { exact: true })).toBeVisible();
+  await expect(
+    other.getByText("Pending requests None", { exact: true }),
+  ).toBeVisible();
+  await expect(other.locator("#Evidence li")).toHaveCount(2);
+
+  const reload = button(page, "Reload changes");
+  await expect(reload).toBeVisible();
+  const saved = await page.evaluate(() => ({ ...localStorage }));
+  await context.clock.setFixedTime(Date.now());
+  await reload.click();
+
+  await expect(page.getByText("Results ca #1", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Pending requests None", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Evidence · 2 events" }),
+  ).toBeVisible();
+  await expect(page.locator("#Evidence li")).toHaveCount(2);
+  await expect(page.locator("#Evidence li b")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+  ]);
+  await expect(page.getByRole("button", { name: /^Deliver / })).toHaveCount(0);
+  await expect(button(other, "Reload changes")).toHaveCount(0);
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(saved);
 });
 
 test("Reload changes hides delivery controls until a failed replay recovers", async ({

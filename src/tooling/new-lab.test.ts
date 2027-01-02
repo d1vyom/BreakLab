@@ -361,6 +361,14 @@ test.each(catalog)("labs/$id has no TODO left from new-lab", (lab) => {
   expect(text).not.toContain("TODO");
 });
 
+test("prints relative routes for all four roles after scaffolding", async () => {
+  const output = await newLab([id, "--from", "vanishing-cart"], labs);
+  expect(output).toContain(`Role routes:\n  #/lab/${id}/detective\n  #/lab/${id}/developer\n  #/lab/${id}/tester\n  #/lab/${id}/reviewer`);
+  const dry = await newLab([`${id}-dry`, "--from", "vanishing-cart", "--dry-run"], labs);
+  expect(dry).not.toContain("Role routes:");
+  expect(dry).not.toContain(`#/lab/${id}-dry/`);
+});
+
 test("--list groups every lab under its view kind and writes nothing", async () => {
   const before = read(root);
   const output = (await newLab(["--list"], labs)) as string;
@@ -398,6 +406,41 @@ test.each([
   [["--list", "--from", "vanishing-cart"]],
   [["--list", "--dry-run"]],
   [["--list", "--title", "My lab"]],
+  [[id, "--from", "vanishing-cart", "--details"]],
+  [[id, "--from", "vanishing-cart", "--dry-run", "--details"]],
 ])("%j gets the usage instead of a list", async (args: string[]) => {
   expect(await refusal(...args)).toMatch(/^Usage: npm run new-lab/);
+});
+
+test("--list --details shows each template's canonical fixture ID and title", async () => {
+  const before = read(root);
+  const output = (await newLab(["--list", "--details"], labs)) as string;
+  expect(read(root)).toEqual(before);
+
+  const vanishing = catalog.find((lab) => lab.id === "vanishing-cart")!;
+  const vanishingExample = vanishing.fixtures.find(
+    (fixture) => fixture.id === vanishing.example,
+  )!;
+  const stale = catalog.find((lab) => lab.id === "stale-search")!;
+  const staleExample = stale.fixtures.find(
+    (fixture) => fixture.id === stale.example,
+  )!;
+
+  expect(vanishingExample.id).not.toBe(staleExample.id);
+  expect(output).toContain(
+    `  ${vanishing.id} (example: ${vanishingExample.id} — ${vanishingExample.title})`,
+  );
+  expect(output).toContain(
+    `  ${stale.id} (example: ${staleExample.id} — ${staleExample.title})`,
+  );
+
+  const receiptOnly = (await newLab(["--list", "receipt", "--details"], labs)) as string;
+  const receiptLabs = catalog.filter((lab) => lab.view.kind === "receipt");
+  expect(receiptOnly.split("\n")).toHaveLength(receiptLabs.length + 1);
+  for (const lab of receiptLabs) {
+    const example = lab.fixtures.find((fixture) => fixture.id === lab.example)!;
+    expect(receiptOnly).toContain(
+      `  ${lab.id} (example: ${example.id} — ${example.title})`,
+    );
+  }
 });

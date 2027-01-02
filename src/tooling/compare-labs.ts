@@ -2,9 +2,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
+import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -24,6 +26,8 @@ export interface LabComparison {
   evidence: Change[];
   /** Wording, labels, credits and order. */
   presentation: string[];
+  /** The number of changes in every evidence section. Only with --sections. */
+  sections?: Record<Area, number>;
 }
 
 const areas: Record<Area, string> = {
@@ -228,7 +232,23 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
-function format({ labId, revision, evidence, presentation }: LabComparison) {
+/** Counts the changes of every section, so that unchanged ones are named too. */
+export function countSections(evidence: Change[]) {
+  return Object.fromEntries(
+    Object.keys(areas).map((area) => [
+      area,
+      evidence.filter((change) => change.area === area).length,
+    ]),
+  ) as Record<Area, number>;
+}
+
+function format({
+  labId,
+  revision,
+  evidence,
+  presentation,
+  sections,
+}: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
     return changes.length
@@ -247,6 +267,16 @@ function format({ labId, revision, evidence, presentation }: LabComparison) {
     "",
     "Changes that can affect saved evidence",
     ...(groups.length ? groups : ["- none"]),
+    ...(sections
+      ? [
+          "",
+          "Evidence sections compared",
+          ...Object.entries(sections).map(
+            ([area, count]) =>
+              `- ${areas[area as Area]}: ${count ? `${count} ${count === 1 ? "change" : "changes"}` : "unchanged"}`,
+          ),
+        ]
+      : []),
     "",
     "Wording, labels, credits and order",
     ...(presentation.length
@@ -257,6 +287,36 @@ function format({ labId, revision, evidence, presentation }: LabComparison) {
   ].join("\n");
 }
 
+function decode(owner: string, files: Record<string, string>): Lab {
+  const [lab] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `labs/${owner}/${file}`,
+        // Git can check out the same file with other line endings on Windows.
+        text.replace(/\r\n/g, "\n"),
+      ]),
+    ),
+  );
+  if (!lab) throw new Error("There are no lab files here.");
+  return lab;
+}
+
+function loadRef(
+  name: "before" | "after",
+  ref: string,
+  id: string,
+  cwd: string,
+): Lab {
+  try {
+    return decode(id, readLabAtRef(ref, id, cwd));
+  } catch (error) {
+    throw new Error(
+      `Cannot read ${id} at the "${name}" ref ${ref}\n${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function load(name: "before" | "after", folder: string): Lab {
   const path = resolve(folder);
   try {
@@ -264,11 +324,7 @@ function load(name: "before" | "after", folder: string): Lab {
     const files: Record<string, string> = {};
     for (const entry of readdirSync(path, { withFileTypes: true }))
       if (entry.isFile() && [".json", ".js"].includes(extname(entry.name)))
-        // Git can check out the same file with other line endings on Windows.
-        files[entry.name] = readFileSync(join(path, entry.name), "utf8").replace(
-          /\r\n/g,
-          "\n",
-        );
+        files[entry.name] = readFileSync(join(path, entry.name), "utf8");
     // The catalog wants a folder named after the lab. Two revisions side by
     // side cannot both have that name, so take it from the manifest instead.
     let owner = basename(path);
@@ -278,16 +334,7 @@ function load(name: "before" | "after", folder: string): Lab {
     } catch {
       // decodeCatalog explains a missing or invalid manifest.
     }
-    const [lab] = decodeCatalog(
-      Object.fromEntries(
-        Object.entries(files).map(([file, text]) => [
-          `labs/${owner}/${file}`,
-          text,
-        ]),
-      ),
-    );
-    if (!lab) throw new Error("There are no lab files here.");
-    return lab;
+    return decode(owner, files);
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
     throw new Error(
@@ -297,25 +344,40 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
-/** Reads two lab folders and returns the report. It never writes a file. */
-export function compareFolders(args: string[]): string {
-  let folders: string[];
+/**
+ * Reads two revisions of a lab, from two folders or with --refs from two Git
+ * refs, and returns the report. It never writes a file.
+ */
+export function compareFolders(args: string[], cwd = process.cwd()): string {
+  let names: string[];
+  let refs: boolean | undefined;
   let json: boolean | undefined;
+  let sections: boolean | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" } },
+      options: {
+        json: { type: "boolean" },
+        refs: { type: "boolean" },
+        sections: { type: "boolean" },
+      },
     });
-    folders = positionals;
-    json = values.json;
+    names = positionals;
+    ({ json, refs, sections } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
-  if (folders.length !== 2) throw new Error(usage);
-  const comparison = compareLabs(
-    load("before", folders[0]),
-    load("after", folders[1]),
-  );
+  if (names.length !== (refs ? 3 : 2)) throw new Error(usage);
+  const [before, after, id] = names;
+  if (refs && !labId.safeParse(id).success)
+    throw new Error(`"${id}" is not a valid lab ID.\n${usage}`);
+  const comparison = refs
+    ? compareLabs(
+        loadRef("before", before, id, cwd),
+        loadRef("after", after, id, cwd),
+      )
+    : compareLabs(load("before", before), load("after", after));
+  if (sections) comparison.sections = countSections(comparison.evidence);
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }
