@@ -295,5 +295,43 @@
       },
       "reject-all": "pass"
     }
+  },
+  {
+    "id": "below-invalid",
+    "title": "INVALID below ₹500",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 49900
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 49900,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 49900,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 49900,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": "pass"
+    }
   }
 ]
