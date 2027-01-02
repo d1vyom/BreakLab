@@ -10,6 +10,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -28,6 +29,7 @@ import {
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -93,6 +95,7 @@ export function Workbench({
     saveCheckpoint,
     restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
@@ -438,6 +441,19 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
