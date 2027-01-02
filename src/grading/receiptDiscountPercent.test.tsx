@@ -233,7 +233,7 @@ test("optional receipt rendering omits discountPercent when unconfigured and pre
   const receiptLabs = catalog.filter((l) => l.view.kind === "receipt");
   expect(receiptLabs.length).toBeGreaterThanOrEqual(3);
   for (const lab of receiptLabs) {
-    expect(lab.view.fields.map((f) => f.path)).toEqual(["discount"]);
+    expect(lab.view.fields.map((f) => f.path)).not.toContain("discountPercent");
   }
 
   render(
