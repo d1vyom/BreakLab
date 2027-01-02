@@ -72,6 +72,30 @@ describe("expiring idle self-assign claims", () => {
     },
   );
 
+  const earlierMerge = {
+    ...pr,
+    state: "MERGED",
+    createdAt: "2027-01-01T09:59:58Z", // One second before the current assignment.
+  };
+
+  it("releases a claim when the assignee's only merged PR predates it", async () => {
+    const api = setup();
+    api.listLinkedPulls.mockResolvedValue([earlierMerge]);
+
+    await expect(expireAssignments(api, now)).resolves.toBe(1);
+    expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
+    expect(api.reply).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a claim with an open PR alongside an earlier merge", async () => {
+    const api = setup();
+    api.listLinkedPulls.mockResolvedValue([earlierMerge, pr]);
+
+    await expect(expireAssignments(api, now)).resolves.toBe(0);
+    expect(api.unassign).not.toHaveBeenCalled();
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
   it("does not treat an unrelated author, repository, or closed PR as progress", async () => {
     const api = setup();
     api.listLinkedPulls.mockResolvedValue([
