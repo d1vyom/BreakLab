@@ -14,6 +14,8 @@ If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/label
 
 For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
 
+GitHub Actions adds `SWoC27` to open PRs and copies the linked issue's `Easy`, `Medium`, or `Hard` label when the difficulty is clear. If no issue is attached, refer to it in the PR title or description, for example with `Refs #123`. Issues with conflicting difficulty levels are left for maintainer review.
+
 These are example scopes. Check availability on GitHub.
 
 | Experience | Example issue | Evidence for review |
