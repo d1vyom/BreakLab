@@ -1,10 +1,11 @@
 import { appendFileSync } from "node:fs";
 
-const claimDurationMs = 72 * 60 * 60 * 1000;
+const inactivityDays = 5;
+const inactivityMs = inactivityDays * 24 * 60 * 60 * 1000;
 const actionsBot = "github-actions[bot]";
 
 export const expiryNotice =
-  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.";
+  `Open a linked pull request within ${inactivityDays} days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after ${inactivityDays} days without an update if you have no linked open or merged pull request.`;
 
 const normalLogin = (login: string) => login.toLowerCase();
 export const claimMarker = (login: string) =>
@@ -77,12 +78,12 @@ export function formatSweepSummary(summary: SweepSummary) {
     ["Released now", summary.released],
     ["Protected by a linked pull request", summary.protected],
     ["Kept as unverifiable", summary.unverifiable],
-    ["Still inside the 3-day window", summary.insideWindow],
+    [`Still inside the ${inactivityDays}-day inactivity window`, summary.insideWindow],
   ] as const;
   const lines = [
     "### Assignment expiry sweep",
     "",
-    `Examined ${summary.inspected} claim(s) past the 3-day window.`,
+    `Examined ${summary.inspected} claim(s) past the ${inactivityDays}-day inactivity window.`,
     "",
     "| Outcome | Count |",
     "| --- | --- |",
@@ -134,6 +135,25 @@ function noticeTime(comments: ClaimComment[], login: string) {
   return notice ? Date.parse(notice.created_at) : NaN;
 }
 
+function lastActivity(comments: ClaimComment[], login: string, noticed: number) {
+  const assignee = normalLogin(login);
+  let latest = noticed;
+  for (const comment of comments) {
+    const body = comment.body.trim();
+    if (
+      !comment.user ||
+      normalLogin(comment.user.login) !== assignee ||
+      !body ||
+      body === "/assign" ||
+      body === "/unassign"
+    )
+      continue;
+    const posted = Date.parse(comment.created_at);
+    if (posted > latest) latest = posted;
+  }
+  return latest;
+}
+
 type ExpiryReads = Omit<ExpiryApi, "unassign" | "reply">;
 export type ClaimDecision = {
   issue: number;
@@ -161,12 +181,13 @@ async function decide(
   // claim, so the sweep leaves it alone and does not count it.
   if (!Number.isFinite(noticed))
     return keep("no expiry notice, so it is a manual or older assignment");
-  if (now - noticed < claimDurationMs)
-    return keep(
-      "can't expire before " +
-        new Date(noticed + claimDurationMs).toISOString(),
+  const active = (latest: number) =>
+    keep(
+      "can't expire before " + new Date(latest + inactivityMs).toISOString(),
       "insideWindow",
     );
+  const activity = lastActivity(comments, login, noticed);
+  if (now - activity < inactivityMs) return active(activity);
   tally.inspected++;
 
   const current = await api.getIssue(issue);
@@ -216,13 +237,23 @@ async function decide(
   )
     return keep("has a linked open or merged pull request", "protected");
 
+  // The assignee may have posted while the sweep was looking up the PRs.
+  const refreshed = await api.listComments(issue);
+  if (noticeTime(refreshed, login) !== noticed)
+    return keep("the expiry notice changed during the check", "unverifiable");
+  const latestActivity = lastActivity(refreshed, login, noticed);
+  if (now - latestActivity < inactivityMs) {
+    tally.inspected--;
+    return active(latestActivity);
+  }
+
   return {
     issue,
     login,
     release: true,
     reason:
-      "no linked open or merged pull request since the notice at " +
-      new Date(noticed).toISOString(),
+      "no linked open or merged pull request, and no update since " +
+      new Date(latestActivity).toISOString(),
   };
 }
 
@@ -292,7 +323,7 @@ export async function expireAssignments(
       tally.released++;
       await api.reply(
         issue,
-        `@${login} Your assignment was released after three days without a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
+        `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
       );
     },
   );

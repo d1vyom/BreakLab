@@ -10,7 +10,7 @@ import { formatPreview, main } from "./preview-expiry";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const now = new Date("2027-01-04T10:00:00Z");
+const now = new Date("2027-01-06T10:00:00Z");
 const assigned = "2027-01-01T09:59:59Z";
 const notified = "2027-01-01T10:00:00Z";
 const pull = {
@@ -23,6 +23,7 @@ type Claim = {
   labels?: string[];
   logins?: string[];
   noticed?: string | null;
+  posted?: string;
   events?: { event: string; created_at: string }[];
   pulls?: LinkedPull[];
   current?: object;
@@ -47,6 +48,7 @@ const claims: Record<number, Claim> = {
   8: { broken: true },
   9: { labels: [] },
   10: { logins: ["maintainer", "Learner"], pulls: [{ ...pull, state: "CLOSED" }] },
+  11: { posted: "2027-01-03T10:00:00Z" },
 };
 
 function issue(number: number, latest = false) {
@@ -60,7 +62,7 @@ function issue(number: number, latest = false) {
   };
 }
 const comments = (number: number) => {
-  const { noticed = notified } = claims[number];
+  const { noticed = notified, posted } = claims[number];
   return noticed
     ? [
         {
@@ -68,6 +70,15 @@ const comments = (number: number) => {
           user: { login: "github-actions[bot]" },
           created_at: noticed,
         },
+        ...(posted
+          ? [
+              {
+                body: "Still working on it.",
+                user: { login: "Learner" },
+                created_at: posted,
+              },
+            ]
+          : []),
       ]
     : [];
 };
@@ -151,20 +162,21 @@ describe("previewing expired claims", () => {
     const fetchMock = github();
     vi.stubGlobal("fetch", fetchMock);
     const { output, failed } = await main("test-token", now);
-    expect(output).toBe(`Expiry preview for 2027-01-04T10:00:00.000Z. Nothing was changed.
+    expect(output).toBe(`Expiry preview for 2027-01-06T10:00:00.000Z. Nothing was changed.
 
 Would be released (2)
-- #1 Learner: no linked open or merged pull request since the notice at 2027-01-01T10:00:00.000Z
-- #10 Learner: no linked open or merged pull request since the notice at 2027-01-01T10:00:00.000Z
+- #1 Learner: no linked open or merged pull request, and no update since 2027-01-01T10:00:00.000Z
+- #10 Learner: no linked open or merged pull request, and no update since 2027-01-01T10:00:00.000Z
 
-Would be kept (7)
-- #2 Learner: can't expire before 2027-01-04T10:00:00.001Z
+Would be kept (8)
+- #2 Learner: can't expire before 2027-01-06T10:00:00.001Z
 - #3 Learner: no expiry notice, so it is a manual or older assignment
 - #4 Learner: has a linked open or merged pull request
 - #5 Learner: the expiry notice does not belong to the current assignment
 - #6 Learner: the issue is no longer open for self-assignment
 - #7 Learner: no longer assigned
 - #10 maintainer: no expiry notice, so it is a manual or older assignment
+- #11 Learner: can't expire before 2027-01-08T10:00:00.000Z
 
 Could not be checked (1)
 - #8: Error: Could not verify linked pull requests for #8`);
@@ -185,7 +197,7 @@ Could not be checked (1)
 
   it("says so when there is nothing to check", () => {
     expect(formatPreview({ decisions: [], problems: [] }, now)).toBe(
-      "Expiry preview for 2027-01-04T10:00:00.000Z. Nothing was changed.\n\nNo assigned claims.",
+      "Expiry preview for 2027-01-06T10:00:00.000Z. Nothing was changed.\n\nNo assigned claims.",
     );
   });
 

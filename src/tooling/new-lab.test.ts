@@ -361,6 +361,14 @@ test.each(catalog)("labs/$id has no TODO left from new-lab", (lab) => {
   expect(text).not.toContain("TODO");
 });
 
+test("prints relative routes for all four roles after scaffolding", async () => {
+  const output = await newLab([id, "--from", "vanishing-cart"], labs);
+  expect(output).toContain(`Role routes:\n  #/lab/${id}/detective\n  #/lab/${id}/developer\n  #/lab/${id}/tester\n  #/lab/${id}/reviewer`);
+  const dry = await newLab([`${id}-dry`, "--from", "vanishing-cart", "--dry-run"], labs);
+  expect(dry).not.toContain("Role routes:");
+  expect(dry).not.toContain(`#/lab/${id}-dry/`);
+});
+
 test("--list groups every lab under its view kind and writes nothing", async () => {
   const before = read(root);
   const output = (await newLab(["--list"], labs)) as string;

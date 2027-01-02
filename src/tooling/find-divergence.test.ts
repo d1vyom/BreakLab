@@ -181,6 +181,106 @@ test("reports visible differences and failures apart from hidden ones", async ()
   }
 });
 
+// Clear forgets to save, and it also leaves the pencils in the cart.
+const twoKinds = approved(
+  cart,
+  cart.reference.replace(
+    /state\.cart = \{ notebook: 0, pencil: 0 \};\s+state\.saved = \{ \.\.\.state\.cart \};/,
+    "state.cart = { notebook: 0, pencil: state.cart.pencil };",
+  ),
+  ["twice", "single", "mixed", "fresh"],
+);
+
+test("--kind shows one kind and counts the others", async () => {
+  await audit(twoKinds);
+  const args = ["vanishing-cart", "--steps", "2"];
+  const all = JSON.parse(await run([...args, "--json"], [twoKinds]));
+  expect(all).not.toHaveProperty("kinds");
+  expect(all.patches[0]).not.toHaveProperty("leftOut");
+  const [hidden, visible] = all.patches[0].divergences;
+  expect(all.patches[0].divergences).toHaveLength(2);
+  expect([hidden.kind, visible.kind]).toEqual(["hidden", "visible"]);
+
+  // The same search, with one of its two findings.
+  vi.mocked(execute).mockClear();
+  const json = JSON.parse(
+    await run([...args, "--json", "--kind", "visible"], [twoKinds]),
+  );
+  const calls = vi.mocked(execute).mock.calls.length;
+  expect(json).toEqual({
+    ...all,
+    kinds: ["visible"],
+    patches: [
+      { ...all.patches[0], divergences: [visible], leftOut: { hidden: 1 } },
+    ],
+  });
+  vi.mocked(execute).mockClear();
+  const text = await run(args, [twoKinds]);
+  expect(vi.mocked(execute).mock.calls).toHaveLength(calls);
+
+  expect(text).toBe(`Lab: vanishing-cart
+
+patch: 12 traces of up to 2 steps
+- hidden: Add notebook > Clear cart
+  saved.notebook: reference 0, patch 1
+- visible: Add pencil > Clear cart
+  cart.pencil: reference 0, patch 1`);
+  expect(await run([...args, "--kind", "visible"], [twoKinds]))
+    .toBe(`Lab: vanishing-cart
+Only findings of kind: visible
+
+patch: 12 traces of up to 2 steps
+- visible: Add pencil > Clear cart
+  cart.pencil: reference 0, patch 1
+- Not shown: 1 hidden.`);
+});
+
+test("--kind can be repeated and never hides that something was found", async () => {
+  const args = ["vanishing-cart", "--steps", "2"];
+  const both = ["--kind", "visible", "--kind", "hidden", "--kind", "visible"];
+  const output = await run([...args, ...both], [twoKinds]);
+  expect(output).toContain("Only findings of kind: hidden, visible\n");
+  expect(output).toContain("- hidden: Add notebook");
+  expect(output).toContain("- visible: Add pencil");
+  expect(output).not.toContain("Not shown");
+
+  // The budget ends early, whatever is shown.
+  expect(
+    await run([...args, "--traces", "11", "--kind", "failure"], [twoKinds]),
+  ).toBe(`Lab: vanishing-cart
+Only findings of kind: failure
+
+patch: 11 traces of up to 2 steps
+- No finding of this kind in these traces.
+- Not shown: 1 hidden.
+- Stopped at 11 traces, so longer traces were not all tried.`);
+
+  expect(await run([...args, "--kind", "failure"], [twoKinds])).toContain(
+    "- Not shown: 1 hidden, 1 visible.",
+  );
+
+  // Nothing was left out here, so there really is no difference.
+  expect(
+    await run(["vanishing-cart", "--traces", "7", "--kind", "failure"], [twoKinds]),
+  ).toContain("- No difference from the reference in these traces.\n- Stopped");
+});
+
+test("--export-trace counts the findings that --kind shows", async () => {
+  const args = ["vanishing-cart", "--steps", "2", "--patch", "patch"];
+  const all = JSON.parse(await run([...args, "--json"], [twoKinds]));
+  const [hidden, visible] = all.patches[0].divergences;
+  const exported = async (...more: string[]) =>
+    JSON.parse(await run([...args, ...more], [twoKinds])).actions;
+
+  expect(await exported("--export-trace", "1")).toEqual(hidden.actions);
+  expect(
+    await exported("--kind", "visible", "--export-trace", "1"),
+  ).toEqual(visible.actions);
+  await expect(
+    exported("--kind", "visible", "--export-trace", "2"),
+  ).rejects.toThrow("has 1 divergence(s) of kind visible within this budget");
+});
+
 test("search traces deliver only requests that are pending", async () => {
   // A late response is ignored on screen, but it stays in the pending list.
   // The shipped fixtures would reject this patch, so it is only set up here.
@@ -406,6 +506,8 @@ test.each([
   [["vanishing-cart", "--steps", "9"], "--steps needs a whole number from 1 to 8."],
   [["vanishing-cart", "--traces", "1.5"], "--traces needs a whole number from 1 to 2000."],
   [["vanishing-cart", "--traces", "2001"], "--traces needs a whole number from 1 to 2000."],
+  [["vanishing-cart", "--kind", "Hidden"], "--kind needs hidden, visible, failure."],
+  [["vanishing-cart", "--kind"], "'--kind <value>' argument missing"],
   [["missing"], 'Unknown lab "missing". Choose from'],
 ])("refuses %j", async (args, message) => {
   await expect(run(args)).rejects.toThrow(message);

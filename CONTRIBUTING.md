@@ -12,7 +12,7 @@ Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull 
 
 If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to five open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
-For a new `/assign` claim, open a PR that links to the issue within three days of the bot's confirmation. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. The bot checks hourly and releases the claim if it finds no linked open or merged PR from you. Existing assignments and assignments made by a maintainer are outside this rule.
+For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
 
 These are example scopes. Check availability on GitHub.
 
@@ -41,6 +41,37 @@ A maintainer can manually assign a contributor to an issue without the contribut
 Maintainers can preview the hourly expiry check. It uses the same rules as the live check and lists which claims would be released or kept, and why, but it can't unassign anyone or comment. Start the **Assign issue** workflow by hand from the Actions tab, or run `npm run preview-expiry` with a read-only token in `GH_TOKEN`. It exits with 1 if it could not check an issue.
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
+
+### When an expired claim is not released
+
+The [Assign issue](.github/workflows/assign-issue.yml) workflow scans hourly at minute 23. GitHub can start a scheduled run late, so check what happened before reporting a fault. These commands only read:
+
+```sh
+gh run list --repo d1vyom/BreakLab --workflow assign-issue.yml --event schedule --limit 5
+gh run view RUN_ID --repo d1vyom/BreakLab --log
+```
+
+| What you see | Meaning | What to do |
+| --- | --- | --- |
+| No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
+| A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
+| A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
+
+[assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
+
+- The issue is open, assigned and labeled `self-assign`.
+- Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
+- The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
+- They have no open linked pull request in this repository, and no merged one opened after the assignment.
+
+The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
+
+```sh
+npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full five days"
+npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at five days"
+```
+
+Do not remove an active assignee by hand to force a release, and never paste a token into an issue or a log excerpt.
 
 ## Update your fork and resolve conflicts
 
@@ -272,6 +303,14 @@ To search a single approved patch, name its candidate ID. It gets the whole budg
 npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 ```
 
+To see only what a learner can observe, or only another kind of finding, add `--kind`. You can repeat it:
+
+```sh
+npm run find-divergence -- coupon-boundary --kind visible --kind failure
+```
+
+This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
+
 To try a reported divergence in Tester, use the same patch and search budget with
 `--export-trace N`, where `N` is its one-based position in that patch's
 divergences (use `--json` to see the full list). For example, if the first
@@ -285,6 +324,7 @@ Open the matching lab's Tester and import `trace.json`. It contains only the
 ordered actions, not an accepted assertion, expected values or graded result.
 The export mode requires `--patch`, cannot be combined with `--json`, and
 exits nonzero without JSON when the selected divergence does not exist.
+With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
@@ -572,6 +612,8 @@ npm run compare-labs -- before labs/coupon-boundary
 ```
 
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
+
+Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
 The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
 

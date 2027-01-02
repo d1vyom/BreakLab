@@ -24,8 +24,12 @@ const limits = {
 const MAX_SHOWN = 5;
 const MAX_VALUE_LENGTH = 120;
 
-const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--steps <n>] [--traces <n>] [--json | --export-trace <n>]
+const kinds = ["hidden", "visible", "failure"] as const;
+type Kind = (typeof kinds)[number];
+
+const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--kind <kind>]... [--steps <n>] [--traces <n>] [--json | --export-trace <n>]
   --patch   search only this approved patch (default: every approved patch)
+  --kind    show only findings of this kind: ${kinds.join(", ")} (default: every kind)
   --steps   longest trace to try, 1 to ${limits.steps.max} (default ${limits.steps.initial})
   --traces  most traces to try for each patch, 1 to ${limits.traces.max} (default ${limits.traces.initial})
   --export-trace  export the nth divergence (1-based) of --patch as Tester import JSON`;
@@ -36,7 +40,7 @@ export interface Divergence {
    * visible: a visible field differs.
    * failure: the patch throws or returns a state that the lab does not allow.
    */
-  kind: "hidden" | "visible" | "failure";
+  kind: Kind;
   actions: Action[];
   steps: string[];
   /** The first differing field and both values, except for a failure. */
@@ -52,6 +56,8 @@ export interface PatchDivergences {
   /** False when the trace budget ended before every trace was covered. */
   complete: boolean;
   divergences: Divergence[];
+  /** Findings that --kind does not show. Only with that option. */
+  leftOut?: Partial<Record<Kind, number>>;
 }
 
 export interface DivergenceReport {
@@ -60,6 +66,8 @@ export interface DivergenceReport {
   limits: { steps: number; traces: number };
   /** The patch that was asked for. Missing when every approved patch was searched. */
   only?: string;
+  /** The kinds that --kind asked for. Missing when every kind is shown. */
+  kinds?: Kind[];
   patches: PatchDivergences[];
 }
 
@@ -196,24 +204,62 @@ export async function findDivergences(
   };
 }
 
+/**
+ * Keeps only the findings of some kinds. It filters a finished report, so the
+ * search, its budget and the number of traces stay the same.
+ */
+export function showKinds(
+  report: DivergenceReport,
+  shown: Kind[],
+): DivergenceReport {
+  return {
+    ...report,
+    kinds: kinds.filter((kind) => shown.includes(kind)),
+    patches: report.patches.map((patch) => {
+      const leftOut: PatchDivergences["leftOut"] = {};
+      for (const { kind } of patch.divergences)
+        if (!shown.includes(kind)) leftOut[kind] = (leftOut[kind] ?? 0) + 1;
+      return {
+        ...patch,
+        divergences: patch.divergences.filter(({ kind }) =>
+          shown.includes(kind),
+        ),
+        leftOut,
+      };
+    }),
+  };
+}
+
 const short = (text: string) =>
   text.length <= MAX_VALUE_LENGTH
     ? text
     : text.slice(0, MAX_VALUE_LENGTH - 1) + "…";
 
-function format({ labId, limits: budget, only, patches }: DivergenceReport) {
+function format({
+  labId,
+  limits: budget,
+  only,
+  kinds: shown,
+  patches,
+}: DivergenceReport) {
   const lines = [`Lab: ${labId}`];
   if (only !== undefined)
     lines.push(
       `Only patch: ${only}`,
       `Budget: up to ${budget.steps} steps and ${budget.traces} traces`,
     );
+  if (shown) lines.push(`Only findings of kind: ${shown.join(", ")}`);
   if (!patches.length)
     lines.push("", "This lab has no approved patch to compare.");
-  for (const { id, traces, complete, divergences } of patches) {
+  for (const { id, traces, complete, divergences, leftOut } of patches) {
     lines.push("", `${id}: ${traces} traces of up to ${budget.steps} steps`);
+    const others = kinds.filter((kind) => leftOut?.[kind]);
     if (!divergences.length)
-      lines.push("- No difference from the reference in these traces.");
+      lines.push(
+        others.length
+          ? "- No finding of this kind in these traces."
+          : "- No difference from the reference in these traces.",
+      );
     for (const d of divergences.slice(0, MAX_SHOWN))
       lines.push(
         `- ${d.kind}: ${d.steps.join(" > ")}`,
@@ -224,6 +270,10 @@ function format({ labId, limits: budget, only, patches }: DivergenceReport) {
     if (divergences.length > MAX_SHOWN)
       lines.push(
         `- ${divergences.length - MAX_SHOWN} more. Use --json to see all.`,
+      );
+    if (others.length)
+      lines.push(
+        `- Not shown: ${others.map((kind) => `${leftOut![kind]} ${kind}`).join(", ")}.`,
       );
     if (!complete)
       lines.push(
@@ -242,9 +292,16 @@ function whole(name: keyof typeof limits, value: string | undefined) {
   return number;
 }
 
+function toKind(value: string): Kind {
+  const kind = kinds.find((name) => name === value);
+  if (!kind) throw new Error(`--kind needs ${kinds.join(", ")}.`);
+  return kind;
+}
+
 export async function run(args: string[], labs = catalog): Promise<string> {
   let id: string;
   let only: string | undefined;
+  let shown: Kind[] | undefined;
   let budget: DivergenceReport["limits"];
   let json: boolean | undefined;
   let exportTrace: number | undefined;
@@ -254,6 +311,7 @@ export async function run(args: string[], labs = catalog): Promise<string> {
       allowPositionals: true,
       options: {
         patch: { type: "string" },
+        kind: { type: "string", multiple: true },
         steps: { type: "string" },
         traces: { type: "string" },
         json: { type: "boolean" },
@@ -263,6 +321,7 @@ export async function run(args: string[], labs = catalog): Promise<string> {
     if (positionals.length !== 1) throw new Error("Name one lab.");
     id = positionals[0];
     only = values.patch;
+    shown = values.kind?.map(toKind);
     json = values.json;
     if (values["export-trace"] !== undefined) {
       if (only === undefined)
@@ -286,13 +345,14 @@ export async function run(args: string[], labs = catalog): Promise<string> {
     throw new Error(
       `Unknown lab "${id}". Choose from ${labs.map((entry) => entry.id).join(", ")}.`,
     );
-  const report = await findDivergences(lab, budget, only);
+  const found = await findDivergences(lab, budget, only);
+  const report = shown ? showKinds(found, shown) : found;
   if (exportTrace !== undefined) {
     const { divergences } = report.patches[0];
     const selected = divergences[exportTrace - 1];
     if (selected === undefined)
       throw new Error(
-        `Patch "${only}" has ${divergences.length} divergence(s) within this budget; cannot export trace ${exportTrace}.`,
+        `Patch "${only}" has ${divergences.length} divergence(s)${shown ? ` of kind ${report.kinds!.join(", ")}` : ""} within this budget; cannot export trace ${exportTrace}.`,
       );
     const output = JSON.stringify({ actions: selected.actions }, null, 2);
     // The Tester accepts action-only JSON. Validate with its actual importer
