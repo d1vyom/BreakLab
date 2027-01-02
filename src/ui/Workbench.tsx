@@ -10,6 +10,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -28,6 +29,7 @@ import {
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -93,6 +95,7 @@ export function Workbench({
     saveCheckpoint,
     restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
@@ -438,6 +441,19 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
@@ -674,6 +690,7 @@ export function Workbench({
                     <select
                       disabled={busy}
                       required
+                      aria-describedby="verdict-hint"
                       value={
                         decision.approve === null
                           ? ""
@@ -700,6 +717,10 @@ export function Workbench({
                       <option value="reject">Request changes</option>
                     </select>
                   </label>
+                  <small id="verdict-hint">
+                    Approve needs a passing full suite. Request changes needs a
+                    failing test case.
+                  </small>
                   <label>
                     Reason
                     <select
