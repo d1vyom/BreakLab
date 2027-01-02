@@ -828,14 +828,38 @@ function onProgress(listener: () => void) {
   };
 }
 
+function parseRevision(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 64 || /[\s<>]/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
   const resume = useSyncExternalStore(onProgress, resumeTarget);
+  const [revision, setRevision] = useState<string | null>(null);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const url = new URL(
+      "version.txt",
+      window.location.origin + import.meta.env.BASE_URL,
+    );
+    fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const type = res.headers.get("content-type") ?? "";
+        if (type.includes("text/html")) return;
+        const parsed = parseRevision(await res.text());
+        if (parsed) setRevision(parsed);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   useLayoutEffect(() => {
     document.title = heading + " · BreakLab";
     focusDestination(hash, wasHome.current && home);
@@ -877,6 +901,9 @@ export function App() {
         <a href="#/">BreakLab</a>
         <a href={repo + "/issues"}>Issues</a>
         <a href={repo + "/blob/main/LICENSE"}>MIT license</a>
+        <span style={{ overflowWrap: "anywhere" }}>
+          Revision: {revision ?? "local"}
+        </span>
         <span>Progress stays in this browser</span>
       </footer>
     </>
