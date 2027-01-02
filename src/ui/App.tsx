@@ -381,6 +381,17 @@ function Library({ directory = false }: { directory?: boolean }) {
               </CardHeading>
               <div className={s.byline}>
                 <Author lab={lab} />
+                {lab.credits && lab.credits.length > 0 && (
+                  <>
+                    {" · "}
+                    <a
+                      href={link(lab, "debrief")}
+                      aria-label={"Credits: " + lab.title}
+                    >
+                      Credits
+                    </a>
+                  </>
+                )}
               </div>
               <p>{lab.report}</p>
               <div className={s.cardAction}>

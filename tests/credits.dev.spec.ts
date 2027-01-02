@@ -98,8 +98,37 @@ for (const width of [320, 1280]) {
       page.getByRole("link", { name: "d1vyom" }).first(),
     ).toBeVisible();
     await expect(page.getByText(/Riya Sen|Arun Rao|Mina Patel/)).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Credits: Vanishing cart" }),
+    ).toHaveAttribute("href", "#/lab/vanishing-cart/debrief");
+    await expect(
+      page.getByRole("link", { name: "Credits: Coupon boundary" }),
+    ).toHaveCount(0);
 
-    await page.goto(cart + "debrief");
+    await page.goto("/#/labs");
+    const vcCard = page
+      .locator("article")
+      .filter({ has: page.getByRole("heading", { name: "Vanishing cart" }) });
+    await expect(vcCard.getByRole("link", { name: "d1vyom" })).toHaveAttribute(
+      "href",
+      "https://github.com/d1vyom",
+    );
+    await expect(vcCard.getByText(/Riya Sen|Arun Rao|Mina Patel/)).toHaveCount(
+      0,
+    );
+    const creditsLink = vcCard.getByRole("link", {
+      name: "Credits: Vanishing cart",
+    });
+    await expect(creditsLink).toHaveAttribute(
+      "href",
+      "#/lab/vanishing-cart/debrief",
+    );
+    await expect(
+      page.getByRole("link", { name: "Credits: Coupon boundary" }),
+    ).toHaveCount(0);
+
+    await creditsLink.click();
+    await expect(page).toHaveURL(new RegExp(cart + "debrief$"));
     const credits = page.getByRole("region", { name: "Credits" });
     const items = credits
       .getByRole("list", { name: "Additional credits" })
@@ -132,6 +161,12 @@ for (const width of [320, 1280]) {
     };
 
     await expect(page.getByRole("link", { name: /Resume / })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Patch review" })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("list", { name: "Accepted regression test steps" }),
+    ).toHaveCount(0);
     await checkDebrief();
 
     await completeCart(page);
