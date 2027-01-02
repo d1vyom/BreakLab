@@ -34,6 +34,10 @@ const expectedHints: Partial<
   text: "Leave blank for empty text.",
 };
 
+function sameSteps(a: Action[], b: Action[]) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function Steps({
   lab,
   test,
@@ -57,8 +61,14 @@ export function Steps({
     [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState(""),
     [importStatus, setImportStatus] = useState(""),
-    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null);
+    [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null),
+    // The draft that Load example replaced, and what it was replaced with.
+    [replaced, setReplaced] = useState<{
+      draft: Assertion;
+      by: Assertion;
+    } | null>(null);
   const pickerRef = useRef<HTMLSelectElement | null>(null);
+  const exampleRef = useRef<HTMLButtonElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
@@ -170,6 +180,27 @@ export function Steps({
       setWarning(error instanceof Error ? error.message : String(error));
     }
   }
+  function loadExample() {
+    if (!replace(example)) return;
+    setReplaced(
+      test.actions.length && !sameSteps(test.actions, example)
+        ? { draft: test, by: { ...test, actions: example } }
+        : null,
+    );
+  }
+  // Any other change to the draft ends the offer, so an undo never loses newer work.
+  const canUndo =
+    replaced !== null &&
+    sameSteps(test.actions, replaced.by.actions) &&
+    test.event === replaced.by.event &&
+    test.field === replaced.by.field &&
+    test.value === replaced.by.value;
+  function undoExample() {
+    if (!replaced || !replace(replaced.draft.actions)) return;
+    edit(replaced.draft);
+    setReplaced(null);
+    exampleRef.current?.focus();
+  }
   function move(i: number, d: number) {
     const actions = test.actions.slice();
     const item = actions.splice(i, 1)[0];
@@ -214,9 +245,14 @@ export function Steps({
   return (
     <>
       <div className={s.actions}>
-        <button type="button" onClick={() => replace(example)}>
+        <button ref={exampleRef} type="button" onClick={loadExample}>
           Load example
         </button>
+        {canUndo && (
+          <button type="button" onClick={undoExample}>
+            Undo load example
+          </button>
+        )}
         <button
           type="button"
           disabled={!copy.length}

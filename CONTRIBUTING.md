@@ -276,6 +276,21 @@ npm run find-divergence -- coupon-boundary --kind visible --kind failure
 
 This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
 
+To try a reported divergence in Tester, use the same patch and search budget with
+`--export-trace N`, where `N` is its one-based position in that patch's
+divergences (use `--json` to see the full list). For example, if the first
+divergence exists:
+
+```sh
+npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000 --export-trace 1 > trace.json
+```
+
+Open the matching lab's Tester and import `trace.json`. It contains only the
+ordered actions, not an accepted assertion, expected values or graded result.
+The export mode requires `--patch`, cannot be combined with `--json`, and
+exits nonzero without JSON when the selected divergence does not exist.
+With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
+
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
 ### Count all items in a shop cart
