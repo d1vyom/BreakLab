@@ -46,13 +46,18 @@ test("a fresh catalog shows no completed or in-progress labs", async ({
   ).toHaveCount(0);
 });
 
-async function seedCompletion(page: Page) {
-  await page.goto("/#/contribute");
-  for (const [id, state] of [
+type SeededLab = readonly [id: string, state: "visited" | "partial" | "complete"];
+
+async function seedCompletion(
+  page: Page,
+  seeded: readonly SeededLab[] = [
     ["vanishing-cart", "visited"],
     ["cart-capacity", "partial"],
     ["coupon-boundary", "complete"],
-  ] as const) {
+  ],
+) {
+  await page.goto("/#/contribute");
+  for (const [id, state] of seeded) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
     const manifest: Lab = JSON.parse(read("manifest.json"));
     const candidates: Lab["candidates"] = JSON.parse(read("candidates.json"));
@@ -739,6 +744,41 @@ test("Back from a lab restores the directory filters without extra history entri
   await page.goBack();
   await expectFilters(page, "cart", "Intermediate");
   await expect(titles(page)).toHaveText(cartCards);
+});
+
+test("Back from a lab restores title order together with the completion filter", async ({
+  page,
+}) => {
+  await seedCompletion(page, [
+    ["vanishing-cart", "partial"],
+    ["stale-search", "partial"],
+    ["cart-capacity", "partial"],
+    ["coupon-boundary", "complete"],
+  ]);
+  const filter = page.getByRole("combobox", { name: "Completion" });
+  const order = page.getByRole("combobox", { name: "Order" });
+  const byTitle = ["Cart at capacity", "Stale search", "Vanishing cart"];
+  const expectRestored = async () => {
+    await expect(filter).toHaveValue("In progress");
+    await expect(order).toHaveValue("title");
+    await expect(titles(page)).toHaveText(byTitle);
+  };
+
+  await filter.selectOption("In progress");
+  await expect(titles(page)).toHaveCount(byTitle.length);
+  // The recommended order must differ, or the title order would prove nothing.
+  expect(await titles(page).allTextContents()).not.toEqual(byTitle);
+  await order.selectOption("title");
+  await expectRestored();
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectRestored();
+
+  await page.goForward();
+  await expectLab(page);
+  await page.goBack();
+  await expectRestored();
 });
 
 test("a reload keeps the directory filters and a new visit starts unfiltered", async ({
