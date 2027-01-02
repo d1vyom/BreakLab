@@ -147,6 +147,34 @@ describe("failed pull request checks", () => {
     expect(comment).not.toHaveBeenCalled();
   });
 
+  it("finds an existing bot notification on the second comment page", async () => {
+    const { api, get, comment } = setup();
+    const firstPage = Array.from({ length: 100 }, (_, i) => ({
+      body: `Review comment ${i}`,
+      user: { login: "learner" },
+    }));
+    get
+      .mockResolvedValueOnce({ workflow_runs: [run] })
+      .mockResolvedValueOnce(pr)
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce([
+        {
+          body: "<!-- breaklab-pr-notification:ci:head-1 -->",
+          user: { login: "github-actions[bot]" },
+        },
+      ]);
+
+    await notify("workflow_run", { workflow_run: run }, api, merged);
+
+    expect(
+      get.mock.calls.filter(([path]) => path.startsWith("issues/42/comments")),
+    ).toEqual([
+      ["issues/42/comments?per_page=100&page=1"],
+      ["issues/42/comments?per_page=100&page=2"],
+    ]);
+    expect(comment).not.toHaveBeenCalled();
+  });
+
   it("deduplicates bot comments and ignores markers posted by contributors", async () => {
     const { api, comment } = setup();
     await notify("workflow_run", { workflow_run: run }, api, merged);
