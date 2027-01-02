@@ -520,6 +520,36 @@ test("audits an external lab folder via --folder without changing tracked labs",
 }, 30_000);
 
 
+test.each([[], ["--json"]])(
+  "an external lab folder with an empty candidates file names that file %j",
+  (...flags) => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-empty-"));
+    try {
+      const extDir = join(tempRoot, coupon.id);
+      cpSync(join("labs", coupon.id), extDir, { recursive: true });
+      const run = () =>
+        spawnSync(
+          process.execPath,
+          ["src/tooling/cli.ts", "--folder", extDir, ...flags],
+          { encoding: "utf8" },
+        );
+      // The copy is valid, so only the empty file can cause the error below.
+      expect(run()).toMatchObject({ status: 0, stderr: "" });
+
+      writeFileSync(join(extDir, "candidates.json"), "[]");
+      const empty = run();
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toBe("");
+      expect(empty.stderr.trim()).toBe(
+        "labs/coupon-boundary/candidates.json: Too small: expected array to have >=1 items",
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {
   const expected = `Lab: coupon-boundary
 
