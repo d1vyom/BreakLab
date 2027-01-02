@@ -615,6 +615,38 @@ test("selecting a role synchronizes artwork, task and destination", async ({
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
 });
 
+test("role explorer buttons describe the roles they will open", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const previous = page.getByRole("button", {
+    name: "Previous role",
+    exact: true,
+  });
+  const next = page.getByRole("button", { name: "Next role", exact: true });
+  const selected = page.getByRole("tab", { selected: true });
+
+  await expect(selected).toContainText("Detective");
+  await expect(previous).toHaveAccessibleDescription("Reviewer");
+  await expect(next).toHaveAccessibleDescription("Tester");
+  await previous.click();
+  await expect(selected).toContainText("Reviewer");
+  await expect(previous).toHaveAccessibleDescription("Developer");
+  await expect(next).toHaveAccessibleDescription("Detective");
+  await next.click();
+  await expect(selected).toContainText("Detective");
+
+  await expect(next).toHaveAccessibleDescription("Tester");
+  await next.click();
+  await expect(selected).toContainText("Tester");
+  await selected.press("End");
+  await expect(selected).toContainText("Reviewer");
+  await expect(previous).toHaveAccessibleDescription("Developer");
+  await expect(next).toHaveAccessibleDescription("Detective");
+  await previous.click();
+  await expect(selected).toContainText("Developer");
+});
+
 test("role explorer supports End, Home and arrow wraparound keys", async ({
   page,
 }) => {
