@@ -312,5 +312,85 @@
       },
       "clear-all": "pass"
     }
+  },
+  {
+    "id": "same-query-overlap",
+    "title": "Empty response while the same query is waiting again",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "moss"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "moss"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "moss"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": {
+        "step": 3,
+        "path": "pending",
+        "value": []
+      }
+    }
   }
 ]
