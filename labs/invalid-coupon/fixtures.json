@@ -295,5 +295,56 @@
       },
       "reject-all": "pass"
     }
+  },
+  {
+    "id": "switch-before-apply",
+    "title": "Switch INVALID to SAVE10 before Apply at ₹501",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "code",
+        "value": "SAVE10"
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50100,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "SAVE10",
+        "discount": 5010
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "reject-all": {
+        "step": 4,
+        "path": "discount",
+        "value": 0
+      }
+    }
   }
 ]
