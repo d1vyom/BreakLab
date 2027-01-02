@@ -601,6 +601,7 @@ export function Workbench({
               )}
               {isTest && (
                 <>
+                  <h3>Scratch slot</h3>
                   <button
                     type="button"
                     disabled={busy}
@@ -622,6 +623,7 @@ export function Workbench({
                       Scratch slot: {p.scratch?.actions.length ?? 0} actions
                     </small>
                   </p>
+                  <h3>Current draft</h3>
                   <Steps
                     lab={lab}
                     test={p.test}
@@ -860,6 +862,18 @@ export function Workbench({
                 Hint {i + 1} · {h}
               </p>
             ))}
+            {isTest && p.accepted && (
+              <>
+                <h3>Accepted case</h3>
+                <p>
+                  <small>
+                    {p.accepted.actions.length}{" "}
+                    {p.accepted.actions.length === 1 ? "action" : "actions"},
+                    used by the Developer checks
+                  </small>
+                </p>
+              </>
+            )}
             {isDev && (
               <>
                 <Results
