@@ -187,6 +187,11 @@ async function completeVisited(page: Page) {
       action: { type: "subtotal", value: 50000 },
       value: "50",
     },
+    "coupon-toggle-clear": {
+      field: "discount",
+      action: { type: "subtotal", value: 50000 },
+      value: "0",
+    },
     "invalid-coupon": {
       field: "discount",
       action: { type: "subtotal", value: 50100 },

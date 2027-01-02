@@ -217,6 +217,7 @@ async function completeOtherLabs(page: Page) {
   const cases = [
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
+    ["coupon-toggle-clear", "discount", "50"],
     ["invalid-coupon", "discount", "0"],
     ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
