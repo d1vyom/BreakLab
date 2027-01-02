@@ -1,0 +1,50 @@
+{
+  "id": "receipt-coupon-selection",
+  "revision": 1,
+  "author": {
+    "name": "P SRIKAR NAIDU",
+    "url": "https://github.com/srikar-naidu"
+  },
+  "title": "Coupon selection preserves the basket",
+  "difficulty": "Intermediate",
+  "concept": "State transitions",
+  "report": "After changing the basket to ₹501, selecting SAVE10 changes the total before I press Apply. Why?",
+  "hints": [
+    "Compare the total before and after selecting SAVE10 at ₹501.",
+    "Selecting a code resets the discount, so the total should still equal the current subtotal.",
+    "Look for a code action that also writes the default subtotal."
+  ],
+  "causes": [
+    {
+      "id": "reset",
+      "label": "Selecting a coupon also resets the subtotal."
+    },
+    {
+      "id": "discount",
+      "label": "Selecting a coupon applies the discount immediately."
+    },
+    {
+      "id": "threshold",
+      "label": "The minimum order threshold is wrong."
+    }
+  ],
+  "cause": "reset",
+  "reasons": [
+    {
+      "id": "partial",
+      "label": "The patch preserves the basket for SAVE10 but still resets it for INVALID."
+    },
+    {
+      "id": "kept",
+      "label": "Every code selection preserves the subtotal and clears the discount."
+    }
+  ],
+  "target": {
+    "action": "code",
+    "fields": [
+      "total"
+    ]
+  },
+  "example": "save10-after-change",
+  "debrief": "Selecting a code should update the code and clear the discount while preserving the current subtotal. The original resets the basket on code selection, so the total changes before Apply. The partial patch handles SAVE10 but still resets the basket for INVALID. Check both codes after a subtotal change and use the default basket as a control."
+}

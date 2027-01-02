@@ -256,6 +256,11 @@ test.describe("Tester file imports", () => {
 
     const finish = await startSlowImport(page);
     await importPencil(page);
+    // The new file supersedes the slow read, but must not replace the draft
+    // until the learner confirms its preview.
+    await expect(page.getByRole("group", { name: "Preview imported steps" })).toBeVisible();
+    await expect(expected).toHaveValue("2");
+    await button(page, "Replace pending steps").click();
     await expect(rows(page)).toHaveText(["1. Add pencil"]);
     await expected.fill("1");
     await finish();
@@ -376,6 +381,69 @@ test("Tester names the step that the expected value is checked after", async ({
   await event.selectOption({ label: "After step 2" });
   await button(page, "Remove step 2").click();
   await expect(note).toHaveText("Checked after step 1: Add pencil");
+});
+
+test("imported sequence preview preserves pending and accepted tests until confirmed", async ({ page }) => {
+  await page.goto("/#/lab/stale-search/tester");
+  await button(page, "Load example").click();
+  const expected = page.getByLabel("Expected value");
+  await expected.fill("cat #2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+
+  const progress = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("breaklab:v1:stale-search:"))!;
+    const { test, accepted } = JSON.parse(localStorage.getItem(key)!);
+    return { test, accepted };
+  });
+  const accepted = (await progress()).accepted;
+  expect(accepted).not.toBeNull();
+  await page.getByRole("combobox", { name: /^Event/ }).selectOption("2");
+  await expected.fill("pending answer");
+  const prior = await progress();
+  const data = {
+    actions: [
+      { type: "search", query: "cat", id: 1 },
+      { type: "deliver", id: 1 },
+    ],
+  };
+  const choose = () => page.getByLabel("Import test case JSON").setInputFiles({
+    name: "case.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(data)),
+  });
+  const preview = page.getByRole("group", { name: "Preview imported steps" });
+  const cancel = button(page, "Cancel import");
+
+  await choose();
+  await expect(preview).toContainText("2 incoming steps");
+  await expect(preview.getByRole("listitem")).toHaveText(["Search cat", "Deliver cat #1"]);
+  await expect(cancel).toBeFocused();
+  expect(await progress()).toEqual(prior);
+  await page.keyboard.press("Enter");
+  await expect(preview).toHaveCount(0);
+  await expect(expected).toHaveValue("pending answer");
+  await expect(button(page, "Import JSON")).toBeFocused();
+  expect(await progress()).toEqual(prior);
+
+  await choose();
+  await expect(preview).toBeVisible();
+  await expected.fill("edited while previewing");
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByText("Import cancelled because the draft changed.")).toBeVisible();
+  expect((await progress()).accepted).toEqual(accepted);
+
+  await choose();
+  await expect(preview).toBeVisible();
+  await button(page, "Replace pending steps").click();
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator('ol[class*="steps"] li')).toHaveText(["1. Search cat", "2. Deliver cat #1"]);
+  await expect(expected).toHaveValue("");
+  await expect(expected).toBeFocused();
+  const after = await progress();
+  expect(after.test.actions).toEqual(data.actions);
+  expect(after.test.event).toBeUndefined();
+  expect(after.accepted).toEqual(accepted);
 });
 
 test("Tester headings tell the scratch slot, current draft and accepted case apart", async ({

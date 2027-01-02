@@ -42,6 +42,7 @@ function sameSteps(a: Action[], b: Action[]) {
 export function Steps({
   lab,
   test,
+  accepted,
   edit,
   copy,
   example,
@@ -51,6 +52,7 @@ export function Steps({
 }: {
   lab: Lab;
   test: Assertion;
+  accepted?: Assertion | null;
   edit: (t: Assertion) => void;
   copy: Action[];
   example: Action[];
@@ -62,6 +64,10 @@ export function Steps({
     [insertAt, setInsertAt] = useState<number | null>(null),
     [warning, setWarning] = useState(""),
     [importStatus, setImportStatus] = useState(""),
+    [importPreview, setImportPreview] = useState<{
+      actions: Action[];
+      draft: Assertion;
+    } | null>(null),
     [pendingFocus, setPendingFocus] = useState<FocusTarget | null>(null),
     // The draft that Load example replaced, and what it was replaced with.
     [replaced, setReplaced] = useState<{
@@ -71,6 +77,8 @@ export function Steps({
   const pickerRef = useRef<HTMLSelectElement | null>(null);
   const exampleRef = useRef<HTMLButtonElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const importButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelImportRef = useRef<HTMLButtonElement | null>(null);
   const importVersion = useRef(0);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
@@ -151,7 +159,30 @@ export function Steps({
   const latestTest = useRef(test);
   useLayoutEffect(() => {
     latestTest.current = test;
-  }, [test]);
+    // A preview only authorizes replacing the draft that was inspected.
+    if (importPreview && importPreview.draft !== test) {
+      setImportPreview(null);
+      setImportStatus("Import cancelled because the draft changed.");
+    }
+  }, [test, importPreview]);
+  useLayoutEffect(() => {
+    if (importPreview && importPreview.draft === test)
+      cancelImportRef.current?.focus();
+  }, [importPreview, test]);
+
+  function applyImport(actions: Action[]) {
+    setImportPreview(null);
+    edit({ ...test, actions, value: "", event: undefined });
+    setReplaced(null);
+    setSelection(0);
+    setInsertAt(null);
+    setWarning("");
+    setImportStatus(
+      `Imported ${actions.length} ${actions.length === 1 ? "step" : "steps"}. Enter an expected value and submit to check.`,
+    );
+    expectedInputRef?.current?.focus();
+  }
+
   async function importFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target;
     const file = input.files?.[0];
@@ -160,8 +191,10 @@ export function Steps({
     const version = ++importVersion.current;
     const isCurrent = () =>
       version === importVersion.current && importRef.current === input;
+    setImportPreview(null);
+    setImportStatus("");
+    setWarning("");
     if (file.size > MAX_IMPORT_BYTES) {
-      setImportStatus("");
       setWarning(
         `File exceeds the ${MAX_IMPORT_BYTES / 1024} KiB import limit.`,
       );
@@ -175,19 +208,26 @@ export function Steps({
         return;
       }
       const actions = parseImportedCase(lab, text);
-      edit({ ...test, actions, value: "", event: undefined });
-      setSelection(0);
-      setInsertAt(null);
-      setWarning("");
-      setImportStatus(
-        `Imported ${actions.length} ${actions.length === 1 ? "step" : "steps"}. Enter an expected value and submit to check.`,
-      );
-      expectedInputRef?.current?.focus();
+      if (test.actions.length || test.value || test.event !== undefined) {
+        setImportPreview({ actions, draft: test });
+      } else {
+        applyImport(actions);
+      }
     } catch (error) {
       if (!isCurrent()) return;
       setImportStatus("");
       setWarning(error instanceof Error ? error.message : String(error));
     }
+  }
+
+  function cancelImport() {
+    setImportPreview(null);
+    setImportStatus("Import cancelled. Pending draft unchanged.");
+    importButtonRef.current?.focus();
+  }
+  function confirmImport() {
+    if (!importPreview || importPreview.draft !== latestTest.current) return;
+    applyImport(importPreview.actions);
   }
   function loadExample() {
     if (!replace(example)) return;
@@ -196,6 +236,29 @@ export function Steps({
         ? { draft: test, by: { ...test, actions: example } }
         : null,
     );
+  }
+  function restoreAccepted() {
+    if (!accepted) return;
+    try {
+      validateActions(lab, accepted.actions);
+    } catch (e) {
+      setWarning(
+        (e as Error).message +
+          ". Keep requests in order and deliver each only once after searching.",
+      );
+      return;
+    }
+    edit({
+      actions: accepted.actions.map((a) => ({ ...a })),
+      field: accepted.field,
+      value: accepted.value,
+      event: accepted.event,
+    });
+    setSelection(0);
+    setInsertAt(null);
+    setWarning("");
+    setImportStatus("");
+    setReplaced(null);
   }
   // Any other change to the draft ends the offer, so an undo never loses newer work.
   const canUndo =
@@ -269,6 +332,11 @@ export function Steps({
         >
           Use replay
         </button>
+        {accepted && (
+          <button type="button" onClick={restoreAccepted}>
+            Restore accepted case
+          </button>
+        )}
         <input
           ref={importRef}
           type="file"
@@ -277,7 +345,11 @@ export function Steps({
           hidden
           onChange={(e) => void importFile(e)}
         />
-        <button type="button" onClick={() => importRef.current?.click()}>
+        <button
+          ref={importButtonRef}
+          type="button"
+          onClick={() => importRef.current?.click()}
+        >
           Import JSON
         </button>
         {test.actions.length > 0 && (
@@ -292,6 +364,30 @@ export function Steps({
           </button>
         )}
       </div>
+      {importPreview && importPreview.draft === test && (
+        <fieldset className={s.importPreview}>
+          <legend>Preview imported steps</legend>
+          <p>
+            {importPreview.actions.length} incoming{" "}
+            {importPreview.actions.length === 1 ? "step" : "steps"}. Replacing
+            will clear the pending expected value and event. Your accepted test
+            will not change.
+          </p>
+          <ol aria-label="Incoming steps">
+            {importPreview.actions.map((_, i) => (
+              <li key={i}>{actionLabel(lab, importPreview.actions, i)}</li>
+            ))}
+          </ol>
+          <div className={s.actions}>
+            <button type="button" ref={cancelImportRef} onClick={cancelImport}>
+              Cancel import
+            </button>
+            <button type="button" onClick={confirmImport}>
+              Replace pending steps
+            </button>
+          </div>
+        </fieldset>
+      )}
       <ol className={s.steps}>
         {test.actions.map((_, i) => (
           <li key={i}>

@@ -1,0 +1,52 @@
+{
+  "id": "zero-line-reload",
+  "revision": 1,
+  "title": "Reload forgets one-product lines",
+  "concept": "State persistence",
+  "report": "I added two notebooks, clicked Reload shop and everything vanished. Adding a pencil as well made the reload work.",
+  "difficulty": "Intermediate",
+  "author": {
+    "name": "geekyNads",
+    "url": "https://github.com/geekyNads"
+  },
+  "hints": [
+    "Add two notebooks, reload, and compare cart with saved.",
+    "Repeat with only pencils, then with one of each product.",
+    "Look at how the reload branch decides whether the saved record exists."
+  ],
+  "causes": [
+    {
+      "id": "restore",
+      "label": "Reload treats a zero product line as a missing saved record."
+    },
+    {
+      "id": "add",
+      "label": "Add never saves the items."
+    },
+    {
+      "id": "clear",
+      "label": "Clear leaves saved items behind."
+    }
+  ],
+  "cause": "restore",
+  "reasons": [
+    {
+      "id": "truthy",
+      "label": "It restores only when both saved lines are non-zero."
+    },
+    {
+      "id": "pencil-only",
+      "label": "It restores only when the notebook line is set, so a pencil-only order reloads empty."
+    },
+    {
+      "id": "seed",
+      "label": "It always puts one notebook in the cart."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "one-line",
+  "debrief": "A zero count is a real empty product line, not a missing record. The original treats a zero line as absent, so a one-product order reloads empty. The repair restores the saved cart unconditionally, and the one-line, pencil-only and mixed cases prove it."
+}
