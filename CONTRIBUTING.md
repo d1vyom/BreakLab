@@ -301,6 +301,92 @@ For example, adding two notebooks then reloading should leave two in both the vi
 Include an example that visibly reproduces the symptom, a control where the original works, and a counterexample for every rejected patch. An approved patch must pass every step. Exceptions and invalid states cannot serve as evidence.
 
 
+#### Turn a downloaded Tester case into a fixture
+
+In the Vanishing cart Debrief, choose **Export test case** after accepting a
+sequence that adds two notebooks and reloads. The downloaded JSON contains
+`id: "exported-case"`, `actions` and `expected`. The snapshots come from
+replaying the actions against the reference. They include the full state,
+including `saved`, even when a field is hidden in the UI.
+
+Copy the object into the `fixtures.json` array, choose a unique ID and title,
+and write the outcomes after checking the original and each candidate. For
+this example, the third action is the first mismatch in both the original
+and the `seed` patch. The actual notebook counts are 0 and 1 respectively.
+Keep the reference snapshots unchanged after checking them against the
+intended behavior. Here is the completed fixture.
+
+```json
+{
+  "id": "two-notebooks-reload",
+  "title": "Two notebooks survive reload",
+  "actions": [
+    {
+      "type": "add",
+      "sku": "notebook"
+    },
+    {
+      "type": "add",
+      "sku": "notebook"
+    },
+    {
+      "type": "reload"
+    }
+  ],
+  "expected": [
+    {
+      "cart": {
+        "notebook": 1,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 1,
+        "pencil": 0
+      }
+    },
+    {
+      "cart": {
+        "notebook": 2,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 2,
+        "pencil": 0
+      }
+    },
+    {
+      "cart": {
+        "notebook": 2,
+        "pencil": 0
+      },
+      "saved": {
+        "notebook": 2,
+        "pencil": 0
+      }
+    }
+  ],
+  "outcomes": {
+    "original": {
+      "step": 3,
+      "value": 0,
+      "path": "cart.notebook"
+    },
+    "seed": {
+      "step": 3,
+      "value": 1,
+      "path": "cart.notebook"
+    }
+  }
+}
+```
+
+Add the fixture to the array alongside the other cases. Run
+`npm run report -- vanishing-cart --details` to check the first mismatch
+for each variant. To audit a separate copy, place the lab files in a
+temporary `vanishing-cart` folder, update its `fixtures.json`, and run
+`npm run report -- --folder <path-to-vanishing-cart>`. The audit checks
+the snapshots and authored outcomes for the whole lab.
+
 ### Fixture event numbers and failure paths
 
 In [stale-search/fixtures.json](labs/stale-search/fixtures.json), the `reverse` case searches for `ca` and `cat`, delivers request 2, then delivers request 1. Its first three snapshots match the reference. At event 4 (the fourth action), the original incorrectly overwrites the newer result with the older one. The expected snapshot at `expected[3]` is:
@@ -748,9 +834,18 @@ The command runs the same bounded QuickJS audit before printing the table. The l
 
 To get the exact IDs, `npm run --silent report -- --list` prints every catalog lab ID, one per line, sorted alphabetically. It does not run any lab code.
 
-An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery.
+An unknown ID, invalid lesson, reference mismatch or execution error stops the report with a nonzero exit status. All folders must parse during catalog discovery. If a `--fixture` ID looks like a typo of exactly one fixture, the error suggests that one before the full list.
 
 To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
+
+To group declared first failure paths after the full audit, add `--group-failures`:
+
+```sh
+npm run report -- coupon-boundary --group-failures
+npm run report -- coupon-boundary --json --group-failures
+```
+
+Each group retains the fixture ID, failing variant (original or candidate), and one-based first failing step. Passing variants are omitted. Groups follow the first path encountered in fixture and variant declaration order. The option works with text, Markdown, JSON and external folders; when `--fixture` is used, the grouping covers only that displayed fixture, while the audit still checks the whole lab. Default output is unchanged.
 
 To see which buttons in `view.json` no fixture presses, add `--controls`:
 
@@ -780,6 +875,7 @@ JSON fields:
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
 - `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
 - `uncoveredPairs` (only with `--pairs`) contains `pairs` as ordered label pairs, `limit` and `truncated`
+- `failurePaths`: grouped declared first failure paths, only with `--group-failures`; each group has a `path` and `failures` entries containing `fixtureId`, `variant` and `failStep`.
 
 For Markdown evidence in GitHub reviews, pass `--format markdown` (or
 `--format=markdown`). This prints the same audited matrix as a Markdown table
@@ -845,6 +941,8 @@ Changes that you have not committed are not part of this comparison. Use the fol
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
+
+Add `--outcomes` to also list every declared outcome in `fixtures.json` that changed from pass to fail or the reverse, for the original and for each patch. This shows when a changed fixture no longer tells one of them from the reference.
 
 To check one saved Tester assertion against the newer lab, put it in a JSON file and pass it with `--assertion`:
 

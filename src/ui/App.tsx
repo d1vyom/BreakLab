@@ -58,6 +58,8 @@ const icons = {
 export const title = (role: Role) => role[0].toUpperCase() + role.slice(1);
 export const link = (lab: Lab, role: Role | "debrief") =>
   "#/lab/" + lab.id + "/" + role;
+export const roleUrl = (lab: Lab, role: Role) =>
+  location.href.split("#")[0].split("?")[0] + link(lab, role);
 const number = (lab: Lab) => String(labs.indexOf(lab) + 1).padStart(2, "0");
 export const next = (p: Progress) => roles.find((r) => !p.earned[r]);
 export function Count({ p }: { p: Progress }) {
@@ -293,12 +295,20 @@ function Library({ directory = false }: { directory?: boolean }) {
       if (card.contains(document.activeElement)) searchRef.current?.focus();
     };
   }, []);
-  const first = recentLab().lab;
+  const recommended = recentLab();
+  const first = recommended.lab;
+  const allCompleted = !next(recommended.p);
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
     (l) =>
       (difficulty === "All" || difficulty === l.difficulty) &&
       (completionFilter === "All" || completionFilter === completion(l)) &&
-      [l.title, l.concept, l.author.name, l.report].some((v) =>
+      [
+        l.title,
+        l.concept,
+        l.author.name,
+        l.report,
+        ...(l.credits ?? []).map((person) => person.name),
+      ].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
       ) &&
       (!directory || !bookmarksOnly || bookmarks.includes(l.id)),
@@ -351,6 +361,13 @@ function Library({ directory = false }: { directory?: boolean }) {
           </>
         )}
       </div>
+      {!directory && allCompleted && (
+        <nav className={s.catalogProgress} aria-label="Next steps">
+          <span>All labs completed.</span>{" "}
+          <a href={link(first, "debrief")}>Review {first.title} debrief</a>{" "}
+          <a href="#/contribute">Contribute a lab</a>
+        </nav>
+      )}
       {directory && (
         <section className={s.catalogProgress} aria-label="Catalog progress">
           <span>All labs</span>

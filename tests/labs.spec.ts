@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import type { Lab } from "../src/content";
 
 const coupon = "coupon-boundary",
   search = "stale-search";
@@ -913,6 +914,89 @@ test("reviewer displays reviewed and remaining patch counts and persists them", 
   await expect(
     page.getByRole("option", { name: /· Reviewed/ }),
   ).toHaveCount(2);
+});
+
+test("tester restores the accepted case into all four pending fields without losing credit", async ({
+  page,
+}) => {
+  const manifest: Pick<Lab, "revision" | "example" | "cause"> = JSON.parse(
+    readFileSync("labs/vanishing-cart/manifest.json", "utf8"),
+  );
+  const candidates: Lab["candidates"] = JSON.parse(
+    readFileSync("labs/vanishing-cart/candidates.json", "utf8"),
+  );
+  const accepted = {
+    actions: [
+      { type: "add", sku: "notebook" },
+      { type: "add", sku: "notebook" },
+      { type: "reload" },
+    ],
+    field: "cart.notebook",
+    value: "2",
+    event: 2,
+  };
+  const progress = {
+    id: "vanishing-cart",
+    revision: manifest.revision,
+    lastRole: "tester",
+    visited: 1,
+    source: readFileSync("labs/vanishing-cart/reference.js", "utf8"),
+    traces: { detective: [], tester: [], developer: [], reviewer: [] },
+    hints: { detective: 0, tester: 0, developer: 0, reviewer: 0 },
+    cause: manifest.cause,
+    event: 0,
+    test: {
+      actions: [
+        { type: "add", sku: "pencil" },
+        { type: "clear" },
+        { type: "reload" },
+      ],
+      field: "cart.pencil",
+      value: "9",
+      event: 1,
+    },
+    accepted,
+    candidate: candidates[0].id,
+    earned: { detective: true, tester: true, developer: true, reviewer: false },
+    reviews: Object.fromEntries(
+      candidates.map((c) => [c.id, { approve: null, reason: "", passed: false }]),
+    ),
+  };
+
+  await page.goto("/#/");
+  await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
+    key: `breaklab:v1:vanishing-cart:${manifest.revision}`,
+    saved: JSON.stringify(progress),
+  });
+  await page.goto("/#/lab/vanishing-cart/tester");
+
+  // Pending draft differs across all four fields before restoring.
+  await expect(page.locator("ol li span")).toHaveText([
+    "1. Add pencil",
+    "2. Clear cart",
+    "3. Reload shop",
+  ]);
+  await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("1");
+  await expect(page.getByLabel("Field")).toHaveValue("cart.pencil");
+  await expect(page.getByLabel("Expected value")).toHaveValue("9");
+
+  await button(page, "Restore accepted case").click();
+
+  await expect(page.locator("ol li span")).toHaveText([
+    "1. Add notebook",
+    "2. Add notebook",
+    "3. Reload shop",
+  ]);
+  await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("2");
+  await expect(page.getByLabel("Field")).toHaveValue("cart.notebook");
+  await expect(page.getByLabel("Expected value")).toHaveValue("2");
+
+  const stored = await page.evaluate((key) =>
+    JSON.parse(localStorage.getItem(key)!),
+  `breaklab:v1:vanishing-cart:${manifest.revision}`);
+  expect(stored.accepted).toEqual(accepted);
+  expect(stored.earned.tester).toBe(true);
+  expect(stored.earned.developer).toBe(true);
 });
 
 test("reviewer previews the selected fixture actions before running", async ({

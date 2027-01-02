@@ -1,0 +1,52 @@
+{
+  "kind": "search",
+  "queries": [
+    "fern",
+    "moss"
+  ],
+  "initial": {
+    "query": "",
+    "latest": null,
+    "pending": [],
+    "results": []
+  },
+  "fields": [
+    {
+      "path": "results",
+      "label": "First result",
+      "format": "first"
+    },
+    {
+      "path": "results.length",
+      "label": "Number of results",
+      "format": "count"
+    },
+    {
+      "path": "pending.length",
+      "label": "Pending requests",
+      "format": "count"
+    }
+  ],
+  "controls": [
+    {
+      "label": "Search fern",
+      "action": {
+        "type": "search",
+        "query": "fern"
+      }
+    },
+    {
+      "label": "Search moss",
+      "action": {
+        "type": "search",
+        "query": "moss"
+      }
+    },
+    {
+      "label": "Clear",
+      "action": {
+        "type": "clear"
+      }
+    }
+  ]
+}

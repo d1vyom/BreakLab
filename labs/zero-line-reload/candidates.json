@@ -1,0 +1,9 @@
+[
+  {
+    "id": "patch-1",
+    "title": "Restore only when the notebook line is set",
+    "approve": false,
+    "reason": "pencil-only",
+    "pitfall": "A one-notebook order reloads correctly, so the notebook line looks fixed. A pencil-only order reloads empty because the notebook check decides the whole restore."
+  }
+]

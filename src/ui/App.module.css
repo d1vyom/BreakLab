@@ -812,6 +812,7 @@ pre {
 .backup h2 {
   margin: 0;
 }
+.importPreview,
 .backup fieldset {
   margin: 16px 0;
   padding: 12px 16px 16px;
@@ -819,6 +820,7 @@ pre {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.importPreview legend,
 .backup legend,
 .file {
   font-weight: 600;
@@ -844,6 +846,7 @@ pre {
   display: block;
   color: var(--muted);
 }
+.importPreview p,
 .backup fieldset p {
   margin: 8px 0;
   overflow-wrap: anywhere;
