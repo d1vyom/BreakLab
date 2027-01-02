@@ -40,7 +40,15 @@ function setup() {
     throw Error("Unexpected read: " + path);
   });
   const comment = vi.fn<GitHub["comment"]>().mockResolvedValue(undefined);
-  return { api: { get, comment } as GitHub, get, comment };
+  const editComment = vi
+    .fn<GitHub["editComment"]>()
+    .mockResolvedValue(undefined);
+  return {
+    api: { get, comment, editComment } as GitHub,
+    get,
+    comment,
+    editComment,
+  };
 }
 
 describe("failed pull request checks", () => {
@@ -276,8 +284,97 @@ describe("pull request conflicts", () => {
     await notify("push", olderPush, api, merged);
     expect(comment).toHaveBeenCalledExactlyOnceWith(
       42,
-      expect.stringContaining("<!-- breaklab-pr-notification:conflict:head-1:base-1 -->"),
+      expect.stringContaining("<!-- breaklab-pr-notification:conflict:head-1 -->"),
     );
+  });
+
+  it("notifies once per unresolved head and again after a resolution", async () => {
+    const { api, get, comment, editComment } = setup();
+    let current: Omit<typeof pr, "mergeable"> & {
+      mergeable: boolean | null;
+    } = { ...pr, mergeable: false };
+
+    const history: {
+      id: number;
+      body: string;
+      user: { login: string };
+    }[] = [];
+
+    get.mockImplementation(async (path) => {
+      if (path.startsWith("pulls?")) return [current];
+      if (path === "pulls/42") return current;
+      if (path.startsWith("issues/42/comments?")) return [...history];
+      throw Error("Unexpected read: " + path);
+    });
+
+    comment.mockImplementation(async (_number, body) => {
+      history.push({
+        id: history.length + 1,
+        body,
+        user: { login: "github-actions[bot]" },
+      });
+    });
+
+    editComment.mockImplementation(async (id, body) => {
+      const entry = history.find((item) => item.id === id);
+      if (!entry) throw Error("Unknown comment");
+      entry.body = body;
+    });
+
+    const check = () => notify("push", { ref: "refs/heads/main" }, api, merged);
+
+    await check();
+    expect(comment).toHaveBeenCalledTimes(1);
+
+    current = { ...current, base: { ...pr.base, sha: "base-2" } };
+    await check();
+    current = { ...current, base: { ...pr.base, sha: "base-3" } };
+    await check();
+    expect(comment).toHaveBeenCalledTimes(1);
+
+    current = { ...current, head: { ...head, sha: "head-2" } };
+    await check();
+    expect(comment).toHaveBeenCalledTimes(2);
+
+    current = { ...current, mergeable: null };
+    await check();
+    expect(editComment).not.toHaveBeenCalled();
+
+    current = { ...current, mergeable: true };
+    await check();
+    await check();
+    expect(editComment).toHaveBeenCalledTimes(1);
+    expect(history[1].body).toContain("conflict-resolved:head-2");
+
+    current = { ...current, mergeable: false };
+    await check();
+    await check();
+    expect(comment).toHaveBeenCalledTimes(3);
+  });
+
+  it("recognizes older bot markers but ignores contributor markers", async () => {
+    for (const login of ["github-actions[bot]", "learner"]) {
+      const { api, get, comment } = setup();
+
+      get
+        .mockResolvedValueOnce({
+          ...pr,
+          mergeable: false,
+          base: { ...pr.base, sha: "base-2" },
+        })
+        .mockResolvedValueOnce([
+          {
+            id: 1,
+            body: "<!-- breaklab-pr-notification:conflict:head-1:base-1 -->",
+            user: { login },
+          },
+        ]);
+
+      await notify("pull_request_target", { number: 42 }, api, merged);
+      expect(comment).toHaveBeenCalledTimes(
+        login === "github-actions[bot]" ? 0 : 1,
+      );
+    }
   });
 
   it("waits for mergeability and mentions the author only on a confirmed conflict", async () => {
@@ -291,7 +388,7 @@ describe("pull request conflicts", () => {
       42,
       "@learner Please resolve the merge conflicts!\n\n" +
         "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).\n\n" +
-        "<!-- breaklab-pr-notification:conflict:head-1:base-1 -->",
+        "<!-- breaklab-pr-notification:conflict:head-1 -->",
     );
   });
 
@@ -344,7 +441,7 @@ describe("pull request conflicts", () => {
     get.mockResolvedValue({ ...pr, mergeable: null });
     await notify("pull_request_target", { number: 42 }, api, merged);
     expect(comment).not.toHaveBeenCalled();
-    get.mockResolvedValue(pr);
+    get.mockResolvedValueOnce(pr).mockResolvedValueOnce([]);
     await notify("pull_request_target", { number: 42 }, api, merged);
     expect(comment).not.toHaveBeenCalled();
   });

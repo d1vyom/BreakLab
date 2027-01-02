@@ -23,10 +23,11 @@ type Run = {
   pull_requests: { number: number }[];
 };
 type Event = { number?: number; ref?: string; workflow_run?: Run };
-type Comment = { body: string; user: { login: string } | null };
+type Comment = { id: number; body: string; user: { login: string } | null };
 export type GitHub = {
   get(path: string): Promise<unknown>;
   comment(number: number, body: string): Promise<void>;
+  editComment(id: number, body: string): Promise<void>;
 };
 
 async function pages<T>(api: GitHub, path: string) {
@@ -125,6 +126,45 @@ async function checkFailure(api: GitHub, run?: Run) {
   }
 }
 
+async function updateConflictNotice(api: GitHub, pr: Pull) {
+  const login = pr.user?.login;
+  if (!login || !/^[a-z\d-]+(?:\[bot\])?$/i.test(login)) return;
+
+  const comments = await pages<Comment>(api, `issues/${pr.number}/comments`);
+  const markerPattern =
+    /<!-- breaklab-pr-notification:(conflict|conflict-resolved):([^:\s]+)(?::[^:\s]+)? -->$/;
+  const latest = comments
+    .filter(
+      (c) =>
+        c.user?.login === "github-actions[bot]" &&
+        typeof c.body === "string" &&
+        markerPattern.test(c.body),
+    )
+    .sort((a, b) => b.id - a.id)[0];
+  const previous = latest?.body.match(markerPattern);
+
+  if (pr.mergeable === true) {
+    if (latest && previous?.[1] === "conflict") {
+      const history = latest.body.slice(0, -previous[0].length).trimEnd();
+      await api.editComment(
+        latest.id,
+        `${history}\n\nUpdate: This conflict was resolved when last checked.\n\n` +
+          `<!-- breaklab-pr-notification:conflict-resolved:${previous[2]} -->`,
+      );
+    }
+    return;
+  }
+
+  if (previous?.[1] === "conflict" && previous[2] === pr.head.sha) return;
+
+  await api.comment(
+    pr.number,
+    `@${login} Please resolve the merge conflicts!\n\n` +
+      "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).\n\n" +
+      `<!-- breaklab-pr-notification:conflict:${pr.head.sha} -->`,
+  );
+}
+
 async function checkConflict(
   api: GitHub,
   number: number,
@@ -132,15 +172,9 @@ async function checkConflict(
 ) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const pr = (await api.get(`pulls/${number}`)) as Pull;
-    if (pr.state !== "open" || pr.mergeable === true) return;
-    if (pr.mergeable === false) {
-      await commentOnce(
-        api,
-        pr,
-        "Please resolve the merge conflicts!\n\n" +
-          "[Update your fork and resolve conflicts locally](https://github.com/d1vyom/BreakLab/blob/main/CONTRIBUTING.md#update-your-fork-and-resolve-conflicts).",
-        `conflict:${pr.head.sha}:${pr.base.sha}`,
-      );
+    if (pr.state !== "open") return;
+    if (pr.mergeable === true || pr.mergeable === false) {
+      await updateConflictNotice(api, pr);
       return;
     }
     if (attempt < 3) await wait(2000);
@@ -186,11 +220,15 @@ export function githubApi(
   token: string,
   wait: (ms: number) => Promise<void> = delay,
 ): GitHub {
-  async function request(path: string, body?: object) {
+  async function request(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+  ) {
     const send = () => fetch(
       `https://api.github.com/repos/${repository}/${path}`,
       {
-        method: body ? "POST" : "GET",
+        method,
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "application/vnd.github+json",
@@ -221,6 +259,9 @@ export function githubApi(
     get: request,
     async comment(number, body) {
       await request(`issues/${number}/comments`, { body });
+    },
+    async editComment(id, body) {
+      await request(`issues/comments/${id}`, { body }, "PATCH");
     },
   };
 }
