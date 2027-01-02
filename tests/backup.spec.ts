@@ -74,6 +74,43 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("an empty backup says what counts as work and links to a lab", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await expect(section(page)).toContainText("no progress in this browser");
+  await expect(section(page)).not.toContainText("You have opened");
+  await expect(
+    section(page).getByRole("link", { name: /^Start / }),
+  ).toHaveCount(1);
+
+  // A visit and a bookmark are stored, but neither is work.
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.getByRole("button", { name: /bookmark/i }).click();
+  await expect
+    .poll(() => stored(page))
+    .toContain("breaklab:v1:coupon-boundary");
+  await page.goto("/#/labs");
+  await page.reload();
+  await expect(section(page)).toContainText(
+    "You have opened 1 lab, but opening or bookmarking a lab saves no work.",
+  );
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toHaveCount(0);
+  await expect(section(page).getByLabel("Open a backup")).toBeEnabled();
+  await section(page)
+    .getByRole("link", { name: /^Resume / })
+    .press("Enter");
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/tester$/);
+
+  await draft(page, "real work", "coupon-boundary");
+  await expect(section(page)).not.toContainText("no progress in this browser");
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toBeEnabled();
+});
+
 test("a backup too large to open again is not downloaded", async ({ page }) => {
   await draft(page, "here");
   const before = await stored(page);
@@ -123,6 +160,42 @@ test("different progress is replaced only when the learner chooses it", async ({
   expect(await stored(page)).not.toContain("written here");
 });
 
+test("restore checkboxes use action and lab title as name and summaries as description", async ({
+  page,
+}) => {
+  await draft(page, "from backup");
+  await draft(page, "new lab", "coupon-boundary");
+  const file = await backup(page);
+
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((name) =>
+      name.includes("coupon-boundary"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  await draft(page, "written here");
+
+  await open(page, file);
+
+  const restoreNew = section(page).getByRole("checkbox", {
+    name: "Restore Coupon boundary",
+    exact: true,
+  });
+  await expect(restoreNew).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code",
+  );
+  await expect(restoreNew).toBeChecked();
+
+  const replaceConflict = section(page).getByRole("checkbox", {
+    name: "Replace Vanishing cart",
+    exact: true,
+  });
+  await expect(replaceConflict).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code This browser: 0 of 4 roles complete, edited code. Replacing deletes it.",
+  );
+  await expect(replaceConflict).not.toBeChecked();
+});
+
 test("bulk selection applies only to the export list", async ({ page }) => {
   await draft(page, "another lab", "coupon-boundary");
   await draft(page, "from the backup");
@@ -155,6 +228,45 @@ test("bulk selection applies only to the export list", async ({ page }) => {
   await expect(replace).not.toBeChecked();
 });
 
+test("the export list counts the selected labs, apart from the restore preview", async ({
+  page,
+}) => {
+  await draft(page, "another lab", "coupon-boundary");
+  await draft(page, "from the backup");
+  const exports = section(page).getByRole("group", { name: "Labs to back up" });
+  const boxes = exports.getByRole("checkbox");
+  const count = exports.getByText(/ selected$/);
+  await expect(count).toHaveText("2 of 2 labs selected");
+
+  await exports.getByRole("button", { name: "Deselect all" }).click();
+  await expect(count).toHaveText("0 of 2 labs selected");
+  await boxes.first().check();
+  await expect(count).toHaveText("1 of 2 labs selected");
+  await boxes.last().check();
+  await expect(count).toHaveText("2 of 2 labs selected");
+  // The count is plain text, so a change is not announced on top of the checkbox.
+  await expect(
+    section(page).locator("[aria-live], [role=status], [role=alert]", {
+      hasText: "selected",
+    }),
+  ).toHaveCount(0);
+
+  await boxes.last().uncheck();
+  const file = await backup(page);
+  await draft(page, "written here");
+  await open(page, file);
+  const restore = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  await expect(restore).toBeVisible();
+  await expect(restore).not.toContainText("selected");
+  const summary = restore.locator("p").first();
+  const before = await summary.innerText();
+  await exports.getByRole("button", { name: "Deselect all" }).click();
+  await expect(count).toHaveText("0 of 2 labs selected");
+  await expect(summary).toHaveText(before);
+});
+
 test("an unusable file changes nothing and says why", async ({ page }) => {
   await draft(page, "safe");
   const file = await backup(page);
@@ -176,6 +288,65 @@ test("an unusable file changes nothing and says why", async ({ page }) => {
   ).toBeDisabled();
   expect(await stored(page)).toBe(before);
 });
+
+for (const outcome of ["resolves", "rejects"]) {
+  test(`the latest backup stays open when an older read ${outcome} late`, async ({
+    page,
+  }) => {
+    await page.goto("/#/labs");
+    const input = section(page).getByLabel("Open a backup");
+    const preview = section(page).getByRole("group", {
+      name: "Labs in this backup",
+    });
+    const pick = (id: string) =>
+      input.setInputFiles({
+        name: `${id}.json`,
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify({
+            format: "breaklab-backup",
+            version: 1,
+            labs: [{ id, revision: 1 }],
+          }),
+        ),
+      });
+
+    // Pause only the first read, after the browser has read the actual file.
+    const older = await page.evaluateHandle((outcome) => {
+      const read = File.prototype.text;
+      let resume: () => void;
+      File.prototype.text = async function () {
+        File.prototype.text = read;
+        const text = await read.call(this);
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        if (outcome === "rejects") throw new Error("Older read failed");
+        return text;
+      };
+      return { pending: () => Boolean(resume), finish: () => resume() };
+    }, outcome);
+
+    await pick("older-lab");
+    await expect
+      .poll(() => older.evaluate((read) => read.pending()))
+      .toBe(true);
+    await pick("newer-lab");
+    await expect(preview).toContainText("newer-lab");
+
+    await older.evaluate(async (read) => {
+      read.finish();
+      // Let the stale continuation and any resulting render run before checking.
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    });
+    await expect(preview).toContainText("newer-lab");
+    await expect(preview).not.toContainText("older-lab");
+    await expect(input).toHaveValue(/newer-lab\.json$/);
+    await expect(section(page).getByRole("alert")).toBeHidden();
+  });
+}
 
 test("a repaired file with the same name can be opened after an error", async ({
   page,

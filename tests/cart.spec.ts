@@ -1015,6 +1015,55 @@ test("developer reports passed and total checks including learner case", async (
   expect(accepted.passed).toBe(accepted.total);
 });
 
+test("Restart simulation is disabled until the first event and after undoing it", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+  await button(page, "Add notebook").click();
+  await expect(restart).toBeEnabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 1 event");
+  await button(page, "Undo last event").click();
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+});
+
+test("Restart simulation describes the current trace and clears it by keyboard", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  await diagnoseCart(page);
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toHaveAccessibleDescription("Evidence · 2 events");
+  await button(page, "Undo last event").press("Tab");
+  await expect(restart).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+
+test("Restart simulation keeps the Developer draft and earned credit", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  await button(page, "Add notebook").click();
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toHaveAccessibleDescription("Evidence · 1 event");
+  await restart.press("Space");
+  await expect(restart).toBeDisabled();
+  await expect(draft).toHaveValue(reference);
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+});
+
 test("simulation enforces the 20-event cap and recovers on restart", async ({
   page,
 }) => {

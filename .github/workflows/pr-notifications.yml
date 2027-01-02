@@ -27,6 +27,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      issues: read
       pull-requests: write
     steps:
       # Use the trusted revision that supplied this workflow, even if main moves.
@@ -42,3 +43,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node src/tooling/pr-notifications.ts
+      - name: Label PR from its issue
+        if: ${{ !cancelled() && github.event_name == 'pull_request_target' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node src/tooling/pr-labels.ts

@@ -70,6 +70,7 @@ export function Steps({
   const pickerRef = useRef<HTMLSelectElement | null>(null);
   const exampleRef = useRef<HTMLButtonElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const importVersion = useRef(0);
   const focusAfterClear = useRef(false);
   useLayoutEffect(() => {
     if (focusAfterClear.current) {
@@ -155,6 +156,9 @@ export function Steps({
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    const version = ++importVersion.current;
+    const isCurrent = () =>
+      version === importVersion.current && importRef.current === input;
     if (file.size > MAX_IMPORT_BYTES) {
       setImportStatus("");
       setWarning(
@@ -164,6 +168,7 @@ export function Steps({
     }
     try {
       const text = await file.text();
+      if (!isCurrent()) return;
       if (latestTest.current !== test) {
         setImportStatus("Import cancelled because the draft changed.");
         return;
@@ -178,6 +183,7 @@ export function Steps({
       );
       expectedInputRef?.current?.focus();
     } catch (error) {
+      if (!isCurrent()) return;
       setImportStatus("");
       setWarning(error instanceof Error ? error.message : String(error));
     }
