@@ -2,6 +2,7 @@ export const labs = {
   "cart-capacity": "Cart at capacity",
   "coupon-boundary": "Coupon boundary",
   "coupon-toggle-clear": "Repeated coupon clears itself",
+  "discount-precision": "Missing paise in discount",
   "invalid-coupon": "Invalid coupon discount",
   "mixed-cart": "The half-restored order",
   "pencil-removal": "The misplaced removal",
@@ -17,6 +18,7 @@ export const labs = {
   "search-query-reset": "Search text resets on delivery",
   "cart-spill": "The spilled item",
   "mixed-cart-clear": "One line survives Clear",
+  "reload-swap": "The swapped quantities",
 };
 
 export const labCount = Object.keys(labs).length;

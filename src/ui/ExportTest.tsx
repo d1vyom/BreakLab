@@ -30,7 +30,7 @@ export function ExportTest({
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = lab.id + "-case.json";
+      link.download = `${lab.id}-r${lab.revision}-case.json`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (e) {

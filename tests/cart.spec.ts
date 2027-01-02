@@ -1462,3 +1462,44 @@ test("developer can switch the same trace between Draft and Original without los
   await expect(draft).toHaveValue(expectedReference);
   await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
 });
+
+test("Developer says whether the exact draft has passed", async ({ page }) => {
+  const untouched = page.getByText(/^This is the original code\./);
+  const pending = page.getByText(/^This draft has no passing result\./);
+  const passed = page.getByText("This code has passed every check.");
+  await page.goto(cart + "developer");
+  await expect(untouched).toBeVisible();
+  // A failing run is no result to keep.
+  await button(page, "Run checks").click();
+  await waitForEvidence(page);
+  await expect(untouched).toBeVisible();
+
+  await button(page, "Plain text").click();
+  const editor = page.getByLabel("JavaScript draft");
+  await editor.fill(reference);
+  await expect(pending).toBeVisible();
+  await expect(untouched).toHaveCount(0);
+  await button(page, "Run checks").click();
+  await expect(passed).toBeVisible();
+  await expect(button(page, "Run checks")).toHaveAccessibleDescription(
+    "This code has passed every check.",
+  );
+
+  // The result belongs to this code, also after a reload, and not to the next edit.
+  await page.reload();
+  await expect(passed).toBeVisible();
+  await editor.fill(reference + "\n// one more line");
+  await expect(pending).toBeVisible();
+  await button(page, "Run checks").click();
+  await expect(passed).toBeVisible();
+
+  // Accepting another test takes it back.
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await page.goto(cart + "developer");
+  await expect(pending).toBeVisible();
+  await expect(passed).toHaveCount(0);
+});

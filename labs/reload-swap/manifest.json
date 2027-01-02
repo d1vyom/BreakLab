@@ -1,0 +1,55 @@
+{
+  "id": "reload-swap",
+  "revision": 1,
+  "title": "The swapped quantities",
+  "concept": "Mapping restored values",
+  "difficulty": "Intermediate",
+  "report": "I saved two notebooks and one pencil. After a reload I had one notebook and two pencils. The number of items was right, so I almost missed it.",
+  "author": {
+    "name": "vigneshwaran484",
+    "url": "https://github.com/vigneshwaran484"
+  },
+  "hints": [
+    "Add different quantities of the two products before you reload.",
+    "Compare each product line just before and just after Reload. The total stays the same.",
+    "Saving worked. Check which saved quantity Reload gives to each product."
+  ],
+  "causes": [
+    {
+      "id": "save",
+      "label": "Adding a product saves its quantity under the other product."
+    },
+    {
+      "id": "swap",
+      "label": "Reload gives each product the quantity saved for the other one."
+    },
+    {
+      "id": "total",
+      "label": "Reload restores the wrong total number of items."
+    }
+  ],
+  "cause": "swap",
+  "reasons": [
+    {
+      "id": "exact",
+      "label": "It restores the saved quantity of each product."
+    },
+    {
+      "id": "one-line",
+      "label": "It fixes the notebook line but still gives the pencil line the wrong quantity."
+    },
+    {
+      "id": "total",
+      "label": "It fixes both lines but changes the total number of items."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": [
+      "cart.notebook",
+      "cart.pencil"
+    ]
+  },
+  "example": "unequal",
+  "debrief": "The total stayed correct because the two quantities only traded places. Equal quantities hide the bug completely, since swapping them changes nothing. When a test checks a mapping between names and values, give every name a different value and check each one, not only the sum."
+}

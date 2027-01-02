@@ -13,6 +13,8 @@ import {
   useSavedProgress,
   useSession,
   fitsSource,
+  sourceByteLength,
+  SOURCE_LIMIT_BYTES,
   prefersPlainText,
   savePlainText,
 } from ".";
@@ -563,6 +565,93 @@ test("draft checkpoint isolates per revision, restores, respects size limit, and
   expect(loadCheckpoint(cart)).toBeNull();
   s.unmount();
 });
+
+test.each([
+  { label: "keeps fresh unearned credit false", previouslyEarned: false },
+  {
+    label: "clears previously earned credit from a different source",
+    previouslyEarned: true,
+  },
+])(
+  "exact UTF-8 byte-limit draft checkpoint survives reload, restores, and $label",
+  ({ previouslyEarned }) => {
+    const prefix = "function step(state, action) { /* ";
+    const suffix = " */ return state; }";
+    const fillerBytes =
+      SOURCE_LIMIT_BYTES -
+      Buffer.byteLength(prefix, "utf8") -
+      Buffer.byteLength(suffix, "utf8");
+    const draft =
+      prefix +
+      "é".repeat(Math.floor(fillerBytes / 2)) +
+      "a".repeat(fillerBytes % 2) +
+      suffix;
+
+    // Independent UTF-8 byte-length check and multibyte verification.
+    expect(Buffer.byteLength(draft, "utf8")).toBe(SOURCE_LIMIT_BYTES);
+    expect(sourceByteLength(draft)).toBe(SOURCE_LIMIT_BYTES);
+    expect(draft.length).toBeLessThan(SOURCE_LIMIT_BYTES);
+    expect(fitsSource(draft)).toBe(true);
+    expect(draft).not.toBe(cart.original);
+    expect(draft).not.toBe(cart.reference);
+
+    if (previouslyEarned) {
+      const prior = load(cart);
+      save({
+        ...prior,
+        source: cart.reference,
+        accepted: valid,
+        earned: { ...prior.earned, developer: true },
+      });
+    }
+
+    const expectedBefore = previouslyEarned ? cart.reference : cart.original;
+    const initial = renderHook(() => useSession(cart, "developer"));
+    expect(initial.result.current.progress.source).toBe(expectedBefore);
+    expect(initial.result.current.progress.earned.developer).toBe(
+      previouslyEarned,
+    );
+
+    act(() => initial.result.current.saveCheckpoint(draft));
+    expect(initial.result.current.checkpoint).toBe(draft);
+    expect(loadCheckpoint(cart)).toBe(draft);
+    initial.unmount();
+
+    // Verify the checkpoint persisted before remounting.
+    expect(loadCheckpoint(cart)).toBe(draft);
+    expect(load(cart).source).toBe(expectedBefore);
+    expect(load(cart).earned.developer).toBe(previouslyEarned);
+
+    const reloaded = renderHook(() => useSession(cart, "developer"));
+    expect(reloaded.result.current.checkpoint).toBe(draft);
+
+    act(() => {
+      expect(reloaded.result.current.restoreCheckpoint()).toBe(draft);
+    });
+    expect(reloaded.result.current.progress.source).toBe(draft);
+    expect(
+      Buffer.byteLength(reloaded.result.current.progress.source, "utf8"),
+    ).toBe(SOURCE_LIMIT_BYTES);
+    expect(reloaded.result.current.checkpoint).toBeNull();
+    expect(loadCheckpoint(cart)).toBeNull();
+    expect(reloaded.result.current.progress.earned.developer).toBe(false);
+    if (previouslyEarned) {
+      expect(reloaded.result.current.progress.accepted).toEqual(valid);
+    }
+
+    // Unmount flushes the debounced source write through JSON serialization.
+    reloaded.unmount();
+
+    const persisted = load(cart);
+    expect(persisted.source).toBe(draft);
+    expect(Buffer.byteLength(persisted.source, "utf8")).toBe(
+      SOURCE_LIMIT_BYTES,
+    );
+    expect(sourceByteLength(persisted.source)).toBe(SOURCE_LIMIT_BYTES);
+    expect(persisted.earned.developer).toBe(false);
+    expect(loadCheckpoint(cart)).toBeNull();
+  },
+);
 test("partial review persists but only all candidates earn credit", () => {
   const lab = {
     ...cart,
