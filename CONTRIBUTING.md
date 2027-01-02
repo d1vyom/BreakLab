@@ -117,6 +117,16 @@ the `-dev` suffix if present), on the failing commit. Find the generated
 Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
+### Choose a view kind
+
+| | `shop` | `receipt` | `search` |
+|---|---|---|---|
+| Use it for | Cart quantities and saved cart | Subtotal, coupon and discount | Search requests and late responses |
+| State | `cart`, `saved` (each with `notebook`, `pencil`) | `subtotal`, `code`, `discount` | `query`, `latest`, `pending`, `results` |
+| Actions | `add`, `remove`, `reload`, `clear` | `subtotal`, `code`, `apply` | `search`, `clear`, `deliver` (button generated for pending requests) |
+| Observable fields | `cart.notebook`, `cart.pencil`, `cart.count` | `discount`, `total` | `query`, `results`, `results.length`, `pending.length` |
+| Limits | Items: `notebook` or `pencil`, 0–20 each | Subtotal: 49900, 50000 or 50100 paise; codes: `SAVE10`, `INVALID` | Queries default to `ca`, `cat`; optional list of 2–6 words |
+| Example lab | [vanishing-cart](labs/vanishing-cart) | [coupon-boundary](labs/coupon-boundary) | [stale-search](labs/stale-search) |
 
 Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
 
