@@ -32,7 +32,7 @@ function Tester({
       value: "",
     },
   );
-  return <Steps lab={lab} test={value} edit={setValue} copy={[]} example={[]} />;
+  return <Steps lab={lab} test={value} edit={setValue} copy={[]} example={[]} accepted={null} />;
 }
 
 test("only the first result may be left blank", () => {
