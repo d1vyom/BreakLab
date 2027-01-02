@@ -449,6 +449,55 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   expect(await stored()).toBe(before);
 });
 
+test("leaving the Debrief during export cancels it without a download or stale error", async ({
+  page,
+}) => {
+  await openCompletedCartDebrief(page);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let intercepted = false;
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page.route("**/assets/worker-*.js", async (route) => {
+    if (!intercepted) {
+      intercepted = true;
+      await gate;
+      await route.continue().catch(() => {});
+      return;
+    }
+    await route.continue();
+  });
+
+  try {
+    await button(page, "Export test case").click();
+    await expect(button(page, "Exporting…")).toBeDisabled();
+    await expect.poll(() => intercepted).toBe(true);
+
+    await page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Labs", exact: true })
+      .click();
+    await expect(page.getByRole("searchbox")).toBeVisible();
+  } finally {
+    release();
+  }
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(downloads).toBe(0);
+
+  await page.goto(cart + "debrief");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const exportButton = button(page, "Export test case");
+  await expect(exportButton).toBeEnabled();
+  const downloading = page.waitForEvent("download");
+  await exportButton.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("vanishing-cart-case.json");
+  expect(downloads).toBe(1);
+});
+
 // Printing concerns the saved Debrief, not the QuickJS grading deadline.
 async function openCompletedCartDebrief(page: Page) {
   const manifest: Pick<Lab, "revision" | "example" | "cause"> = JSON.parse(

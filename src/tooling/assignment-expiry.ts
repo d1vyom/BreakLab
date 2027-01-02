@@ -19,7 +19,12 @@ export type ClaimIssue = {
   assignees: User[];
   pull_request?: unknown;
 };
-type ClaimComment = { body: string; user: User | null; created_at: string };
+type ClaimComment = {
+  body: string;
+  user: User | null;
+  created_at: string;
+  html_url?: string | null;
+};
 type ClaimEvent = {
   event: string;
   assignee?: User | null;
@@ -132,7 +137,18 @@ function claimable(issue: ClaimIssue) {
   );
 }
 
-function noticeTime(comments: ClaimComment[], login: string) {
+function trustedConfirmationUrl(
+  url: string | null | undefined,
+  issueNumber: number,
+): string | null {
+  if (typeof url !== "string") return null;
+  const pattern = new RegExp(
+    `^https://github\\.com/d1vyom/BreakLab/issues/${issueNumber}#issuecomment-\\d+$`,
+  );
+  return pattern.test(url) ? url : null;
+}
+
+function claimNotice(comments: ClaimComment[], login: string, issueNumber: number) {
   const notice = comments
     .slice()
     .reverse()
@@ -141,7 +157,16 @@ function noticeTime(comments: ClaimComment[], login: string) {
         comment.user?.login === actionsBot &&
         comment.body.endsWith(claimMarker(login)),
     );
-  return notice ? Date.parse(notice.created_at) : NaN;
+  return {
+    noticed: notice ? Date.parse(notice.created_at) : NaN,
+    confirmationUrl: notice
+      ? trustedConfirmationUrl(notice.html_url, issueNumber)
+      : null,
+  };
+}
+
+function noticeTime(comments: ClaimComment[], login: string) {
+  return claimNotice(comments, login, 0).noticed;
 }
 
 function lastActivity(comments: ClaimComment[], login: string, noticed: number) {
@@ -172,7 +197,11 @@ async function sweepIssue(
   if (!claimable(issue) || !issue.assignees.length) return;
   const comments = await api.listComments(issue.number);
   for (const { login } of issue.assignees) {
-    const noticed = noticeTime(comments, login);
+    const { noticed, confirmationUrl } = claimNotice(
+      comments,
+      login,
+      issue.number,
+    );
     // An assignee without the bot's own claim notice was never a tracked
     // claim, so the sweep leaves it alone and does not count it.
     if (!Number.isFinite(noticed)) continue;
@@ -249,9 +278,12 @@ async function sweepIssue(
     if (!(await api.unassign(issue.number, login)))
       throw Error("GitHub did not confirm removal of the assignee");
     tally.released++;
+    const confirmationLink = confirmationUrl
+      ? ` [Original assignment confirmation](${confirmationUrl}) identifies the recorded claim.`
+      : "";
     await api.reply(
       issue.number,
-      `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.`,
+      `@${login} Your assignment was released after five days without an issue update or a linked open or merged pull request from you. This issue no longer counts toward your assignment limit.${confirmationLink}`,
     );
   }
 }

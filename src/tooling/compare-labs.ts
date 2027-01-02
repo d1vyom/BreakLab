@@ -1,13 +1,23 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { decodeCatalog, id as labId, same, type Lab } from "../content";
+import { z } from "zod";
+import {
+  actionLabel,
+  controls,
+  decodeCatalog,
+  id as labId,
+  same,
+  validateActions,
+  type Lab,
+} from "../content";
 import { audit } from "../grading";
+import { eventOffset, expectation, type Assertion } from "../grading/roles";
 import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--audit] [--json]\n" +
-  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--audit] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--audit] [--assertion <file>] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--audit] [--assertion <file>] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -26,6 +36,14 @@ type Outcome = "pass" | { failStep: number };
 export type OriginalAudit =
   { outcomes: Record<string, Outcome> } | { error: string };
 
+export interface AssertionCheck {
+  field: string;
+  /** The one-based event that the Tester reads for this assertion. */
+  event: number;
+  /** Why the newer lab cannot take this assertion. Empty when it can. */
+  problems: string[];
+}
+
 export interface LabComparison {
   labId: string;
   revision: { before: number; after: number };
@@ -37,6 +55,8 @@ export interface LabComparison {
   sections?: Record<Area, number>;
   /** Runs the code of both labs. Only with --audit. */
   originalAudit?: { before: OriginalAudit; after: OriginalAudit };
+  /** One earlier Tester assertion. Only with --assertion. */
+  assertion?: AssertionCheck;
 }
 
 const areas: Record<Area, string> = {
@@ -241,6 +261,66 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
+// The shape that the Tester saves, see src/session/index.ts.
+const savedAssertion = z.strictObject({
+  actions: z.array(z.record(z.string(), z.json())).min(1).max(20),
+  field: z.string(),
+  value: z.string().max(120),
+  event: z.int().min(1).max(20).optional(),
+}) as z.ZodType<Assertion>;
+
+/**
+ * Checks an assertion of the older lab against the actions and fields of the
+ * newer one. It does not run any lab code, so it cannot tell whether the
+ * expected value is still right.
+ */
+export function checkAssertion(
+  before: Lab,
+  after: Lab,
+  test: Assertion,
+): AssertionCheck {
+  try {
+    validateActions(before, test.actions);
+  } catch (error) {
+    throw new Error(
+      `The assertion does not belong to the "before" lab: ${(error as Error).message}.`,
+      { cause: error },
+    );
+  }
+  if (expectation(before, test) === undefined)
+    throw new Error(
+      `The assertion does not belong to the "before" lab: no valid expected value for field "${test.field}".`,
+    );
+
+  const problems: string[] = [];
+  // Every later event depends on the ones before it, so the trace that the
+  // newer lab can replay ends at the first action it does not offer.
+  const broken = test.actions.findIndex(
+    (action, i) =>
+      !controls(after, test.actions.slice(0, i)).some((c) =>
+        same(c.action, action),
+      ),
+  );
+  const length = broken < 0 ? test.actions.length : broken;
+  // The Tester reads the last event when the saved one is past the trace.
+  const event = eventOffset(test.actions, test.event) + 1;
+  if (broken >= 0)
+    problems.push(
+      `event ${broken + 1} (${actionLabel(before, test.actions, broken)}) is not an action of the newer lab`,
+    );
+  if (event > length)
+    problems.push(
+      `event ${event} is outside the ${length} ${length === 1 ? "event" : "events"} that the newer lab can replay`,
+    );
+  if (!after.view.fields.some((f) => f.path === test.field))
+    problems.push(`field ${test.field} is not in the newer lab`);
+  else if (expectation(after, test) === undefined)
+    problems.push(
+      `expected value ${JSON.stringify(test.value)} is not valid for field ${test.field} in the newer lab`,
+    );
+  return { field: test.field, event, problems };
+}
+
 /** Counts the changes of every section, so that unchanged ones are named too. */
 export function countSections(evidence: Change[]) {
   return Object.fromEntries(
@@ -304,6 +384,7 @@ function format({
   presentation,
   sections,
   originalAudit,
+  assertion,
 }: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
@@ -331,6 +412,16 @@ function format({
             ([area, count]) =>
               `- ${areas[area as Area]}: ${count ? `${count} ${count === 1 ? "change" : "changes"}` : "unchanged"}`,
           ),
+        ]
+      : []),
+    ...(assertion
+      ? [
+          "",
+          `Previous assertion on ${assertion.field} at event ${assertion.event}`,
+          ...(assertion.problems.length
+            ? assertion.problems.map((problem) => `- ${problem}`)
+            : ["- still fits the actions and fields"]),
+          "The lab code was not run, so check the expected value yourself.",
         ]
       : []),
     "",
@@ -401,12 +492,44 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
+function loadAssertion(file: string, cwd: string): Assertion {
+  const fail = (reason: string) =>
+    new Error(`Cannot read the assertion ${file}\n${reason}`);
+  let text: string;
+  try {
+    text = readFileSync(resolve(cwd, file), "utf8");
+  } catch (error) {
+    throw fail(
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+        ? "File not found."
+        : (error as Error).message,
+    );
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw fail("This is not valid JSON.");
+  }
+  const parsed = savedAssertion.safeParse(value);
+  if (!parsed.success)
+    throw fail(
+      parsed.error.issues
+        .map(({ path, message }) =>
+          path.length ? `${path.join(".")}: ${message}` : message,
+        )
+        .join("\n"),
+    );
+  return parsed.data;
+}
+
 function read(args: string[], cwd: string) {
   let names: string[];
   let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
   let withAudit: boolean | undefined;
+  let assertion: string | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
@@ -416,10 +539,11 @@ function read(args: string[], cwd: string) {
         refs: { type: "boolean" },
         sections: { type: "boolean" },
         audit: { type: "boolean" },
+        assertion: { type: "string" },
       },
     });
     names = positionals;
-    ({ json, refs, sections, audit: withAudit } = values);
+    ({ json, refs, sections, audit: withAudit, assertion } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
@@ -431,6 +555,12 @@ function read(args: string[], cwd: string) {
   const after = refs ? loadRef("after", to, id, cwd) : load("after", to);
   const comparison = compareLabs(before, after);
   if (sections) comparison.sections = countSections(comparison.evidence);
+  if (assertion !== undefined)
+    comparison.assertion = checkAssertion(
+      before,
+      after,
+      loadAssertion(assertion, cwd),
+    );
   return {
     before,
     after,
