@@ -143,5 +143,113 @@
       "original": "pass",
       "notebook-only": "pass"
     }
+  },
+  {
+    "id": "both-full-extra-notebook",
+    "title": "Extra notebook with both lines full",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "notebook-only": "pass"
+    }
+  },
+  {
+    "id": "both-full-extra-pencil",
+    "title": "Extra pencil with both lines full",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 19
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 19
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      },
+      {
+        "cart": {
+          "notebook": 20,
+          "pencil": 20
+        },
+        "saved": {
+          "notebook": 20,
+          "pencil": 20
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "notebook-only": "pass"
+    }
   }
 ]
