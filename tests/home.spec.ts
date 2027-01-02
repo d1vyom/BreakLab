@@ -1076,6 +1076,10 @@ test("an unavailable saved bookmark ID is ignored in a fresh directory", async (
   await expect(saved).toHaveAttribute("aria-pressed", "false");
   await expect(titles(page)).toHaveCount(labCount);
 
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
   await bookmark("Vanishing cart").click();
   await saved.click();
   await expect(titles(page)).toHaveText(["Vanishing cart"]);
