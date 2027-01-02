@@ -159,6 +159,7 @@ for (const width of [1280, 390]) {
     await page.reload();
     await expect(filter).toHaveValue("In progress");
     await expectFilters(page, "cart", "Intermediate");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
       stored,
     );
