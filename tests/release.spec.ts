@@ -134,6 +134,37 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+test("preview loads role artwork after a direct lab visit", async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(button(page, "Check diagnosis")).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+
+  const tabs = page.getByRole("tablist", { name: "Explore roles" });
+  const art = page.getByRole("img", { name: /Illustration/ });
+  const link = page.getByRole("tabpanel").getByRole("link");
+
+  for (const name of ["Detective", "Tester", "Developer", "Reviewer"]) {
+    const role = name.toLowerCase();
+    await tabs.getByRole("tab", { name: new RegExp(name) }).click();
+    const path = "/roles/" + role + ".webp";
+    await expect(art).toHaveAttribute("src", path);
+    await expect(art).toBeVisible();
+    const source = await art.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      return img.currentSrc;
+    });
+    expect(source).toBe(new URL(path, baseURL).href);
+    await expect(link).toHaveAttribute("href", "#/lab/vanishing-cart/" + role);
+  }
+
+  await link.click();
+  await expect(page).toHaveURL("/#/lab/vanishing-cart/reviewer");
+  await expect(button(page, "Run evidence")).toBeVisible();
+});
+
 test("release preview stays same-origin and completes a role", async ({
   page,
 }) => {

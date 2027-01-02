@@ -1009,6 +1009,57 @@ test("directory bookmarks persist, filter saved labs and survive clearing a lab"
   ).toBe(JSON.stringify(["coupon-boundary"]));
 });
 
+test("bookmark count follows known bookmarks independently of directory search", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "breaklab:bookmarks",
+      JSON.stringify(["unavailable-lab"]),
+    );
+  });
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const search = library.getByRole("searchbox", { name: "Search labs" });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const count = (value: number) =>
+    expect(saved).toHaveText(new RegExp(`Bookmarks\\s*\\(${value}\\)`));
+
+  await search.fill("Coupon boundary");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  await bookmark("Coupon boundary").click();
+  await count(1);
+
+  await search.fill("vanishing cart");
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await count(1);
+  await bookmark("Vanishing cart").click();
+  await count(2);
+
+  await search.fill("no lab matches this");
+  await expect(titles(page)).toHaveCount(0);
+  await count(2);
+  await saved.click();
+  await count(2);
+
+  await search.fill("Coupon boundary");
+  await bookmark("Coupon boundary").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(1);
+  await search.fill("vanishing cart");
+  await bookmark("Vanishing cart").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["unavailable-lab"]));
+});
+
 test("the Bookmarks filter shows an empty state before anything is saved", async ({
   page,
 }) => {
@@ -1120,4 +1171,37 @@ test("an unavailable saved bookmark ID is ignored in a fresh directory", async (
     .click();
   await expect(page).toHaveURL(/#\/lab\/vanishing-cart\/detective$/);
   expect(errors).toEqual([]);
+});
+
+test("a bookmarked unvisited lab still shows zero completed roles and opens Detective", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab Library" });
+  const coupon = library
+    .locator("article")
+    .filter({ hasText: "Coupon boundary" });
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  await coupon
+    .getByRole("button", { name: "Bookmark: Coupon boundary" })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  const openLab = coupon.getByRole("link", {
+    name: "Open lab: Detective: Coupon boundary",
+  });
+  await expect(openLab).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  await openLab.click();
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+
+  const roleNavigation = page.getByRole("navigation", {
+    name: "Coupon boundary roles",
+  });
+  await expect(
+    roleNavigation.getByRole("link", { name: "Detective" }),
+  ).toHaveAttribute("aria-current", "page");
 });

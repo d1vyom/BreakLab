@@ -255,6 +255,75 @@ test("shows a changed revision without judging it", () => {
   expect(compareFolders([before, after])).toContain("Revision: 1 -> 2\n");
 });
 
+test("--sections names every section of a copy-only edit as unchanged", () => {
+  write(after, "manifest.json", {
+    ...json(after, "manifest.json"),
+    title: "The cart that forgets",
+  });
+  const files = contents();
+
+  expect(compareFolders([before, after, "--sections"])).toBe(`Lab: vanishing-cart
+Revision: 1 -> 1
+
+Changes that can affect saved evidence
+- none
+
+Evidence sections compared
+- View: unchanged
+- Actions: unchanged
+- Fields: unchanged
+- Fixtures: unchanged
+- Patches: unchanged
+- Source files: unchanged
+- Causes, reasons and target: unchanged
+
+Wording, labels, credits and order
+- changed: title
+
+This report does not decide the revision. That is up to the author.`);
+  expect(contents()).toEqual(files);
+});
+
+test("--sections tells changed sections from unchanged ones", () => {
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  const without = (...ids: string[]) =>
+    fixtures.filter(({ id }) => !ids.includes(id));
+  write(after, "fixtures.json", without("single"));
+  const plain = compareFolders([before, after]);
+  const output = compareFolders([before, after, "--sections"]);
+  expect(output).toContain(`
+- Fields: unchanged
+- Fixtures: 1 change
+- Patches: unchanged
+`);
+  // The rest of the report stays as it is.
+  expect(output.replace(/Evidence sections compared\n(- .*\n)+\n/, "")).toBe(
+    plain,
+  );
+
+  const data = JSON.parse(compareFolders([before, after, "--json"]));
+  expect(data).not.toHaveProperty("sections");
+  expect(
+    JSON.parse(compareFolders([before, after, "--json", "--sections"])),
+  ).toEqual({
+    ...data,
+    sections: {
+      view: 0,
+      actions: 0,
+      fields: 0,
+      fixtures: 1,
+      patches: 0,
+      source: 0,
+      diagnosis: 0,
+    },
+  });
+
+  write(after, "fixtures.json", without("single", "mixed"));
+  expect(compareFolders([before, after, "--sections"])).toContain(
+    "- Fixtures: 2 changes\n",
+  );
+});
+
 test("refuses folders that it cannot compare, and says which one", () => {
   const missing = join(root, "missing");
   expect(() => compareFolders([before, missing])).toThrow(

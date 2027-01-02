@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import {
   claimMarker,
+  ExpirySweepError,
   expireAssignments,
   expiryNotice,
+  formatSweepSummary,
+  writeStepSummary,
   type ClaimIssue,
   type ExpiryApi,
   type LinkedPull,
@@ -279,8 +282,18 @@ if (import.meta.main) {
   }
   const api = githubApi(GITHUB_REPOSITORY, GH_TOKEN);
   if (GITHUB_EVENT_NAME === "schedule") {
-    const released = await expireAssignments(api, new Date());
-    console.log(`Released ${released} expired assignment(s).`);
+    // The summary goes to the run page, so a maintainer can tell protected
+    // claims from idle ones without reading the log.
+    const writeSummary = (markdown: string) =>
+      console.log(writeStepSummary(markdown));
+    try {
+      const summary = await expireAssignments(api, new Date());
+      writeSummary(formatSweepSummary(summary));
+      console.log(`Released ${summary.released} expired assignment(s).`);
+    } catch (error) {
+      if (error instanceof ExpirySweepError) writeSummary(formatSweepSummary(error.summary));
+      throw error;
+    }
   } else {
     const event = JSON.parse(
       readFileSync(GITHUB_EVENT_PATH, "utf8"),
