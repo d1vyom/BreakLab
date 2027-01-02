@@ -301,6 +301,15 @@ To search a single approved patch, name its candidate ID. It gets the whole budg
 npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 ```
 
+Rejected patches and the original are left out, because they are meant to fail. When you design a rejection exercise, name one with `--variant` to find the shortest case that tells it apart from the reference:
+
+```sh
+npm run find-divergence -- coupon-boundary --variant original
+npm run find-divergence -- coupon-boundary --variant lower
+```
+
+Short traces are tried first, so no finding is shorter than the first one. The limits work the same way as for a patch.
+
 To see only what a learner can observe, or only another kind of finding, add `--kind`. You can repeat it:
 
 ```sh
@@ -335,7 +344,7 @@ npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000
 
 Open the matching lab's Tester and import `trace.json`. It contains only the
 ordered actions, not an accepted assertion, expected values or graded result.
-The export mode requires `--patch`, cannot be combined with `--json`, and
+The export mode requires `--patch` or `--variant`, cannot be combined with `--json`, and
 exits nonzero without JSON when the selected divergence does not exist.
 With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
