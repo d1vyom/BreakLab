@@ -1048,6 +1048,15 @@ test("removing a bookmark in another tab updates a filtered directory without a 
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Vanishing cart", "Coupon boundary"]);
 
+  // A reload would drop this marker.
+  await page.evaluate(() => {
+    (window as Window & { sameDocument?: boolean }).sameDocument = true;
+  });
+  const sameDocument = () =>
+    page.evaluate(
+      () => (window as Window & { sameDocument?: boolean }).sameDocument,
+    );
+
   const other = await context.newPage();
   await other.goto("/#/labs");
   await expect(bookmark(other, "Vanishing cart")).toHaveAttribute(
@@ -1070,6 +1079,7 @@ test("removing a bookmark in another tab updates a filtered directory without a 
   await expect(
     library(page).getByRole("status").filter({ hasText: "1 lab matches" }),
   ).toContainText("1 lab matches your filters.");
+  expect(await sameDocument()).toBe(true);
 
   // Removing the last bookmark transitions the filtered tab to the empty state.
   await bookmark(other, "Coupon boundary").click();
@@ -1082,6 +1092,7 @@ test("removing a bookmark in another tab updates a filtered directory without a 
   await expect(
     library(page).getByRole("status").filter({ hasText: "No labs match" }),
   ).toContainText("No labs match these filters.");
+  expect(await sameDocument()).toBe(true);
 
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
