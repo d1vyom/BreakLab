@@ -9,6 +9,51 @@ test("direct role links identify the role and lab", async ({ page }) => {
   }
 });
 
+test("workbench links to the current lab source folder", async ({ page }) => {
+  const metadata = page.getByRole("group", { name: "Lab metadata", exact: true });
+  const source = metadata.getByRole("link", { name: "View lab source", exact: true });
+
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lab 01 Vanishing cart");
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://github.com/D1VYOM/BreakLab/tree/main/labs/vanishing-cart",
+  );
+  await expect(metadata.getByText("Revision 1", { exact: true })).toBeVisible();
+
+  await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
+  );
+  await expect(metadata.getByText("Revision 2", { exact: true })).toBeVisible();
+});
+
+test("workbench displays the correct lab ID at mobile width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+
+  await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(
+    page.getByText("Lab ID: vanishing-cart", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(
+    page.getByText("Lab ID: coupon-boundary", { exact: true }),
+  ).toBeVisible();
+});
+
 test("titles follow keyboard navigation and browser history", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/#/lab/vanishing-cart/detective");

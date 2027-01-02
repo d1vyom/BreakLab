@@ -387,5 +387,359 @@
       "original": "pass",
       "ones": "pass"
     }
+  },
+  {
+    "id": "reload-twice",
+    "title": "Reload an uneven order twice",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 1
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": {
+        "step": 4,
+        "path": "cart.notebook",
+        "value": 1
+      }
+    }
+    },
+  {
+    "id": "rebuild-after-clear",
+    "title": "Rebuild mixed order after clear",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "ones": "pass"
+    }
+  },
+  {
+    "id": "rebuild-different-mix",
+    "title": "Rebuild a different mixed order after clear",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 3
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 3
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 3,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 3,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 3,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 3,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 3,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 3,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 3,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 3,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 11,
+        "path": "cart.pencil",
+        "value": 0
+      },
+      "ones": {
+        "step": 11,
+        "path": "cart.notebook",
+        "value": 1
+      }
+    }
   }
 ]

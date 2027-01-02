@@ -1,0 +1,9 @@
+[
+  {
+    "id": "hide",
+    "title": "Keep results hidden",
+    "approve": false,
+    "reason": "empty",
+    "pitfall": "It removes the premature result, but leaves results empty even after the matching request is delivered."
+  }
+]

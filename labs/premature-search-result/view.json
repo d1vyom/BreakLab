@@ -1,0 +1,38 @@
+{
+  "kind": "search",
+  "initial": {
+    "query": "",
+    "latest": null,
+    "pending": [],
+    "results": []
+  },
+  "fields": [
+    {
+      "path": "results",
+      "label": "First result",
+      "format": "first"
+    }
+  ],
+  "controls": [
+    {
+      "label": "Search ca",
+      "action": {
+        "type": "search",
+        "query": "ca"
+      }
+    },
+    {
+      "label": "Search cat",
+      "action": {
+        "type": "search",
+        "query": "cat"
+      }
+    },
+    {
+      "label": "Clear",
+      "action": {
+        "type": "clear"
+      }
+    }
+  ]
+}
