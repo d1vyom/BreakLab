@@ -278,6 +278,7 @@ export function formatAtPath(state: State, path: string): string {
 export type CaseResult = {
   id: string;
   title: string;
+  actions: Action[];
   passed: boolean;
   step: number;
   actual: State;
@@ -326,6 +327,7 @@ export async function suite(
     rows.push({
       id,
       title,
+      actions,
       source,
       passed: mismatch < 0,
       step: i + 1,

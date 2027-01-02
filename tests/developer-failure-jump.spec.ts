@@ -24,6 +24,7 @@ test("jump to the first failing check opens it without taking focus", async ({
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(developer);
   await draft(page, original);
+  await button(page, "Load example").click();
   await button(page, "Run checks").click();
 
   const rows = page.locator("details summary");
@@ -58,6 +59,30 @@ test("jump to the first failing check opens it without taking focus", async ({
     return r.top < window.innerHeight && r.bottom > 0;
   });
   expect(inView).toBe(true);
+
+  const preview = button(page, "Preview Two notebooks through step 3");
+  await expect(preview).toBeVisible();
+  const evidence = page.locator("#Evidence");
+  await expect(evidence).toContainText("1. Add notebook");
+  const evidenceBefore = await evidence.innerText();
+  const failingSummary = await firstFailing.locator("summary").innerText();
+  const credit = page.getByText("0 of 4 roles complete", { exact: true });
+  const creditBefore = await credit.innerText();
+  await preview.click();
+
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  await expect(
+    app.getByRole("group", { name: "Developer test preview" }),
+  ).toContainText("Two notebooks through step 3: Reload shop");
+  await expect(
+    app.getByText("Live (step 3 of 3): Reload shop"),
+  ).toBeVisible();
+  await expect(app.getByText(/^Notebook quantity/).locator("b")).toHaveText("0");
+  expect(await evidence.innerText()).toBe(evidenceBefore);
+  expect(await firstFailing.locator("summary").innerText()).toBe(
+    failingSummary,
+  );
+  await expect(credit).toHaveText(creditBefore);
 
   // A rerun where everything passes removes the jump.
   await draft(page, reference);
