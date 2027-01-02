@@ -399,6 +399,22 @@ test("the CLI accepts --fixture in either position", () => {
   expect(bad.stderr).toContain('Unknown fixture "nope"');
 });
 
+test.each([
+  ["--fixture", "below", "--fixture", "boundary"],
+  ["--fixture=below", "--fixture=boundary"],
+  ["--fixture", "below", "--fixture=boundary"],
+  ["--fixture=below", "--fixture", "boundary"],
+])("the CLI refuses a second fixture: %s %s %s %s", (...flags) => {
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, ...flags],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("--fixture can only be given once.");
+});
+
 test("the CLI supports --json in either position and rejects unknown flags", () => {
   const after = spawnSync(
     process.execPath,
