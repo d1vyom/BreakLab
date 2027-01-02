@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { compareFolders } from "./compare-labs";
+import { compareFolders, run } from "./compare-labs";
 import { readLabAtRef } from "./git-lab";
 
 const id = "vanishing-cart";
@@ -96,6 +96,12 @@ const snapshot = () => ({
   files: readdirSync(join(repo, "labs", id))
     .sort()
     .map((name) => [name, readFileSync(file(name), "base64")]),
+});
+
+test("--audit works for two refs as for two folders", async () => {
+  const report = await run(["--refs", "main", "next", id, "--audit"], repo);
+  expect(report).toContain("Original code in the audit");
+  expect(report).toBe(await run([old, join(root, "new"), "--audit"]));
 });
 
 test("two refs give the same report as two folders", () => {

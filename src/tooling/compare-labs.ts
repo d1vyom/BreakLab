@@ -11,12 +11,13 @@ import {
   validateActions,
   type Lab,
 } from "../content";
+import { audit } from "../grading";
 import { eventOffset, expectation, type Assertion } from "../grading/roles";
 import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--outcomes] [--assertion <file>] [--json]\n" +
-  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--outcomes] [--assertion <file>] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--outcomes] [--audit] [--assertion <file>] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--outcomes] [--audit] [--assertion <file>] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -29,7 +30,11 @@ export interface Change {
   parts?: string[];
 }
 
-type Declared = "pass" | { failStep: number };
+type Outcome = "pass" | { failStep: number };
+
+/** What the original code does in every fixture, or why the audit failed. */
+export type OriginalAudit =
+  { outcomes: Record<string, Outcome> } | { error: string };
 
 /** A declared outcome that is pass in one revision and a failure in the other. */
 export interface OutcomeFlip {
@@ -37,8 +42,8 @@ export interface OutcomeFlip {
   variant: string;
   /** For a patch, its verdict in the later revision. */
   role: "original" | "approved" | "rejected";
-  before: Declared;
-  after: Declared;
+  before: Outcome;
+  after: Outcome;
 }
 
 export interface AssertionCheck {
@@ -60,6 +65,8 @@ export interface LabComparison {
   sections?: Record<Area, number>;
   /** Metadata from fixtures.json, no code was run. Only with --outcomes. */
   declaredOutcomeFlips?: OutcomeFlip[];
+  /** Runs the code of both labs. Only with --audit. */
+  originalAudit?: { before: OriginalAudit; after: OriginalAudit };
   /** One earlier Tester assertion. Only with --assertion. */
   assertion?: AssertionCheck;
 }
@@ -336,14 +343,18 @@ export function countSections(evidence: Change[]) {
   ) as Record<Area, number>;
 }
 
+const readOutcome = (
+  outcome: Lab["fixtures"][number]["outcomes"][string],
+): Outcome => (outcome === "pass" ? "pass" : { failStep: outcome.step });
+
+const outcomeText = (outcome: Outcome) =>
+  outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
+
 /**
  * Lists the declared outcomes that changed from pass to fail or the reverse.
  * A fixture or patch that only one revision has is already listed as evidence.
  */
 export function flippedOutcomes(before: Lab, after: Lab): OutcomeFlip[] {
-  const declared = (
-    outcome: Lab["fixtures"][number]["outcomes"][string],
-  ): Declared => (outcome === "pass" ? "pass" : { failStep: outcome.step });
   const variants = [
     { id: "original", role: "original" as const },
     ...after.candidates.map(({ id, approve }) => ({
@@ -362,26 +373,69 @@ export function flippedOutcomes(before: Lab, after: Lab): OutcomeFlip[] {
           fixture: fixture.name,
           variant: id,
           role,
-          before: declared(old),
-          after: declared(next),
+          before: readOutcome(old),
+          after: readOutcome(next),
         };
       }),
   );
 }
 
 function formatFlips(flips: OutcomeFlip[]) {
-  const text = (outcome: Declared) =>
-    outcome === "pass" ? "pass" : `fail at event ${outcome.failStep}`;
   return [
     "Declared outcomes that changed between pass and fail",
     "This is metadata from fixtures.json. No code was run, so use npm run report for the audit.",
     ...(flips.length
       ? flips.map(
           ({ fixture, variant, role, before, after }) =>
-            `- ${fixture}, ${role === "original" ? role : `${role} patch ${variant}`}: ${text(before)} -> ${text(after)}`,
+            `- ${fixture}, ${role === "original" ? role : `${role} patch ${variant}`}: ${outcomeText(before)} -> ${outcomeText(after)}`,
         )
       : ["- none"]),
     "",
+  ];
+}
+
+/** Runs the usual audit, which proves the declared outcomes of the original. */
+export async function auditOriginal(lab: Lab): Promise<OriginalAudit> {
+  try {
+    await audit(lab);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  return {
+    outcomes: Object.fromEntries(
+      lab.fixtures.map(({ id, outcomes }) => [
+        id,
+        readOutcome(outcomes.original),
+      ]),
+    ),
+  };
+}
+
+function formatAudit(results: NonNullable<LabComparison["originalAudit"]>) {
+  const text = (result: OriginalAudit, fixture: string) => {
+    if ("error" in result) return "audit failed";
+    if (!Object.hasOwn(result.outcomes, fixture)) return "no such fixture";
+    return outcomeText(result.outcomes[fixture]);
+  };
+  const sides = [results.before, results.after];
+  const fixtures = new Set(
+    sides.flatMap((side) =>
+      "error" in side ? [] : Object.keys(side.outcomes),
+    ),
+  );
+  const errors = Object.entries(results).flatMap(([name, result]) =>
+    "error" in result ? [`- ${name}: ${result.error}`] : [],
+  );
+  return [
+    "Original code in the audit",
+    ...(fixtures.size
+      ? [...fixtures].map(
+          (fixture) =>
+            `- ${fixture}: ${sides.map((side) => text(side, fixture)).join(" -> ")}`,
+        )
+      : ["- no results"]),
+    "",
+    ...(errors.length ? ["Audit errors", ...errors, ""] : []),
   ];
 }
 
@@ -392,6 +446,7 @@ function format({
   presentation,
   sections,
   declaredOutcomeFlips,
+  originalAudit,
   assertion,
 }: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
@@ -434,6 +489,7 @@ function format({
       : []),
     "",
     ...(declaredOutcomeFlips ? formatFlips(declaredOutcomeFlips) : []),
+    ...(originalAudit ? formatAudit(originalAudit) : []),
     "Wording, labels, credits and order",
     ...(presentation.length
       ? presentation.map((item) => `- changed: ${item}`)
@@ -531,16 +587,13 @@ function loadAssertion(file: string, cwd: string): Assertion {
   return parsed.data;
 }
 
-/**
- * Reads two revisions of a lab, from two folders or with --refs from two Git
- * refs, and returns the report. It never writes a file.
- */
-export function compareFolders(args: string[], cwd = process.cwd()): string {
+function read(args: string[], cwd: string) {
   let names: string[];
   let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
   let outcomes: boolean | undefined;
+  let withAudit: boolean | undefined;
   let assertion: string | undefined;
   try {
     const { positionals, values } = parseArgs({
@@ -551,11 +604,12 @@ export function compareFolders(args: string[], cwd = process.cwd()): string {
         refs: { type: "boolean" },
         sections: { type: "boolean" },
         outcomes: { type: "boolean" },
+        audit: { type: "boolean" },
         assertion: { type: "string" },
       },
     });
     names = positionals;
-    ({ json, refs, sections, outcomes, assertion } = values);
+    ({ json, refs, sections, outcomes, audit: withAudit, assertion } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
@@ -575,5 +629,35 @@ export function compareFolders(args: string[], cwd = process.cwd()): string {
       after,
       loadAssertion(assertion, cwd),
     );
-  return json ? JSON.stringify(comparison, null, 2) : format(comparison);
+  return {
+    before,
+    after,
+    withAudit,
+    comparison,
+    print: (comparison: LabComparison) =>
+      json ? JSON.stringify(comparison, null, 2) : format(comparison),
+  };
+}
+
+/**
+ * Reads two revisions of a lab, from two folders or with --refs from two Git
+ * refs, and returns the report. It never writes a file or runs lab code.
+ */
+export function compareFolders(args: string[], cwd = process.cwd()): string {
+  const { comparison, print } = read(args, cwd);
+  return print(comparison);
+}
+
+/** The command: the same report, and the audits if --audit asks for them. */
+export async function run(
+  args: string[],
+  cwd = process.cwd(),
+): Promise<string> {
+  const { before, after, withAudit, comparison, print } = read(args, cwd);
+  if (withAudit)
+    comparison.originalAudit = {
+      before: await auditOriginal(before),
+      after: await auditOriginal(after),
+    };
+  return print(comparison);
 }

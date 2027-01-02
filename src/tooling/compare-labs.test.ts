@@ -14,7 +14,13 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { catalog, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
 import type { Assertion } from "../grading/roles";
-import { checkAssertion, compareFolders, compareLabs, flippedOutcomes } from "./compare-labs";
+import {
+  checkAssertion,
+  compareFolders,
+  compareLabs,
+  flippedOutcomes,
+  run,
+} from "./compare-labs";
 
 const cart = catalog.find((lab) => lab.id === "vanishing-cart")!;
 const search = catalog.find((lab) => lab.id === "stale-search")!;
@@ -457,6 +463,95 @@ test("only a change between pass and fail is a flip", () => {
   );
 });
 
+test("--audit shows where the original fails in both revisions", async () => {
+  // The single case becomes two notebooks, so the original fails one event
+  // later. The fresh case has another name.
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  const [twice, single] = fixtures;
+  const { id, title } = single;
+  Object.assign(single, structuredClone(twice), { id, title });
+  fixtures.find((fixture) => fixture.id === "fresh")!.id = "first-visit";
+  write(after, "fixtures.json", fixtures);
+  const files = contents();
+
+  const plain = compareFolders([before, after]);
+  expect(await run([before, after])).toBe(plain);
+  const summary = `Original code in the audit
+- twice: fail at event 3 -> fail at event 3
+- single: fail at event 2 -> fail at event 3
+- mixed: fail at event 4 -> fail at event 4
+- fresh: pass -> no such fixture
+- clear: pass -> pass
+- control: pass -> pass
+- clear-resume: pass -> pass
+- first-visit: no such fixture -> pass
+
+`;
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/compare-labs-cli.ts", before, after, "--audit"],
+    { encoding: "utf8" },
+  );
+  expect(result).toMatchObject({ status: 0, stderr: "" });
+  expect(result.stdout).toContain(`\n\n${summary}Wording, labels`);
+  // The rest of the report stays as it is.
+  expect(result.stdout.replace(summary, "")).toBe(`${plain}\n`);
+  expect(contents()).toEqual(files);
+}, 60_000);
+
+test("--audit explains an error and keeps the other results", async () => {
+  const fixtures = json(after, "fixtures.json") as Lab["fixtures"];
+  // The cart really has no notebook after the page opens again.
+  fixtures[1].outcomes.original = { step: 2, path: "cart.notebook", value: 7 };
+  write(after, "fixtures.json", fixtures);
+  const error = "vanishing-cart/single/original did not reproduce the declared failure";
+
+  const output = await run([before, after, "--audit"]);
+  expect(output).toContain("- changed: single (outcome for original)");
+  expect(output).toContain("- single: fail at event 2 -> audit failed\n");
+  expect(output).toContain(`\n\nAudit errors\n- after: ${error}\n\nWording`);
+
+  const data = JSON.parse(compareFolders([before, after, "--json"]));
+  expect(data).not.toHaveProperty("originalAudit");
+  const audited = JSON.parse(await run([before, after, "--json", "--audit"]));
+  expect(audited).toEqual({
+    ...data,
+    originalAudit: {
+      before: {
+        outcomes: {
+          twice: { failStep: 3 },
+          single: { failStep: 2 },
+          mixed: { failStep: 4 },
+          fresh: "pass",
+          clear: "pass",
+          control: "pass",
+          "clear-resume": "pass",
+        },
+      },
+      after: { error },
+    },
+  });
+
+  write(before, "fixtures.json", fixtures);
+  expect(await run([before, after, "--audit"])).toContain(
+    `Original code in the audit\n- no results\n\nAudit errors\n- before: ${error}\n- after: ${error}\n`,
+  );
+}, 60_000);
+
+test("--audit, --outcomes and --sections can be used together", async () => {
+  expect(
+    await run([before, after, "--audit", "--outcomes", "--sections"]),
+  ).toContain(
+    `- Causes, reasons and target: unchanged
+
+Declared outcomes that changed between pass and fail
+This is metadata from fixtures.json. No code was run, so use npm run report for the audit.
+- none
+
+Original code in the audit
+`,
+  );
+}, 60_000);
 // Two notebooks and a reload, asserting on the cart after the reload.
 const add = { type: "add", sku: "notebook" };
 const accepted: Assertion = {

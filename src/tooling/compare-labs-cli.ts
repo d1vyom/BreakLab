@@ -6,7 +6,7 @@ try {
   const { module } = await runnerImport<typeof import("./compare-labs")>(
     resolve(import.meta.dirname, "compare-labs.ts"),
   );
-  console.log(module.compareFolders(process.argv.slice(2)));
+  console.log(await module.run(process.argv.slice(2)));
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

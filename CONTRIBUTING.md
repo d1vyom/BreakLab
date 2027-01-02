@@ -944,6 +944,8 @@ Add `--sections` to also list every evidence section with its number of changes,
 
 Add `--outcomes` to also list every declared outcome in `fixtures.json` that changed from pass to fail or the reverse, for the original and for each patch. This shows when a changed fixture no longer tells one of them from the reference.
 
+Add `--audit` to also run the audit on both revisions. The report then shows for every fixture whether the original code passes or at which event it fails, in the older and the newer revision. If an audit fails, its message is listed under "Audit errors", and the rest of the report stays. The exit status is still `0`, because the comparison itself worked.
+
 To check one saved Tester assertion against the newer lab, put it in a JSON file and pass it with `--assertion`:
 
 ```json
