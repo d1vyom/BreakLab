@@ -247,6 +247,7 @@ async function completeOtherLabs(page: Page) {
     ["cart-spill", "cart.pencil", "19"],
     ["mixed-cart-clear", "cart.pencil", "0"],
     ["reload-swap", "cart.notebook", "2"],
+    ["zero-line-reload", "cart.notebook", "2"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
@@ -285,13 +286,10 @@ async function completeOtherLabs(page: Page) {
         ]),
       ),
     };
-    await page.evaluate(
-      ({ key, saved }) => localStorage.setItem(key, saved),
-      {
-        key: `breaklab:v1:${id}:${manifest.revision}`,
-        saved: JSON.stringify(progress),
-      },
-    );
+    await page.evaluate(({ key, saved }) => localStorage.setItem(key, saved), {
+      key: `breaklab:v1:${id}:${manifest.revision}`,
+      saved: JSON.stringify(progress),
+    });
   }
 }
 
