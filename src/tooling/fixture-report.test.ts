@@ -3,10 +3,9 @@ import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
 import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
-import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 
@@ -31,12 +30,17 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
 });
+
 
 test("expected verdicts follow each patch's approve flag, not its ID", async () => {
   const [lower, strict] = coupon.candidates;
@@ -76,10 +80,20 @@ Fixture  | original | reference | lower | strict  | also-approved
 ---------|----------|-----------|-------|---------|--------------
 boundary | fail: 3  | pass      | pass  | pass    | pass
 below    | pass     | pass      | pass  | fail: 2 | pass`);
+
   expect(output).toContain(`Distinguishing fixtures (vs. reference):
 - lower: none
 - strict: below, change
 - also-approved: none`);
+
+  expect(output).toContain(
+    "Informational (identical candidate pass/fail patterns):\n- lower and also-approved share the same candidate pass/fail pattern across all fixtures.",
+  );
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(JSON.parse(json.output).identicalCandidatePatternGroups).toEqual([
+    ["lower", "also-approved"],
+  ]);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
@@ -126,13 +140,9 @@ test.each([
   { name: "no ID", args: [] },
   { name: "two IDs", args: ["one", "two"] },
 ])("prints usage for $name", ({ args }) => {
-  const result = spawnSync(
-    process.execPath,
-    ["src/tooling/cli.ts", ...args],
-    {
-      encoding: "utf8",
-    },
-  );
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], {
+    encoding: "utf8",
+  });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Usage: npm run report -- <lab-id>");
   expect(result.stdout).toBe("");
@@ -143,7 +153,9 @@ test("a reference mismatch stops the report at the first incorrect event", async
   const location = "coupon-boundary/boundary/reference diverged at event 3";
   expect(await report(lab.id, [lab])).toEqual({ status: 1, output: location });
   // A table filter must not hide detailed failures in other fixtures.
-  expect(await report(lab.id, [lab], { fixture: "below", details: true })).toEqual({
+  expect(
+    await report(lab.id, [lab], { fixture: "below", details: true }),
+  ).toEqual({
     status: 1,
     output: location + " (discount: expected 5000, observed 0)",
   });
@@ -305,6 +317,7 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
       ["below", "change"],
       ["twice", "invalid", "empty"],
     ],
+    identicalCandidatePatternGroups: [],
   });
 });
 
@@ -327,7 +340,9 @@ test("a focused report prints one fixture and keeps the default output", async (
   expect(focused.output).toContain(
     "Fixture | original | reference | lower   | strict",
   );
-  expect(focused.output).toMatch(/^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m);
+  expect(focused.output).toMatch(
+    /^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m,
+  );
   expect(focused.output).not.toContain("boundary | fail: 3");
   expect(focused.output).toContain(
     "- below and change share the same pattern across all variants.",
@@ -346,7 +361,9 @@ test("a focused json report carries one fixture", async () => {
   });
   expect(status).toBe(0);
   const parsed = JSON.parse(output);
-  expect(parsed.fixtures.map(({ id }: { id: string }) => id)).toEqual(["change"]);
+  expect(parsed.fixtures.map(({ id }: { id: string }) => id)).toEqual([
+    "change",
+  ]);
   expect(parsed.distinguishingFixtures.lower).toEqual(["below", "change"]);
   expect(parsed.identicalPatternGroups).toEqual([["below", "change"]]);
 });
@@ -378,7 +395,9 @@ test("the CLI accepts --fixture in either position", () => {
   );
   expect(after.status).toBe(0);
   expect(after.stderr).toBe("");
-  expect(after.stdout).toMatch(/^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m);
+  expect(after.stdout).toMatch(
+    /^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m,
+  );
   expect(after.stdout).not.toContain("boundary | fail: 3");
 
   const before = spawnSync(
@@ -458,7 +477,10 @@ test("reports unreferenced JavaScript files in a lab folder without hiding valid
   try {
     const clonedDir = join(tempRoot, coupon.id);
     cpSync(join("labs", coupon.id), clonedDir, { recursive: true });
-    writeFileSync(join(clonedDir, "abandoned.js"), "function step(s) { return s; }\n");
+    writeFileSync(
+      join(clonedDir, "abandoned.js"),
+      "function step(s) { return s; }\n",
+    );
 
     const { status, output } = await report(coupon.id, [coupon], {}, tempRoot);
     expect(status).toBe(0);
@@ -587,10 +609,14 @@ Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
-Informational (identical pass/fail patterns):
+Informational (identical fixture pass/fail patterns):
 - boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
-- twice, invalid and empty share the same pattern across all variants.`;
+- twice, invalid and empty share the same pattern across all variants.
+
+Informational (identical candidate pass/fail patterns):
+- none`;
+
   expect(await report(coupon.id, undefined, { format: "markdown" })).toEqual({
     status: 0,
     output: expected,
@@ -1048,4 +1074,34 @@ test("text report escapes line breaks in fixture titles and JSON keeps the origi
   const markdown = await report(lab.id, [lab], { format: "markdown", titles: true });
   expect(markdown.status).toBe(0);
   expect(markdown.output).toContain("- " + id + ": Exactly 500&#10;");
+});
+
+test("--list prints every catalog ID once, sorted, one per line", () => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", "--list"], { encoding: "utf8" });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(result.stdout).toBe(catalog.map((lab) => lab.id).sort().join("\n") + "\n");
+});
+
+test.each([[[]], [["--lsit"]], [["--list", "extra"]]])("the CLI prints usage for %j", (args) => {
+  const result = spawnSync(process.execPath, ["src/tooling/cli.ts", ...args], { encoding: "utf8" });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("Usage: npm run report");
+});
+
+test("the CLI marks a catalog that fails to load as invalid", () => {
+  const root = mkdtempSync(join(tmpdir(), "breaklab-broken-catalog-"));
+  try {
+    for (const path of ["src", "labs", "package.json", "tsconfig.json"])
+      cpSync(path, join(root, path), { recursive: true });
+    symlinkSync(join(process.cwd(), "node_modules"), join(root, "node_modules"), "junction");
+    writeFileSync(join(root, "labs", "coupon-boundary", "manifest.json"), "{");
+    const result = spawnSync(process.execPath, ["src/tooling/cli.ts", "--list"], { cwd: root, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/^Invalid catalog: /);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
