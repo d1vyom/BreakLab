@@ -53,6 +53,34 @@ async function failNextReplay(page: Page) {
   });
 }
 
+test("Detective keeps evidence and the selected event when undo replay fails", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/detective");
+  const events = page.locator("#Evidence ol li b");
+  for (const [index, name] of ["₹500", "SAVE10", "Apply"].entries()) {
+    await button(page, name).click();
+    await expect(events).toHaveCount(index + 1);
+  }
+
+  const labels = ["1. ₹500", "2. SAVE10", "3. Apply"];
+  const selected = page.getByLabel("First unexpected event");
+  const retry = button(page, "Retry");
+  await expect(events).toHaveText(labels);
+  await selected.selectOption("3");
+
+  await failNextReplay(page);
+  await button(page, "Undo last event").click();
+  await expect(retry).toBeVisible();
+  await expect(events).toHaveText(labels);
+  await expect(selected).toHaveValue("3");
+
+  await retry.click();
+  await expect(events).toHaveText(labels.slice(0, -1));
+  await expect(selected).toHaveValue("");
+  await expect(retry).toHaveCount(0);
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {

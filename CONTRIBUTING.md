@@ -42,6 +42,33 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+### Moving a draft PR to ready for review
+
+Open a linked draft PR when you need early feedback
+or your contribution is not yet ready for review.
+For a bot-confirmed claim, an open linked draft PR
+protects the assignment from the five-day inactivity
+sweep described above. If you need more time before
+opening a PR, post a progress update on the issue.
+
+Before marking the PR ready for review:
+
+- [ ] Confirm that the changes address the assigned issue.
+- [ ] Review the diff and remove unrelated changes.
+- [ ] Run the relevant checks and record their results.
+- [ ] Explain skipped checks and any remaining risks.
+- [ ] Include the verification evidence in the PR description.
+- [ ] Complete the applicable PR template checklist.
+- [ ] Use `Closes #123` for complete work or `Refs #123`
+      for partial work, outside HTML comments.
+
+Keep the PR in draft while required work or verification
+is incomplete. Once the checklist is satisfied, mark it
+ready for review.
+
+See the [pull request template](.github/PULL_REQUEST_TEMPLATE.md)
+for the review requirements.
+
 ### When an expired claim is not released
 
 The [Assign issue](.github/workflows/assign-issue.yml) workflow scans hourly at minute 23. GitHub can start a scheduled run late, so check what happened before reporting a fault. These commands only read:
@@ -207,7 +234,10 @@ To see the labs you can start from, grouped by view kind, use `--list`. Add a ki
 ```sh
 npm run new-lab -- --list
 npm run new-lab -- --list search
+npm run new-lab -- --list --details
 ```
+
+Add `--details` with `--list` to include each template's canonical fixture ID and title (the fixture replayed by **Load example**).
 
 Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
 
@@ -346,6 +376,15 @@ To search a single approved patch, name its candidate ID. It gets the whole budg
 npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 ```
 
+Rejected patches and the original are left out, because they are meant to fail. When you design a rejection exercise, name one with `--variant` to find the shortest case that tells it apart from the reference:
+
+```sh
+npm run find-divergence -- coupon-boundary --variant original
+npm run find-divergence -- coupon-boundary --variant lower
+```
+
+Short traces are tried first, so no finding is shorter than the first one. The limits work the same way as for a patch.
+
 To see only what a learner can observe, or only another kind of finding, add `--kind`. You can repeat it:
 
 ```sh
@@ -380,7 +419,7 @@ npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000
 
 Open the matching lab's Tester and import `trace.json`. It contains only the
 ordered actions, not an accepted assertion, expected values or graded result.
-The export mode requires `--patch`, cannot be combined with `--json`, and
+The export mode requires `--patch` or `--variant`, cannot be combined with `--json`, and
 exits nonzero without JSON when the selected divergence does not exist.
 With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
@@ -503,7 +542,41 @@ Receipt views can also opt into observing the computed total (`subtotal - discou
 { "path": "total", "label": "Total", "format": "rupees" }
 ```
 
+Receipt views can also opt into observing the currently selected coupon code before Apply:
+
+```json
+{ "path": "code", "label": "Selected coupon", "format": "text" }
+```
+
+In Tester, choose **Selected coupon** and enter the exact code (`SAVE10` or `INVALID`) or leave the expected value blank for no selection (`""` in the receipt state). Use a step before Apply to catch bugs that affect the selected code even when discount and total are unchanged. This optional field does not change the supported coupon actions, state values or existing receipt fixtures.
+
 In `step`, a `subtotal` or `code` action updates that field and resets `discount` to `0`, so a stale discount never survives a change. An `apply` action grants 10% only when `code` is `SAVE10` and `subtotal >= 50000`. The boundary is inclusive: exactly ₹500 qualifies, which is why the fixture case `boundary` expects a `discount` of `5000`, while `below` at `49900` expects `0`. Keep that comparison in `step`, and cover both sides of the boundary in `fixtures.json`.
+
+#### Worked sequence: selecting a code versus applying it
+
+Two different things happen in a receipt lab, and the state shows which one you are looking at. A `code` action records the choice and grants nothing; only `apply` computes a discount. Starting from the `coupon-boundary` initial state (`subtotal: 49900`, `code: ""`, `discount: 0`), the shipped [reference.js](labs/coupon-boundary/reference.js) produces:
+
+| Step | Action | `subtotal` | `code` | `discount` | What changed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ₹500 | `50000` | `""` | `0` | `subtotal` only; `discount` is reset to `0` |
+| 2 | SAVE10 | `50000` | `"SAVE10"` | `0` | `code` only, and nothing is granted yet |
+| 3 | Apply | `50000` | `"SAVE10"` | `5000` | `discount` only |
+| 4 | ₹501 | `50100` | `"SAVE10"` | `0` | `subtotal` changes and the granted discount is reset |
+| 5 | Apply | `50100` | `"SAVE10"` | `5010` | `discount` only, now 10% of the new subtotal |
+
+Step 2 is the one that separates a correct implementation from a plausible wrong one. A `step` that grants the discount when the code is selected shows `5000` there instead of `0`, and every later snapshot in the case drifts with it.
+
+The invalid-code control is the same shape with a code that never qualifies:
+
+| Step | Action | `subtotal` | `code` | `discount` | What changed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ₹501 | `50100` | `""` | `0` | `subtotal` only |
+| 2 | INVALID | `50100` | `"INVALID"` | `0` | `code` only; a new selection drops any earlier discount |
+| 3 | Apply | `50100` | `"INVALID"` | `0` | nothing changes |
+
+There is no error field to assert on: an ineligible code leaves `discount` at `0` and the state otherwise untouched. That is also why an implementation that only checks the subtotal, and ignores which code is set, passes the ₹500 case but shows `5010` at step 3 of the invalid control.
+
+These snapshots match the shipped cases: `boundary` in [coupon-boundary/fixtures.json](labs/coupon-boundary/fixtures.json) and `invalid` in [invalid-coupon/fixtures.json](labs/invalid-coupon/fixtures.json). Treat those files as the source of truth and copy the shape into your own `fixtures.json` rather than the numbers above.
 
 #### Translating fixture discounts into Tester assertions
 
@@ -586,7 +659,7 @@ After two searches the count is `2`, and delivering one of them makes it `1`. `c
 #### Checklist for receipt and search labs
 
 1. Set `kind` to `receipt` or `search` in `view.json` and copy the state shape from the shipped lab of that kind.
-2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first` or `count`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
+2. Declare each read-only observation under `fields` with a `path`, a `label` and a `format` of `quantity`, `rupees`, `first`, `count` or `text`. Do not add `title`, `initialState`, `valueField` or control `id` keys.
 3. Declare every button under `controls` with a `label` and an `action` object, use the same action objects in `fixtures.json`, and handle every action type in `step` in `original.js`, `reference.js` and each candidate.
 4. Keep money in integer paise, reset `discount` when the subtotal or code changes, and give fixture search actions explicit sequential IDs while leaving `id` out of view search controls.
 5. Run the catalog validation and the lab tests before opening the pull request, and include the full state after each action in your evidence.
@@ -733,11 +806,19 @@ git archive --prefix=before/ origin/main:labs/coupon-boundary | tar -x
 npm run compare-labs -- before labs/coupon-boundary
 ```
 
+If both revisions are commits, branches or tags, you can name them instead. This reads the files from Git, so you need no extra folder and your working tree, staged changes and current branch stay as they are:
+
+```sh
+npm run compare-labs -- --refs origin/main my-branch coupon-boundary
+```
+
+Changes that you have not committed are not part of this comparison. Use the folders for those.
+
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
-The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+The command only reads the two revisions. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. If you made a `before` folder, delete it when you are done.
 
 ### Checklist for comparing lab revisions
 
