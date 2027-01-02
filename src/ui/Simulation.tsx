@@ -201,7 +201,7 @@ export function Evidence({
         const before = observe(lab, rows[i - 1] ?? lab.view.initial),
           after = observe(lab, row);
         return (
-          <li key={i}>
+          <li id={`evidence-event-${i + 1}`} key={i} tabIndex={-1}>
             <b>
               {i + 1}. {actionLabel(lab, actions, i)}
             </b>
