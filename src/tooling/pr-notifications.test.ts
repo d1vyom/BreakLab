@@ -161,6 +161,15 @@ describe("failed pull request checks", () => {
       expect(comment).toHaveBeenCalledTimes(login === "learner" ? 1 : 0);
     }
   });
+
+  it("skips a failed check notification when the PR author account is null", async () => {
+    const { api, get, comment } = setup();
+    get
+      .mockResolvedValueOnce({ workflow_runs: [run] })
+      .mockResolvedValueOnce({ ...pr, user: null });
+    await notify("workflow_run", { workflow_run: run }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+  });
 });
 
 describe("pull request conflicts", () => {
@@ -197,6 +206,13 @@ describe("pull request conflicts", () => {
     await notify("pull_request_target", { number: 42 }, api, merged);
     expect(comment).not.toHaveBeenCalled();
     get.mockResolvedValue(pr);
+    await notify("pull_request_target", { number: 42 }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+  });
+
+  it("skips a conflicted open PR when the author account is null", async () => {
+    const { api, get, comment } = setup();
+    get.mockResolvedValueOnce({ ...pr, user: null, mergeable: false });
     await notify("pull_request_target", { number: 42 }, api, merged);
     expect(comment).not.toHaveBeenCalled();
   });
