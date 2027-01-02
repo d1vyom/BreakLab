@@ -597,6 +597,22 @@ test("Markdown CLI output is opt-in", () => {
 
 }, 30_000);
 
+test.each([
+  ["--json", "--format", "markdown"],
+  ["--format", "markdown", "--json"],
+  ["--json", "--format=markdown"],
+  ["--format=markdown", "--json"],
+])("rejects conflicting output format flags: %j", (...flags) => {
+  const result = markdownCli(coupon.id, ...flags);
+
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain(
+    "--json and --format markdown cannot be used together",
+  );
+  expect(result.stderr).toContain("Usage: npm run report");
+});
+
 test("Markdown folder reports audit before printing a table", () => {
   const cli = markdownCli;
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-markdown-"));
