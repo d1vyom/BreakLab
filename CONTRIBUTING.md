@@ -14,6 +14,8 @@ If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/label
 
 For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
 
+GitHub Actions adds `SWoC27` to open PRs and copies the linked issue's `Easy`, `Medium`, or `Hard` label when the difficulty is clear. If no issue is attached, refer to it in the PR title or description, for example with `Refs #123`. Issues with conflicting difficulty levels are left for maintainer review.
+
 These are example scopes. Check availability on GitHub.
 
 | Experience | Example issue | Evidence for review |
@@ -85,6 +87,26 @@ used by the existing pull request.
 7. Run the relevant tests and local checks, then push the updated branch with `git push origin HEAD`.
 
 The existing pull request updates automatically. Do not open a replacement PR.
+
+## Understand workflow approval and check status
+
+BreakLab uses the least restrictive approval policy for public forks.
+Contributors who are new to GitHub and have not contributed merged work
+to BreakLab may still need a maintainer to approve their workflow run.
+
+Open your pull request and inspect its Checks tab or merge status panel.
+
+- **Awaiting approval:** A maintainer with write access must approve
+  the workflow before it can run. This is not a test failure.
+- **Queued:** The job is waiting to start. Allow it time to run.
+- **Failed:** A check has finished unsuccessfully. Open the job logs
+  to identify the error and reproduce it locally where possible.
+
+If approval is required, leave one polite comment on your pull request
+requesting workflow approval. Include the affected workflow or run link.
+Do not repeatedly request approval or push unchanged commits to rerun CI.
+
+See GitHub's [workflow approval guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
 
 ## Trace a failed browser check
 
