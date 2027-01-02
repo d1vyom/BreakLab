@@ -73,6 +73,13 @@ type Verdict = {
   message: string;
   comparison?: TestComparison;
 };
+type CasePreview = {
+  title: string;
+  step: number;
+  actions: Action[];
+  rows: State[];
+  source: string;
+};
 export function Workbench({
   lab,
   role,
@@ -102,11 +109,17 @@ export function Workbench({
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
+  const [casePreview, setCasePreview] = useState<CasePreview | null>(null);
+  const [previewViewingStep, setPreviewViewingStep] = useState<number | null>(
+    null,
+  );
   const [plain, setPlain] = useState(prefersPlainText),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
   const [retry, setRetry] = useState<() => void>();
+  const [previewError, setPreviewError] = useState<string>();
+  const [previewRetry, setPreviewRetry] = useState<() => void>();
   const [expectedInvalid, setExpectedInvalid] = useState(false),
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
@@ -192,13 +205,27 @@ export function Workbench({
     isDev = role === "developer",
     isTest = role === "tester",
     draft = isDev && !!p.draftPreview;
-  const variant = isReview ? patch.title : draft ? "Draft" : "Original";
+  const variant = isReview
+    ? patch.title
+    : draft || casePreview?.source === p.source
+      ? "Draft"
+      : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
+  const activeCasePreview =
+    casePreview?.source === p.source ? casePreview : null;
   // Until replay succeeds, trace-based controls would contradict the initial state.
-  const restoringPreview = trace.length > 0 && !rows.length;
+  const restoringTrace = trace.length > 0 && !rows.length;
+  const restoringSimulation = !activeCasePreview && restoringTrace;
+  const simulationActions = activeCasePreview?.actions ?? trace;
+  const simulationRows = activeCasePreview?.rows ?? rows;
+  const simulationViewingStep = activeCasePreview
+    ? previewViewingStep
+    : viewingStep;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
+    setPreviewError(undefined);
+    setPreviewRetry(undefined);
     setExpectedInvalid(false);
   }
   function edit(change: Partial<Progress>) {
@@ -208,14 +235,25 @@ export function Workbench({
   function report(message: string) {
     setOutcome({ passed: false, message });
   }
-  async function execute(job: () => Promise<void>) {
-    clear();
+  async function execute(job: () => Promise<void>, isPreview = false) {
+    if (isPreview) {
+      setPreviewError(undefined);
+      setPreviewRetry(undefined);
+    } else {
+      clear();
+    }
     try {
       await job();
     } catch (error) {
       const e = error as Error & { step?: number };
-      report((e.step ? "Step " + e.step + " · " : "") + e.message);
-      setRetry(() => () => execute(job));
+      const message = (e.step ? "Step " + e.step + " · " : "") + e.message;
+      if (isPreview) {
+        setPreviewError(message);
+        setPreviewRetry(() => () => execute(job, true));
+      } else {
+        report(message);
+        setRetry(() => () => execute(job));
+      }
     }
   }
   function play(
@@ -225,6 +263,7 @@ export function Workbench({
     restore = false,
     afterReplay?: () => void,
   ) {
+    setCasePreview(null);
     const current = isReview
       ? candidate.source
       : useDraft
@@ -302,6 +341,7 @@ export function Workbench({
     if (!fitsSource(value))
       return report("Draft exceeds the 16 KiB limit. Shorten your change.");
     if (p.source === value) return;
+    setCasePreview(null);
     edit({ source: value });
     if (draft) setRows([]);
   }
@@ -309,6 +349,7 @@ export function Workbench({
     setRows([]);
     setResults([]);
     setViewingStep(null);
+    setCasePreview(null);
     setShow(false);
     clear();
   }
@@ -395,6 +436,7 @@ export function Workbench({
     const code = isDev ? p.source : source;
     void execute(async () => {
       setResults([]);
+      setCasePreview(null);
       const cases = await operate(
         (_, signal) =>
           suite(
@@ -425,6 +467,27 @@ export function Workbench({
         });
       }
     });
+  }
+  function previewTestCase(result: CaseResult) {
+    if (busy) return;
+    const actions = result.actions.slice(0, result.step);
+    const current = snapshot().progress.source;
+    setCasePreview(null);
+    void execute(async () => {
+      const snapshots = await operate((_, signal) =>
+        replay(lab, current, actions, signal),
+      );
+      if (!snapshots) return;
+      setCasePreview({
+        title: result.title,
+        step: result.step,
+        actions,
+        rows: snapshots,
+        source: current,
+      });
+      setPreviewViewingStep(null);
+      document.getElementById("App")?.scrollIntoView({ block: "start" });
+    }, true);
   }
   // Caught before the editor sees it: CodeMirror inserts a blank line on this key.
   function runFromEditor(e: KeyboardEvent) {
@@ -559,7 +622,46 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            {restoringPreview ? (
+            {activeCasePreview && (
+              <div
+                className={s.ticket}
+                role="group"
+                aria-label="Developer test preview"
+              >
+                <strong>Developer test preview</strong>
+                <p role="status">
+                  Showing {activeCasePreview.title} through step{" "}
+                  {activeCasePreview.step}:{" "}
+                  {actionLabel(
+                    lab,
+                    activeCasePreview.actions,
+                    activeCasePreview.step - 1,
+                  )}
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setCasePreview(null)}
+                >
+                  Return to simulation
+                </button>
+              </div>
+            )}
+            {previewError && (
+              <p className={s.error} role="alert">
+                Preview failed: {previewError}
+              </p>
+            )}
+            {previewRetry && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={previewRetry}
+              >
+                Retry preview
+              </button>
+            )}
+            {restoringSimulation ? (
               // The task's persistent status already announces busy and error states.
               <p>
                 {busy
@@ -571,30 +673,35 @@ export function Workbench({
             ) : (
               (() => {
                 const isViewingHistory =
-                  viewingStep !== null && viewingStep < rows.length;
+                  simulationViewingStep !== null &&
+                  simulationViewingStep < simulationRows.length;
                 const inspectedState = isViewingHistory
-                  ? viewingStep === 0
+                  ? simulationViewingStep === 0
                     ? lab.view.initial
-                    : rows[viewingStep - 1]
-                  : (rows.at(-1) ?? lab.view.initial);
+                    : simulationRows[simulationViewingStep - 1]
+                  : (simulationRows.at(-1) ?? lab.view.initial);
                 return (
                   <>
                     <Simulation
                       lab={lab}
-                      actions={trace}
-                      busy={busy || isViewingHistory}
+                      actions={simulationActions}
+                      busy={busy || isViewingHistory || !!activeCasePreview}
                       state={inspectedState}
                       play={(a) => {
-                        if (!isViewingHistory) void play(a);
+                        if (!isViewingHistory && !activeCasePreview) void play(a);
                       }}
                     />
                     <SnapshotControls
                       lab={lab}
-                      actions={trace}
-                      total={rows.length}
-                      viewingStep={viewingStep}
+                      actions={simulationActions}
+                      total={simulationRows.length}
+                      viewingStep={simulationViewingStep}
                       busy={busy}
-                      onSelect={setViewingStep}
+                      onSelect={
+                        activeCasePreview
+                          ? setPreviewViewingStep
+                          : setViewingStep
+                      }
                     />
                   </>
                 );
@@ -605,7 +712,7 @@ export function Workbench({
                 Load example
               </button>
             )}
-            {!busy && restoringPreview && (
+            {!busy && restoringSimulation && (
               <button onClick={restorePreview}>Replay steps</button>
             )}
           </section>
@@ -968,6 +1075,8 @@ export function Workbench({
                 <Results
                   cases={results}
                   stale={results.length > 0 && results[0].source !== p.source}
+                  onPreview={previewTestCase}
+                  previewBusy={busy}
                 />
                 <div className={s.bar}>
                   <small>
@@ -1109,6 +1218,7 @@ export function Workbench({
                 onClick={() => {
                   stop();
                   setRows([]);
+                  setCasePreview(null);
                   edit({
                     traces: { ...p.traces, [role]: [] },
                     ...(role === "detective" ? { event: 0 } : {}),
@@ -1120,7 +1230,7 @@ export function Workbench({
               </button>
             </div>
           </div>
-          {restoringPreview ? (
+          {restoringTrace ? (
             <p>Events will appear after replay.</p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
@@ -1198,7 +1308,17 @@ function Snapshots({ label, text }: { label: string; text: string }) {
     </pre>
   );
 }
-function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
+function Results({
+  cases,
+  stale,
+  onPreview,
+  previewBusy = false,
+}: {
+  cases: CaseResult[];
+  stale?: boolean;
+  onPreview?: (result: CaseResult) => void;
+  previewBusy?: boolean;
+}) {
   const firstFailure = useRef<HTMLDetailsElement | null>(null);
   const firstFailedId = cases.find((c) => !c.passed)?.id;
   // Opens the first failing row where the learner is looking, without moving
@@ -1251,6 +1371,16 @@ function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
               JSON.stringify(c.expected, null, 2)
             }
           />
+          {onPreview && (
+            <button
+              type="button"
+              disabled={previewBusy}
+              aria-label={`Preview ${c.title} through step ${c.step}`}
+              onClick={() => onPreview(c)}
+            >
+              Preview in simulation through step {c.step}
+            </button>
+          )}
         </details>
       ))}
       {cases.length > 0 && (

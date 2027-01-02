@@ -198,6 +198,16 @@ const savedCountField = {
   label: "Saved items",
   format: "count" as const,
 };
+const savedNotebookField = {
+  path: "saved.notebook",
+  label: "Saved notebooks",
+  format: "quantity" as const,
+};
+const savedPencilField = {
+  path: "saved.pencil",
+  label: "Saved pencils",
+  format: "quantity" as const,
+};
 
 // In this synthetic clone, pencils stay unsaved until the next notebook add.
 // The original saves every add; live quantities match the reference at the
@@ -224,9 +234,14 @@ function savedCountLab(): Lab {
   lab.reference = reference;
   lab.cause = "early-save";
   lab.causes[0] = { id: lab.cause, label: "Pencils are saved too early." };
-  lab.target = { action: "add", fields: [savedCountField.path] };
+  lab.target = { action: "add", fields: [savedPencilField.path] };
   lab.example = "mixed-timing";
-  lab.view.fields.push(countField, savedCountField);
+  lab.view.fields.push(
+    savedNotebookField,
+    savedPencilField,
+    countField,
+    savedCountField,
+  );
   lab.candidates = [
     {
       ...lab.candidates[0],
@@ -277,10 +292,26 @@ test("the saved count is an independent observation in a cloned shop lab", async
   const reference = await execute(lab.reference, lab.view.initial, actions);
   const original = await execute(lab.original, lab.view.initial, actions);
   expect(reference).toEqual(expected);
+  expect(lab.fixtures[0].actions[1].type).toBe("add");
+  expect(observe(lab, original[0])).toEqual(observe(lab, reference[0]));
+  expect(observe(lab, original[1])).not.toEqual(observe(lab, reference[1]));
   expect(original[1].cart).toEqual(reference[1].cart);
+  expect(observe(lab, original[1])["saved.pencil"]).not.toBe(
+    observe(lab, reference[1])["saved.pencil"],
+  );
   expect(observe(lab, lab.view.initial)).toMatchObject({
+    "saved.notebook": 0,
+    "saved.pencil": 0,
     "cart.count": 0,
     "saved.count": 0,
+  });
+  expect(observe(lab, original[1])).toMatchObject({
+    "saved.notebook": 1,
+    "saved.pencil": 1,
+  });
+  expect(observe(lab, reference[1])).toMatchObject({
+    "saved.notebook": 1,
+    "saved.pencil": 0,
   });
   const totals = (rows: State[]) =>
     rows.map((row) => {
@@ -323,24 +354,41 @@ test("Detective and Tester distinguish the saved count at the right event", asyn
 test("Simulation and Evidence show both totals without adding state keys", async () => {
   const lab = savedCountLab();
   const { actions } = lab.fixtures[0];
-  const rows = await execute(lab.reference, lab.view.initial, actions);
+  const original = await execute(lab.original, lab.view.initial, actions);
   const { container } = render(
     <Simulation
       lab={lab}
       actions={actions.slice(0, 2)}
-      state={rows[1]}
+      state={original[1]}
       play={() => {}}
       busy={false}
     />,
   );
   expect(container.textContent).toContain("Items in cart 2");
-  expect(container.textContent).toContain("Saved items 1");
+  expect(container.textContent).toContain("Saved notebooks 1");
+  expect(container.textContent).toContain("Saved pencils 1");
+  expect(container.textContent).toContain("Saved items 2");
   cleanup();
-  render(<Evidence lab={lab} actions={actions} rows={rows} />);
+
+  const base = render(
+    <Simulation
+      lab={shop}
+      actions={[]}
+      state={shop.view.initial}
+      play={() => {}}
+      busy={false}
+    />,
+  );
+  expect(base.container.textContent).not.toContain("Saved notebooks");
+  expect(base.container.textContent).not.toContain("Saved pencils");
+  cleanup();
+
+  render(<Evidence lab={lab} actions={actions} rows={original} />);
   const events = screen.getAllByRole("listitem");
   expect(events[1].textContent).toContain("Items in cart 1 → 2");
-  expect(events[1].textContent).toContain("Saved items 1 → 1");
-  expect(events[2].textContent).toContain("Saved items 1 → 3");
+  expect(events[1].textContent).toContain("Saved pencils 0 → 1");
+  expect(events[1].textContent).toContain("Saved items 1 → 2");
+  expect(events[2].textContent).toContain("Saved items 2 → 3");
   expect(events[3].textContent).toContain("Saved items 3 → 0");
   expect(() =>
     observe(lab, {
@@ -382,8 +430,11 @@ test("saved count follows the shop count format and remains opt-in", () => {
     expect(() => validateLab(wrongKind)).toThrow("Unknown field");
   }
   expect(observe(limitLab(), holds(1, 1))).not.toHaveProperty("saved.count");
+  expect(observe(shop, holds(1, 1))).not.toHaveProperty("saved.notebook");
+  expect(observe(shop, holds(1, 1))).not.toHaveProperty("saved.pencil");
   const savedOnly = structuredClone(lab);
   savedOnly.view.fields = [savedCountField];
+  savedOnly.target.fields = [savedCountField.path];
   expect(observe(validateLab(savedOnly), holds(1, 1))).toEqual({ "saved.count": 2 });
   expect(expectation(shop, typed("2"))).toBeUndefined();
 });
