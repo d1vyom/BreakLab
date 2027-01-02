@@ -100,7 +100,7 @@ const snapshot = () => ({
 
 test("two refs give the same report as two folders", () => {
   const folders = [old, join(root, "new")];
-  for (const flags of [[], ["--json"], ["--sections"]]) {
+  for (const flags of [[], ["--json"], ["--sections"], ["--outcomes"]]) {
     const report = compareFolders(["--refs", "main", "next", id, ...flags], repo);
     expect(report).toBe(compareFolders([...folders, ...flags]));
   }
