@@ -53,6 +53,65 @@ async function failNextReplay(page: Page) {
   });
 }
 
+test("replay initial snapshot stays read-only during keyboard navigation", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/detective");
+  const app = page.getByRole("region", { name: "Stationery shop" });
+  const snapshots = app.getByRole("group", { name: "Replay snapshot controls" });
+  const previous = snapshots.getByRole("button", { name: "Previous snapshot" });
+  const next = snapshots.getByRole("button", { name: "Next snapshot" });
+  const live = snapshots.getByRole("button", { name: "Return to live" });
+  const notebook = app.getByText(/^Notebook quantity/).locator("b");
+  const pencil = app.getByText(/^Pencil quantity/).locator("b");
+  const events = page.locator("#Evidence li");
+  const addNotebook = button(page, "Add notebook");
+  const addPencil = button(page, "Add pencil");
+
+  await addNotebook.click();
+  await addPencil.click();
+  await expect(snapshots).toContainText("Live (step 2 of 2)");
+  await expect(events).toHaveCount(2);
+  const originalEvidence = await events.allTextContents();
+
+  await previous.press("Enter");
+  await expect(snapshots).toContainText("Viewing step 1 of 2");
+  await previous.press("Enter");
+  await expect(snapshots).toContainText("Viewing initial state");
+  await expect(notebook).toHaveText("0");
+  await expect(pencil).toHaveText("0");
+  await expect(previous).toBeDisabled();
+  for (const name of ["Add notebook", "Add pencil", "Reload shop", "Clear cart"])
+    await expect(button(page, name)).toBeDisabled();
+  await expect(next).toBeEnabled();
+  await expect(live).toBeEnabled();
+
+  // Attempt keyboard activation of a disabled action, then confirm that
+  // tabbing through the simulation skips the read-only action controls.
+  await app.focus();
+  await addNotebook.press("Enter");
+  await expect(snapshots).toContainText("Viewing initial state");
+  await expect(notebook).toHaveText("0");
+  await expect(pencil).toHaveText("0");
+  await expect(events).toHaveText(originalEvidence);
+  await app.focus();
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(snapshots).toContainText("Viewing step 1 of 2");
+  await live.press("Space");
+  await expect(snapshots).toContainText("Live (step 2 of 2)");
+  await expect(notebook).toHaveText("1");
+  await expect(pencil).toHaveText("1");
+  await expect(events).toHaveText(originalEvidence);
+
+  await expect(addNotebook).toBeEnabled();
+  await addNotebook.press("Enter");
+  await expect(snapshots).toContainText("Live (step 3 of 3)");
+  await expect(notebook).toHaveText("2");
+  await expect(events).toHaveCount(3);
+});
+
 test("Reviewer recovers pending requests and delivery controls after replay fails", async ({
   page,
 }) => {
