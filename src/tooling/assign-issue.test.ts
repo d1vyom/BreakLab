@@ -218,6 +218,70 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
   });
 
+  it("counts a duplicate assigned issue across pages as one slot", async () => {
+    const api = setup();
+    api.listAssigned
+      .mockResolvedValueOnce([
+        ...Array.from({ length: 99 }, (_, i) => ({
+          number: i + 100,
+          pull_request: {},
+        })),
+        { number: 10 },
+      ])
+      .mockResolvedValueOnce([
+        { number: 10 },
+        { number: 20 },
+        { number: 30 },
+        { number: 40 },
+      ]);
+
+    await handleAssignment(event, api);
+
+    expect(api.listAssigned.mock.calls).toEqual([
+      ["learner", 1],
+      ["learner", 2],
+    ]);
+    expect(api.getIssue).toHaveBeenCalledTimes(2);
+    expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        confirmedFooter,
+    );
+  });
+
+  it("still refuses a sixth unique issue when pages contain duplicates", async () => {
+    const api = setup();
+    api.listAssigned
+      .mockResolvedValueOnce([
+        ...Array.from({ length: 99 }, (_, i) => ({
+          number: i + 100,
+          pull_request: {},
+        })),
+        { number: 10 },
+      ])
+      .mockResolvedValueOnce([
+        { number: 10 },
+        { number: 20 },
+        { number: 30 },
+        { number: 40 },
+        { number: 50 },
+      ]);
+
+    await handleAssignment(event, api);
+
+    expect(api.listAssigned.mock.calls).toEqual([
+      ["learner", 1],
+      ["learner", 2],
+    ]);
+    expect(api.assign).not.toHaveBeenCalled();
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "You’ve reached the limit of 5 open issues per person. Your assigned issues include #10, #20, #30, #40, #50. Wait for a completed issue to close or use `/unassign` to free a slot before claiming another.\n\n" +
+        assignFooter,
+    );
+  });
+
   it("does not claim success when GitHub refuses the assignment", async () => {
     const api = setup();
     api.assign.mockResolvedValue(false);
