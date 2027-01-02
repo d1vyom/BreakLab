@@ -156,7 +156,70 @@ for (const width of [1280, 390]) {
     await expect(titles(page)).toHaveCount(0);
     await expect(page.getByRole("searchbox")).toBeFocused();
   });
+  test(`clearing a completed lab in another tab updates the completion filter at ${width}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seedCompletion(page);
 
+    // Make Cart at capacity a second completed lab.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) =>
+        k.startsWith("breaklab:v1:cart-capacity:"),
+      );
+      if (!key) throw new Error("Cart at capacity progress was not found");
+
+      const progress = JSON.parse(localStorage.getItem(key)!);
+
+      progress.accepted = {
+        actions: [
+          { type: "add", sku: "notebook" },
+          { type: "add", sku: "notebook" },
+        ],
+        field: "cart.notebook",
+        value: "20",
+      };
+
+      for (const review of Object.values(progress.reviews)) {
+        (review as { passed: boolean }).passed = true;
+      }
+
+      progress.earned.developer = true;
+
+      localStorage.setItem(key, JSON.stringify(progress));
+    });
+
+    await page.reload();
+    await page.evaluate(() => {
+      (window as Window & { crossTabMarker?: string }).crossTabMarker =
+        "same-document";
+    });
+
+    const filter = page.getByRole("combobox", { name: "Completion" });
+    await filter.selectOption("Completed");
+
+    await expect(titles(page)).toContainText([
+      "Coupon boundary",
+      "Cart at capacity",
+    ]);
+
+    // Open the completed lab in another tab and clear its data.
+    const other = await context.newPage();
+    other.on("dialog", (dialog) => dialog.accept());
+    await other.goto("/#/lab/cart-capacity/detective");
+
+    await other.getByRole("button", { name: "Clear lab data" }).click();
+
+    // The first tab should update without a reload.
+    await expect(titles(page)).toHaveText(["Coupon boundary"]);
+    await expect.poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { crossTabMarker?: string }).crossTabMarker,
+      ),
+    ).toBe("same-document");
+    });
   test(`completion filters combine, reset and restore at ${width}px`, async ({
     page,
   }) => {
