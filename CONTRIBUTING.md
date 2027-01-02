@@ -557,6 +557,33 @@ The first part of the report lists changes that saved answers, traces, tests, dr
 
 The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
 
+### Checklist for comparing lab revisions
+
+- [ ] Review changes that can affect saved evidence.
+- [ ] Check whether presentation changes preserve existing answers.
+- [ ] Keep the revision if existing learner evidence remains valid.
+- [ ] Increment the revision if existing learner evidence becomes invalid.
+- [ ] Run the fixture audit before merging.
+
+Examples:
+
+- **Text-only change:** Changing the title of
+  [vanishing-cart](labs/vanishing-cart/manifest.json)
+  leaves the saved evidence section empty.
+  Keep the existing revision if learner evidence
+  remains valid.
+
+- **Behavior change:** Changing the `single` case in
+  [fixtures.json](labs/vanishing-cart/fixtures.json)
+  from notebook to pencil changes its actions,
+  expected states and patch outcomes.
+  Increment the revision if saved evidence is
+  no longer valid.
+
+See the [comparison tests](src/tooling/compare-labs.test.ts)
+for both examples. Run the fixture audit to confirm
+the expected outcomes before merging.
+
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
 The production promotion guard tests read and execute the shell steps from `.github/workflows/checks.yml` with mocked `gh`, `curl` and `sleep` commands. They are offline and fast, but require Bash on `PATH` (`Git Bash` supplies it on Windows). They do not use credentials, real branches, or network requests.
