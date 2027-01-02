@@ -5,6 +5,7 @@ import { cart } from "../content";
 import { execute } from "../runner/engine";
 import { diagnose, checkTest, suite, review, replay } from "../grading/roles";
 import {
+  key,
   load,
   loadCheckpoint,
   save,
@@ -832,4 +833,30 @@ test("swapping the scratch slot survives reload and keeps accepted evidence", ()
   expect(saved.accepted).toEqual(valid);
   expect(saved.earned.developer).toBe(true);
   expect(saved.earned.tester).toBe(true);
+});
+
+test("restoring a checkpoint leaves another lab's draft and credit unchanged", () => {
+  const other = { ...cart, id: cart.id + "-other" };
+  const untouched = {
+    ...load(other),
+    source: "other draft",
+    earned: { detective: true, tester: false, developer: true, reviewer: false },
+  };
+  save(untouched);
+  const stored = localStorage.getItem(key(other));
+  const s = renderHook(() => useSession(cart, "developer"));
+  const o = renderHook(() => useSession(other, "developer"));
+  act(() => s.result.current.saveCheckpoint("cart checkpoint"));
+  act(() => o.result.current.saveCheckpoint("other checkpoint"));
+  o.unmount();
+  const before = localStorage.getItem(key(other));
+  act(() => s.result.current.update({ source: "cart newer draft" }));
+  act(() => void s.result.current.restoreCheckpoint());
+  s.unmount();
+
+  expect(load(cart).source).toBe("cart checkpoint");
+  expect(localStorage.getItem(key(other))).toBe(before);
+  expect(load(other).source).toBe("other draft");
+  expect(load(other).earned).toEqual(JSON.parse(stored!).earned);
+  expect(loadCheckpoint(other)).toBe("other checkpoint");
 });

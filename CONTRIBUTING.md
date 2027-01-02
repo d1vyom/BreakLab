@@ -336,6 +336,21 @@ npm run find-divergence -- coupon-boundary --kind visible --kind failure
 
 This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
 
+To continue from a known legal setup, supply a local JSON file with an action
+array or an object containing `actions` (such as a Tester export):
+
+```sh
+npm run find-divergence -- coupon-boundary --prefix setup.json --steps 6 --traces 1000
+```
+
+The prefix must contain at least one action and fit within both budgets. Its
+actions count toward the total step and trace limits for each patch; the report
+records the requested prefix and includes its actions in continuations. If a
+patch already differs or fails within the prefix, the report stops at that
+first difference rather than hiding it or exploring beyond it. Invalid,
+out-of-order or oversized prefixes are rejected before starting the engine.
+Without `--prefix`, the command behaves as before.
+
 To try a reported divergence in Tester, use the same patch and search budget with
 `--export-trace N`, where `N` is its one-based position in that patch's
 divergences (use `--json` to see the full list). For example, if the first
@@ -352,6 +367,52 @@ exits nonzero without JSON when the selected divergence does not exist.
 With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
+
+#### Example: start short, then widen
+
+Start with two steps for a quick first pass that is easy to check by hand. This run also sets a trace budget that is too small:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 5
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 5 traces of up to 2 steps
+- No difference from the reference in these traces.
+- Stopped at 5 traces, so longer traces were not all tried.
+```
+
+The `Stopped at` line means the search did not finish, even within two steps, so "No difference" covers only those five traces. Raise `--traces` until that line is gone:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 50
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 30 traces of up to 2 steps
+- No difference from the reference in these traces.
+```
+
+This search finished, but only up to two steps. A discount needs at least three (a qualifying subtotal, `SAVE10`, then `Apply`), so it says nothing about a granted discount. Raise `--steps` to reach longer behavior:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 4
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 66 traces of up to 4 steps
+- No difference from the reference in these traces.
+```
+
+`--steps` limits how long a trace can be, and `--traces` limits how many are tried for each patch. If a longer search prints `Stopped at`, raise `--traces` (up to 2000). A difference found before a search stops is still worth checking.
+
+The report supplements fixture review and does not replace it. Even a finished search does not prove that a patch is correct.
 
 ### Count all items in a shop cart
 
@@ -641,6 +702,33 @@ The first part of the report lists changes that saved answers, traces, tests, dr
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
 The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+
+### Checklist for comparing lab revisions
+
+- [ ] Review changes that can affect saved evidence.
+- [ ] Check whether presentation changes preserve existing answers.
+- [ ] Keep the revision if existing learner evidence remains valid.
+- [ ] Increment the revision if existing learner evidence becomes invalid.
+- [ ] Run the fixture audit before merging.
+
+Examples:
+
+- **Text-only change:** Changing the title of
+  [vanishing-cart](labs/vanishing-cart/manifest.json)
+  leaves the saved evidence section empty.
+  Keep the existing revision if learner evidence
+  remains valid.
+
+- **Behavior change:** Changing the `single` case in
+  [fixtures.json](labs/vanishing-cart/fixtures.json)
+  from notebook to pencil changes its actions,
+  expected states and patch outcomes.
+  Increment the revision if saved evidence is
+  no longer valid.
+
+See the [comparison tests](src/tooling/compare-labs.test.ts)
+for both examples. Run the fixture audit to confirm
+the expected outcomes before merging.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 

@@ -1106,3 +1106,36 @@ test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async (
   );
   await expect(bookmark("Coupon boundary")).toBeFocused();
 });
+
+test("a bookmarked unvisited lab still shows zero completed roles and opens Detective", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab Library" });
+  const coupon = library
+    .locator("article")
+    .filter({ hasText: "Coupon boundary" });
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  await coupon
+    .getByRole("button", { name: "Bookmark: Coupon boundary" })
+    .click();
+  await library.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(coupon).toContainText("0 of 4 roles complete");
+  const openLab = coupon.getByRole("link", {
+    name: "Open lab: Detective: Coupon boundary",
+  });
+  await expect(openLab).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/detective",
+  );
+  await openLab.click();
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/detective$/);
+
+  const roleNavigation = page.getByRole("navigation", {
+    name: "Coupon boundary roles",
+  });
+  await expect(
+    roleNavigation.getByRole("link", { name: "Detective" }),
+  ).toHaveAttribute("aria-current", "page");
+});

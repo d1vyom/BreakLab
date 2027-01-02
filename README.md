@@ -62,6 +62,8 @@ BreakLab lets you investigate realistic bugs in small, interactive apps. Start i
 
 Open [Labs](https://breaklab-three.vercel.app/#/labs), choose the labs under **Move your progress** and download the backup. In the other browser, open that file in the same place. BreakLab checks the whole file and shows each lab before it writes anything. Labs with different progress in that browser stay as they are unless you choose to replace them. A lab saved for another revision cannot be restored.
 
+To move bookmarks without moving progress, use **Move your bookmarks** on Labs. Download the separate bookmark list, open it in another browser, and review the new, existing and unavailable labs before adding them. Existing bookmarks, drafts and grades stay in place.
+
 ## Which reset should I use?
 
 | Action | When to use it | What stays |
