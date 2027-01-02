@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--outcomes] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--outcomes] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -36,6 +36,8 @@ export interface LabComparison {
   evidence: Change[];
   /** Wording, labels, credits and order. */
   presentation: string[];
+  /** The number of changes in every evidence section. Only with --sections. */
+  sections?: Record<Area, number>;
   /** Metadata from fixtures.json, no code was run. Only with --outcomes. */
   declaredOutcomeFlips?: OutcomeFlip[];
 }
@@ -242,6 +244,16 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
+/** Counts the changes of every section, so that unchanged ones are named too. */
+export function countSections(evidence: Change[]) {
+  return Object.fromEntries(
+    Object.keys(areas).map((area) => [
+      area,
+      evidence.filter((change) => change.area === area).length,
+    ]),
+  ) as Record<Area, number>;
+}
+
 /**
  * Lists the declared outcomes that changed from pass to fail or the reverse.
  * A fixture or patch that only one revision has is already listed as evidence.
@@ -296,6 +308,7 @@ function format({
   revision,
   evidence,
   presentation,
+  sections,
   declaredOutcomeFlips,
 }: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
@@ -316,6 +329,16 @@ function format({
     "",
     "Changes that can affect saved evidence",
     ...(groups.length ? groups : ["- none"]),
+    ...(sections
+      ? [
+          "",
+          "Evidence sections compared",
+          ...Object.entries(sections).map(
+            ([area, count]) =>
+              `- ${areas[area as Area]}: ${count ? `${count} ${count === 1 ? "change" : "changes"}` : "unchanged"}`,
+          ),
+        ]
+      : []),
     "",
     ...(declaredOutcomeFlips ? formatFlips(declaredOutcomeFlips) : []),
     "Wording, labels, credits and order",
@@ -371,15 +394,20 @@ function load(name: "before" | "after", folder: string): Lab {
 export function compareFolders(args: string[]): string {
   let folders: string[];
   let json: boolean | undefined;
+  let sections: boolean | undefined;
   let outcomes: boolean | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" }, outcomes: { type: "boolean" } },
+      options: {
+        json: { type: "boolean" },
+        sections: { type: "boolean" },
+        outcomes: { type: "boolean" },
+      },
     });
     folders = positionals;
-    ({ json, outcomes } = values);
+    ({ json, sections, outcomes } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
@@ -387,6 +415,7 @@ export function compareFolders(args: string[]): string {
   const before = load("before", folders[0]);
   const after = load("after", folders[1]);
   const comparison = compareLabs(before, after);
+  if (sections) comparison.sections = countSections(comparison.evidence);
   if (outcomes) comparison.declaredOutcomeFlips = flippedOutcomes(before, after);
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }
