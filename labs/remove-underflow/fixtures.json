@@ -106,5 +106,32 @@
       "original": { "step": 3, "path": "cart.notebook", "value": 20 },
       "off-by-one": { "step": 2, "path": "cart.notebook", "value": 1 }
     }
+  },
+  {
+    "id": "pencil-zero-wrap",
+    "title": "Remove pencil at zero with notebook present",
+    "actions": [
+      { "type": "add", "sku": "notebook" },
+      { "type": "remove", "sku": "pencil" },
+      { "type": "reload" }
+    ],
+    "expected": [
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      },
+      {
+        "cart": { "notebook": 1, "pencil": 0 },
+        "saved": { "notebook": 1, "pencil": 0 }
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 2, "path": "cart.pencil", "value": 20 },
+      "off-by-one": "pass"
+    }
   }
 ]

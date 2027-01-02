@@ -10,23 +10,32 @@ test("direct role links identify the role and lab", async ({ page }) => {
 });
 
 test("workbench links to the current lab source folder", async ({ page }) => {
-  const source = page.getByRole("link", { name: "View lab source", exact: true });
+  const metadata = page.getByRole("group", { name: "Lab metadata", exact: true });
+  const source = metadata.getByRole("link", { name: "View lab source", exact: true });
 
   await page.goto("/#/lab/vanishing-cart/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lab 01 Vanishing cart");
   await expect(source).toBeVisible();
   await expect(source).toHaveAttribute(
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/vanishing-cart",
   );
-  await expect(page.getByText("Revision 1", { exact: true })).toBeVisible();
+  await expect(metadata.getByText("Revision 1", { exact: true })).toBeVisible();
 
   await page.goto("/#/lab/coupon-boundary/detective");
+  await expect(metadata).toBeVisible();
+  await expect(metadata).not.toHaveAttribute("tabindex");
+  await expect(metadata.locator("[tabindex]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(source).toBeVisible();
   await expect(source).toHaveAttribute(
     "href",
     "https://github.com/D1VYOM/BreakLab/tree/main/labs/coupon-boundary",
   );
-  await expect(page.getByText("Revision 2", { exact: true })).toBeVisible();
+  await expect(metadata.getByText("Revision 2", { exact: true })).toBeVisible();
 });
 
 test("workbench displays the correct lab ID at mobile width", async ({
@@ -61,6 +70,18 @@ test("titles follow keyboard navigation and browser history", async ({ page }) =
   await page.goForward();
   await expect(page).toHaveTitle(developer);
 });
+
+for (const [section, title] of [
+  ["how", "How it works"],
+  ["faq", "FAQ"],
+] as const) {
+  test(`direct ${section} links identify the section`, async ({ page }) => {
+    await page.goto("/#/" + section);
+    await expect(page).toHaveTitle(title + " · BreakLab");
+    await expect(page.locator("#" + section)).toBeFocused();
+    await expect(page.locator("#" + section)).toBeInViewport();
+  });
+}
 
 test("other routes keep their heading titles", async ({ page }) => {
   for (const [route, heading] of [
@@ -183,4 +204,105 @@ test("header navigation moves the single aria-current marker (#51)", async ({ pa
     "aria-current",
     "page",
   );
+});
+
+test("copying a role link shares a clean route and opens the same role in a fresh context", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    (window as unknown as { __copiedLinks: string[] }).__copiedLinks = copied;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text);
+        },
+      },
+    });
+  });
+
+  await page.goto("/#/lab/vanishing-cart/developer");
+  await page.getByRole("button", { name: "Reveal hint 1 of 3" }).click();
+  await expect(page.getByText(/Hint 1 ·/)).toBeVisible();
+  await page.getByRole("button", { name: "Plain text" }).click();
+  const draft = page.getByRole("textbox", { name: "JavaScript draft" });
+  const customDraft = "function step(state, action) { return state; }";
+  await draft.fill(customDraft);
+
+  const expectedHash = "#/lab/vanishing-cart/developer";
+  await expect(page.getByText(/Share link:/)).toContainText(expectedHash);
+
+  await page.getByRole("button", { name: "Copy role link", exact: true }).click();
+  await expect(
+    page.getByText("Copied link for Developer (Vanishing cart).", { exact: true }),
+  ).toBeVisible();
+
+  const copiedLinks = await page.evaluate(
+    () => (window as unknown as { __copiedLinks: string[] }).__copiedLinks,
+  );
+  expect(copiedLinks).toHaveLength(1);
+  const copiedUrl = new URL(copiedLinks[0]);
+  expect(copiedUrl.search).toBe("");
+  expect(copiedUrl.hash).toBe(expectedHash);
+
+  // Local session remains intact after copying.
+  await expect(draft).toHaveValue(customDraft);
+  await expect(page.getByText(/Hint 1 ·/)).toBeVisible();
+
+  const freshContext = await browser.newContext();
+  try {
+    const freshPage = await freshContext.newPage();
+    await freshPage.goto(copiedLinks[0]);
+    await expect(freshPage).toHaveTitle("Developer · Vanishing cart · BreakLab");
+    await expect(freshPage.locator("h1")).toHaveText("Lab 01 Vanishing cart");
+    await expect(
+      freshPage.getByRole("link", { name: "Developer", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(freshPage.getByText("0 of 4 roles complete")).toBeVisible();
+    await expect(freshPage.getByText(/Hint 1 ·/)).toHaveCount(0);
+  } finally {
+    await freshContext.close();
+  }
+});
+
+test("copying a role link shows a fallback message when clipboard access is rejected or unavailable", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () => Promise.reject(new Error("Permission denied")),
+      },
+    });
+  });
+
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.getByRole("button", { name: "Copy role link", exact: true }).click();
+  await expect(
+    page.getByText(/Could not copy automatically\. Copy this link manually:/),
+  ).toContainText("/#/lab/coupon-boundary/tester");
+
+  const unavailableContext = await page.context().browser()!.newContext();
+  try {
+    const unavailablePage = await unavailableContext.newPage();
+    await unavailablePage.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: undefined,
+      });
+    });
+
+    await unavailablePage.goto("/#/lab/stale-search/reviewer");
+    await unavailablePage
+      .getByRole("button", { name: "Copy role link", exact: true })
+      .click();
+    await expect(
+      unavailablePage.getByText(/Clipboard unavailable\. Copy this link manually:/),
+    ).toContainText("/#/lab/stale-search/reviewer");
+  } finally {
+    await unavailableContext.close();
+  }
 });

@@ -1,0 +1,9 @@
+[
+  {
+    "id": "save10-only",
+    "title": "Preserve only SAVE10",
+    "approve": false,
+    "reason": "partial",
+    "pitfall": "Selecting INVALID still resets a changed basket."
+  }
+]

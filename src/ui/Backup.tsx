@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
@@ -52,6 +52,30 @@ function BackupCounts({ entries }: { entries: BackupEntry[] }) {
   );
 }
 
+function NothingToBackUp({ labs }: { labs: Lab[] }) {
+  const opened = labs
+    .map((lab) => ({ lab, ...load(lab) }))
+    .filter((p) => p.visited > 0)
+    .sort((a, b) => b.visited - a.visited);
+  const { lab, lastRole } = opened[0] ?? { lab: labs[0], lastRole: roles[0] };
+  return (
+    <>
+      <p>
+        There is no progress in this browser to back up yet.
+        {opened.length > 0 &&
+          ` You have opened ${labCount(opened.length)}, but opening or bookmarking a lab saves no work.`}{" "}
+        A lab appears here after you run an action, change its code or test, use
+        a hint or complete a role.
+      </p>
+      <p>
+        <a href={`#/lab/${lab.id}/${lastRole}`}>
+          {opened.length ? "Resume" : "Start"} {lab.title}
+        </a>
+      </p>
+    </>
+  );
+}
+
 export function Backup({ labs }: { labs: Lab[] }) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [entries, setEntries] = useState<BackupEntry[]>();
@@ -59,6 +83,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const idPrefix = useId();
   const opening = useRef(0);
   const contents = useRef("");
   const saved = labs.filter(hasProgress);
@@ -189,6 +214,9 @@ export function Backup({ labs }: { labs: Lab[] }) {
               Deselect all
             </button>
           </div>
+          <p className={s.backupSummary}>
+            {selected.length} of {labCount(saved.length)} selected
+          </p>
           {saved.map((lab) => (
             <label key={lab.id}>
               <input
@@ -211,7 +239,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
           </button>
         </fieldset>
       ) : (
-        <p>There is no progress in this browser to back up yet.</p>
+        <NothingToBackUp labs={labs} />
       )}
       <label className={s.file}>
         Open a backup
@@ -232,40 +260,49 @@ export function Backup({ labs }: { labs: Lab[] }) {
         <fieldset>
           <legend>Labs in this backup</legend>
           <BackupCounts entries={entries} />
-          {entries.map((e) =>
-            "progress" in e && e.state !== "same" ? (
-              <div key={e.lab.id}>
-                <label>
+          {entries.map((e) => {
+            if ("progress" in e && e.state !== "same") {
+              const inputId = `${idPrefix}-restore-${e.lab.id}`;
+              const descId = `${inputId}-desc`;
+              return (
+                <div key={e.lab.id} className={s.backupChoice}>
                   <input
+                    id={inputId}
                     type="checkbox"
                     checked={chosen.includes(e.lab.id)}
+                    aria-describedby={descId}
                     onChange={() => setChosen(toggle(chosen, e.lab.id))}
                   />
-                  <span>
-                    {e.state === "conflict" ? "Replace " : "Restore "}
-                    {e.lab.title}
-                    <small>Backup: {summary(e.lab, e.progress)}</small>
+                  <div>
+                    <label htmlFor={inputId}>
+                      {e.state === "conflict" ? "Replace " : "Restore "}
+                      {e.lab.title}
+                    </label>
+                    <div id={descId}>
+                      <small>Backup: {summary(e.lab, e.progress)}</small>
+                      {e.state === "conflict" && (
+                        <small>
+                          This browser: {summary(e.lab, e.current)}. Replacing
+                          deletes it.
+                        </small>
+                      )}
+                    </div>
                     {e.state === "conflict" && (
-                      <small>
-                        This browser: {summary(e.lab, e.current)}. Replacing
-                        deletes it.
-                      </small>
+                      <button type="button" onClick={() => download(e.lab)}>
+                        Download local copy of {e.lab.title}
+                      </button>
                     )}
-                  </span>
-                </label>
-                {e.state === "conflict" && (
-                  <button type="button" onClick={() => download(e.lab)}>
-                    Download local copy of {e.lab.title}
-                  </button>
-                )}
-              </div>
-            ) : (
+                  </div>
+                </div>
+              );
+            }
+            return (
               <p key={e.lab ? e.lab.id : e.id}>
                 {e.lab ? e.lab.title : e.id}
                 <small>{unavailable(e)}</small>
               </p>
-            ),
-          )}
+            );
+          })}
           <div className={s.actions}>
             <button type="button" onClick={restore} disabled={!chosen.length}>
               Restore {labCount(chosen.length)}
