@@ -13,6 +13,13 @@ const importedCaseSchema = z.object({
     .max(MAX_ACTIONS, `Imported JSON cannot exceed ${MAX_ACTIONS} actions.`),
 });
 
+// Everything in the file except the snapshots, which need a replay. The Debrief
+// previews this and the download is built from it, so the two list the same
+// actions. The checked step and expected value are not part of the file.
+export function exportOutline({ actions }: Assertion) {
+  return { id: "exported-case", actions };
+}
+
 // Only the actions and what the reference does with them. A fixture's title and
 // outcomes are written by the lab author, so they are not invented here.
 export async function exportCase(
@@ -21,9 +28,15 @@ export async function exportCase(
   signal: AbortSignal,
   runner = run,
 ) {
-  const { actions } = accepted;
-  const expected = await replay(lab, lab.reference, actions, signal, runner);
-  return { id: "exported-case", actions, expected };
+  const outline = exportOutline(accepted);
+  const expected = await replay(
+    lab,
+    lab.reference,
+    outline.actions,
+    signal,
+    runner,
+  );
+  return { ...outline, expected };
 }
 
 /** Validates an exported or fixture JSON payload and returns its actions for this lab. */

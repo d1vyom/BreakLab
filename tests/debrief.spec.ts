@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { Lab } from "../src/content";
@@ -465,6 +466,111 @@ test("the accepted test can be exported, and a failed replay says so", async ({
   await expect(exportButton).toBeEnabled();
   expect(downloads).toBe(0);
   expect(await stored()).toBe(before);
+});
+
+test("the export preview names the downloaded actions and the checked step", async ({
+  page,
+}) => {
+  // The Tester numbers the search requests, so the file holds generated IDs.
+  await page.goto(search + "tester");
+  for (const label of [
+    "Search ca",
+    "Search cat",
+    "Deliver cat #2",
+    "Deliver ca #1",
+    "Search ca",
+  ]) {
+    await page.getByLabel("Next step").selectOption({ label });
+    await button(page, "Add step").click();
+  }
+  await page
+    .getByRole("combobox", { name: /^Event/ })
+    .selectOption({ label: "After step 4" });
+  await page.getByLabel("Expected value").fill("cat #2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+
+  // Finish the other roles, and optionally move the chosen step.
+  async function openDebrief(event?: number | null) {
+    await page.goto("/#/");
+    await page.evaluate((event) => {
+      const key = Object.keys(localStorage).find((name) =>
+        name.startsWith("breaklab:v1:stale-search:"),
+      )!;
+      const progress = JSON.parse(localStorage.getItem(key)!);
+      progress.earned.detective = progress.earned.developer = true;
+      for (const review of Object.values<{ passed: boolean }>(progress.reviews))
+        review.passed = true;
+      if (event === null) delete progress.accepted.event;
+      else if (event !== undefined) progress.accepted.event = event;
+      localStorage.setItem(key, JSON.stringify(progress));
+    }, event);
+    await page.goto(search + "debrief");
+    await page.reload();
+  }
+  await openDebrief();
+
+  const preview = page.locator("details").filter({
+    hasText: "Preview the file’s actions",
+  });
+  const summary = preview.locator("summary");
+  const list = preview.getByRole("list", {
+    name: "Actions in the exported file",
+  });
+  const note = preview.getByText(/^Your test checks after/);
+  await expect(list).toBeHidden();
+  await summary.press("Enter");
+  await expect(list).toBeVisible();
+
+  const downloading = page.waitForEvent("download");
+  await button(page, "Export test case").click();
+  const data = JSON.parse(
+    readFileSync(await (await downloading).path(), "utf8"),
+  );
+  expect(Object.keys(data)).toEqual(["id", "actions", "expected"]);
+  expect(data.actions).toEqual([
+    { type: "search", query: "ca", id: 1 },
+    { type: "search", query: "cat", id: 2 },
+    { type: "deliver", id: 2 },
+    { type: "deliver", id: 1 },
+    { type: "search", query: "ca", id: 3 },
+  ]);
+  const queries = new Map<number, string>();
+  const labels = data.actions.map(
+    (a: { type: string; id: number; query?: string }, i: number) => {
+      if (a.type === "deliver")
+        return `${i + 1}. Deliver ${queries.get(a.id)} #${a.id}`;
+      queries.set(a.id, a.query!);
+      return `${i + 1}. Search ${a.query}`;
+    },
+  );
+  await expect(list.getByRole("listitem")).toHaveText(labels);
+  await expect(note).toHaveText(
+    "Your test checks after step 4: Deliver ca #1. The file does not record this choice or your expected value.",
+  );
+  // No code or snapshots, and nothing new is announced.
+  await expect(preview.locator("pre, code, [aria-live]")).toHaveCount(0);
+  await expect(preview.getByRole("status")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+
+  // A step past the trace is read as the last one, as in the Tester.
+  await openDebrief(9);
+  await summary.click();
+  await expect(note).toContainText("checks after step 5: Search ca.");
+  await openDebrief(null);
+  await summary.click();
+  await expect(note).toContainText(
+    "checks after the last step, 5: Search ca.",
+  );
 });
 
 test("leaving the Debrief during export cancels it without a download or stale error", async ({
