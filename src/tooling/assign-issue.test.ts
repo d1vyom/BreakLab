@@ -233,7 +233,7 @@ describe("/assign", () => {
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.listAssigned).toHaveBeenCalledTimes(2);
     expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
-    expect(api.reply).toHaveBeenCalledWith(
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
       23,
       "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
         confirmedFooter,
