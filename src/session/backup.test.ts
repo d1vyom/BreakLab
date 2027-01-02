@@ -280,3 +280,37 @@ test("the preview summary counts usable, unavailable and matching labs", () => {
     matching: 0,
   });
 });
+
+test.each<[string, Partial<Progress>]>([
+  ["last role", { lastRole: "reviewer" }],
+  ["visit time", { visited: 99 }],
+])(
+  "restores when only the %s changed after the preview",
+  (_, metadata) => {
+    work();
+    const file = createBackup([cart]);
+    work({ source: cart.original + "\n// mine\n" });
+    const entries = open(file);
+    save({ ...load(cart), ...metadata });
+
+    expect(restoreBackup(entries)).toBe("saved");
+    expect(load(cart)).toEqual(entries[0].progress);
+  },
+);
+
+test("a draft edit alongside new visit metadata still blocks the restore", () => {
+  work();
+  const file = createBackup([cart]);
+  work({ source: cart.original + "\n// mine\n" });
+  const entries = open(file);
+  save({
+    ...load(cart),
+    lastRole: "reviewer",
+    visited: 99,
+    source: cart.original + "\n// newer\n",
+  });
+  const before = stored();
+
+  expect(restoreBackup(entries)).toBe("changed");
+  expect(stored()).toBe(before);
+});
