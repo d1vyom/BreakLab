@@ -1,0 +1,9 @@
+[
+  {
+    "id": "clear-all",
+    "title": "Clear every pending request on an empty response",
+    "approve": false,
+    "reason": "others",
+    "pitfall": "Search fern, then search moss, and deliver moss #2 while fern #1 is still waiting. The empty response finishes, but this patch also drops fern #1, which has not arrived yet."
+  }
+]
