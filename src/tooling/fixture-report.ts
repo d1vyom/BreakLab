@@ -49,6 +49,7 @@ export interface ReportOptions {
   details?: boolean;
   fixture?: string;
   controls?: boolean;
+  titles?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -63,6 +64,8 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
   /** Only with the controls option. */
   unusedControls?: string[];
+  /** Only with the titles option: fixture ID to its title, in report order. */
+  fixtureTitles?: Record<string, string>;
 }
 
 // Labels of the controls in view.json that no fixture of the lab uses. A search
@@ -132,6 +135,15 @@ function summarize(lab: Lab, only?: string) {
     distinctions,
     identicalPatternGroups,
   };
+}
+
+// Titles of the fixtures the report lists, keyed by their stable IDs.
+function fixtureTitles(lab: Lab, only?: string): Record<string, string> {
+  return Object.fromEntries(
+    lab.fixtures
+      .filter(({ id }) => only === undefined || id === only)
+      .map(({ id, title }) => [id, title]),
+  );
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
@@ -232,6 +244,7 @@ export async function report(
           {
             ...formatJson(lab, only),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
+            ...(options.titles ? { fixtureTitles: fixtureTitles(lab, only) } : {}),
           },
           null,
           2,
@@ -250,6 +263,18 @@ export async function report(
             : ["- none"]),
         ].join("\n")
       : "";
+    const titles = options.titles ? fixtureTitles(lab, only) : undefined;
+    const titlesSection = titles
+      ? [
+          "",
+          "",
+          "Fixture titles:",
+          ...Object.entries(titles).map(
+            ([id, title]) =>
+              `- ${markdown ? escapeMarkdownListItem(id) : id}: ${markdown ? escapeMarkdownListItem(title) : title}`,
+          ),
+        ].join("\n")
+      : "";
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
     const diagnostic = unreferenced.length
       ? [
@@ -259,7 +284,7 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${diagnostic}` };
+    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${titlesSection}${diagnostic}` };
   } catch (error) {
     return {
       status: 1,

@@ -829,3 +829,106 @@ test("standalone --folder report supports --details and --controls without modif
     rmSync(tempRoot, { recursive: true, force: true });
   }
 }, 30_000);
+
+const titlesHeading = "Fixture titles:";
+
+// A lab whose fixture titles all differ from their IDs.
+const titled = {
+  ...coupon,
+  id: "synthetic-titles",
+  fixtures: coupon.fixtures.map((fixture, i) => ({
+    ...fixture,
+    title: `Lesson case ${i + 1}: ${fixture.title}`,
+  })),
+};
+
+test("fixture titles are opt-in and only add a metadata section", async () => {
+  for (const format of ["text", "markdown"] as const) {
+    const plain = await report(titled.id, [titled], { format });
+    const full = await report(titled.id, [titled], { format, titles: true });
+    expect(plain.status).toBe(0);
+    expect(full.status).toBe(0);
+    expect(plain.output).not.toContain(titlesHeading);
+    expect(full.output.startsWith(`${plain.output}\n\n${titlesHeading}\n`)).toBe(true);
+    for (const { id, title } of titled.fixtures) {
+      expect(id).not.toBe(title);
+      expect(full.output).toContain(`- ${id}: `);
+    }
+    expect(full.output).toContain(`- ${titled.fixtures[0].id}: Lesson case 1`);
+  }
+
+  const plain = JSON.parse((await report(titled.id, [titled], { format: "json" })).output);
+  const full = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", titles: true })).output,
+  );
+  expect(plain).not.toHaveProperty("fixtureTitles");
+  const { fixtureTitles, ...rest } = full;
+  expect(rest).toEqual(plain);
+  expect(fixtureTitles).toEqual(
+    Object.fromEntries(titled.fixtures.map(({ id, title }) => [id, title])),
+  );
+  expect(Object.keys(fixtureTitles)).toEqual(titled.fixtures.map(({ id }) => id));
+  expect(full.fixtures.map(({ id }: { id: string }) => id)).toEqual(
+    plain.fixtures.map(({ id }: { id: string }) => id),
+  );
+});
+
+test("a focused report lists only the chosen fixture title", async () => {
+  const { id, title } = titled.fixtures[1];
+  const json = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", titles: true, fixture: id })).output,
+  );
+  expect(json.fixtureTitles).toEqual({ [id]: title });
+  const text = await report(titled.id, [titled], { titles: true, fixture: id });
+  expect(text.output).toContain(`${titlesHeading}\n- ${id}: ${title}`);
+  expect(text.output).not.toContain(`- ${titled.fixtures[0].id}: `);
+});
+
+test("fixture titles combine with the unused controls section", async () => {
+  const both = await report(titled.id, [titled], { controls: true, titles: true });
+  expect(both.status).toBe(0);
+  expect(both.output.indexOf(unusedHeading)).toBeLessThan(both.output.indexOf(titlesHeading));
+  const json = JSON.parse(
+    (await report(titled.id, [titled], { format: "json", controls: true, titles: true })).output,
+  );
+  expect(Array.isArray(json.unusedControls)).toBe(true);
+  expect(Object.keys(json.fixtureTitles)).toHaveLength(titled.fixtures.length);
+});
+
+test("fixture titles are not printed when the lab fails its audit", async () => {
+  const broken = {
+    ...titled,
+    fixtures: titled.fixtures.map((fixture, i) =>
+      i === 0 ? { ...fixture, outcomes: { ...fixture.outcomes, original: "pass" as const } } : fixture,
+    ),
+  };
+  const good = await report(titled.id, [titled], { format: "json", titles: true });
+  expect(good.status).toBe(0);
+  const result = await report(broken.id, [broken], { format: "json", titles: true });
+  expect(result.status).toBe(1);
+  expect(result.output).not.toContain("fixtureTitles");
+});
+
+test("the CLI accepts --titles for a lab and a folder", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "coupon-boundary", "--json", "--titles"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  const parsed = JSON.parse(result.stdout);
+  expect(parsed.fixtureTitles.boundary).toBe("Exactly ₹500");
+
+  const folder = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--folder", "labs/coupon-boundary", "--titles"],
+    { encoding: "utf8" },
+  );
+  expect(folder.status).toBe(0);
+  expect(folder.stdout).toContain(`${titlesHeading}\n- boundary: Exactly ₹500`);
+
+  const plain = spawnSync(process.execPath, ["src/tooling/cli.ts", "coupon-boundary", "--json"], {
+    encoding: "utf8",
+  });
+  expect(plain.stdout).not.toContain("fixtureTitles");
+});
