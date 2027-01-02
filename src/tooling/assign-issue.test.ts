@@ -218,6 +218,28 @@ describe("/assign", () => {
     expect(api.assign).not.toHaveBeenCalled();
   });
 
+  it("counts only issues when a full first page of pull requests precedes a final partial page", async () => {
+    const api = setup();
+    api.listAssigned
+      .mockResolvedValueOnce(
+        Array.from({ length: 100 }, (_, i) => ({
+          number: i + 100,
+          pull_request: {},
+        })),
+      )
+      .mockResolvedValueOnce([{ number: 10 }]);
+    await handleAssignment(event, api);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 1);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
+    expect(api.listAssigned).toHaveBeenCalledTimes(2);
+    expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        confirmedFooter,
+    );
+  });
+
   it("does not claim success when GitHub refuses the assignment", async () => {
     const api = setup();
     api.assign.mockResolvedValue(false);

@@ -1,0 +1,101 @@
+[
+  {
+    "id": "toggle",
+    "title": "Selecting SAVE10 twice at ₹500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "code", "value": "" },
+      "always-save10": "pass",
+      "set-code": "pass"
+    }
+  },
+  {
+    "id": "single",
+    "title": "First SAVE10 selection at ₹500",
+    "actions": [
+      { "type": "subtotal", "value": 50000 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50000, "code": "", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50000, "code": "SAVE10", "discount": 5000 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "always-save10": "pass",
+      "set-code": "pass"
+    }
+  },
+  {
+    "id": "above",
+    "title": "Selecting SAVE10 twice at ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 50100, "code": "SAVE10", "discount": 5010 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "code", "value": "" },
+      "always-save10": "pass",
+      "set-code": "pass"
+    }
+  },
+  {
+    "id": "below",
+    "title": "SAVE10 below ₹500",
+    "actions": [
+      { "type": "code", "value": "SAVE10" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 49900, "code": "SAVE10", "discount": 0 },
+      { "subtotal": 49900, "code": "SAVE10", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "always-save10": "pass",
+      "set-code": "pass"
+    }
+  },
+  {
+    "id": "invalid",
+    "title": "Selecting INVALID twice at ₹501",
+    "actions": [
+      { "type": "subtotal", "value": 50100 },
+      { "type": "code", "value": "INVALID" },
+      { "type": "code", "value": "INVALID" },
+      { "type": "apply" }
+    ],
+    "expected": [
+      { "subtotal": 50100, "code": "", "discount": 0 },
+      { "subtotal": 50100, "code": "INVALID", "discount": 0 },
+      { "subtotal": 50100, "code": "INVALID", "discount": 0 },
+      { "subtotal": 50100, "code": "INVALID", "discount": 0 }
+    ],
+    "outcomes": {
+      "original": { "step": 3, "path": "code", "value": "" },
+      "always-save10": { "step": 2, "path": "code", "value": "SAVE10" },
+      "set-code": "pass"
+    }
+  }
+]
