@@ -244,6 +244,7 @@ async function completeOtherLabs(page: Page) {
     ["receipt-reset-basket", "discount", "5010"],
     ["receipt-coupon-selection", "total", "501"],
     ["search-count-duplicate", "results.length", "1"],
+    ["search-placeholder-match", "results", "cat #1"],
     ["search-query-reset", "query", "pine"],
     ["cart-spill", "cart.pencil", "19"],
     ["mixed-cart-clear", "cart.pencil", "0"],

@@ -1,0 +1,52 @@
+{
+  "id": "search-placeholder-match",
+  "revision": 1,
+  "author": {
+    "name": "Omganesh014",
+    "url": "https://github.com/Omganesh014"
+  },
+  "title": "The default search match",
+  "difficulty": "Intermediate",
+  "concept": "Data mapping",
+  "report": "Searching for cat still delivers a placeholder result for ca, even with no overlapping requests.",
+  "hints": [
+    "Run Search cat on its own and deliver #1. Look at what deliver writes into results.",
+    "Notice that Search ca passes by coincidence because the placeholder text happens to be ca.",
+    "Build the delivered result from request.query instead of a hardcoded default term."
+  ],
+  "causes": [
+    {
+      "id": "stale",
+      "label": "A previous request overwrote the current search result."
+    },
+    {
+      "id": "placeholder",
+      "label": "Delivery builds the result from a hardcoded default term instead of request.query."
+    },
+    {
+      "id": "clear",
+      "label": "Clear leaves the previous query behind."
+    }
+  ],
+  "cause": "placeholder",
+  "reasons": [
+    {
+      "id": "first-query",
+      "label": "Searching cat as the first request still returns the hardcoded default term."
+    },
+    {
+      "id": "clear",
+      "label": "Clear does not reset latest before the next search."
+    },
+    {
+      "id": "stale",
+      "label": "Delivering an older request overwrites newer results."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results"]
+  },
+  "example": "single-cat",
+  "debrief": "Not every wrong search result is caused by out-of-order responses. A single request with no stale work can still fail when deliver maps every response to a hardcoded default term. Use request.query so each query produces its own result."
+}

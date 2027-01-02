@@ -1,0 +1,141 @@
+[
+  {
+    "id": "single-cat",
+    "title": "Search cat on its own",
+    "actions": [
+      { "type": "search", "id": 1, "query": "cat" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "cat",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "cat" }],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 1,
+        "pending": [],
+        "results": ["cat #1"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 2, "path": "results", "value": ["ca #1"] },
+      "one-query": { "step": 2, "path": "results", "value": ["ca #1"] }
+    }
+  },
+  {
+    "id": "default-ca",
+    "title": "Search default term ca on its own",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "one-query": "pass"
+    }
+  },
+  {
+    "id": "ca-then-cat",
+    "title": "Search ca, deliver it, then search cat",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 },
+      { "type": "search", "id": 2, "query": "cat" },
+      { "type": "deliver", "id": 2 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [{ "id": 2, "query": "cat" }],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 4, "path": "results", "value": ["ca #2"] },
+      "one-query": "pass"
+    }
+  },
+  {
+    "id": "clear-then-cat",
+    "title": "Clear after ca, then search cat",
+    "actions": [
+      { "type": "search", "id": 1, "query": "ca" },
+      { "type": "deliver", "id": 1 },
+      { "type": "clear" },
+      { "type": "search", "id": 2, "query": "cat" },
+      { "type": "deliver", "id": 2 }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [{ "id": 1, "query": "ca" }],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [{ "id": 2, "query": "cat" }],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": { "step": 5, "path": "results", "value": ["ca #2"] },
+      "one-query": "pass"
+    }
+  }
+]

@@ -259,6 +259,11 @@ async function completeVisited(page: Page) {
       action: { type: "search", id: 1, query: "dune" },
       value: "0",
     },
+    "search-placeholder-match": {
+      field: "results",
+      action: { type: "search", id: 1, query: "cat" },
+      value: "",
+    },
     "search-query-reset": {
       field: "query",
       action: { type: "search", id: 1, query: "pine" },

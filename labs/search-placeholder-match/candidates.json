@@ -1,0 +1,9 @@
+[
+  {
+    "id": "one-query",
+    "title": "Treat only the first request as default ca",
+    "approve": false,
+    "reason": "first-query",
+    "pitfall": "Search cat on its own and deliver #1. Assuming the first request is always ca returns ca #1 instead of cat #1."
+  }
+]
