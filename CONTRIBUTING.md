@@ -162,7 +162,10 @@ To see the labs you can start from, grouped by view kind, use `--list`. Add a ki
 ```sh
 npm run new-lab -- --list
 npm run new-lab -- --list search
+npm run new-lab -- --list --details
 ```
+
+Add `--details` with `--list` to include each template's canonical fixture ID and title (the fixture replayed by **Load example**).
 
 Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
 
