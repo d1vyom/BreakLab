@@ -124,6 +124,49 @@ test("Reviewer retries the selected patch rather than the previous one", async (
   await expect(page.getByText("Discount ₹0", { exact: true })).toBeVisible();
 });
 
+test("Reviewer leaves snapshot history when another patch is replayed", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + coupon + "/reviewer");
+  const app = page.locator("#App");
+  const badge = app.locator('[class*="badge"]');
+  const patch = page.getByRole("combobox", { name: "Patch" });
+  const controls = page.getByRole("group", { name: "Replay snapshot controls" });
+  const position = controls.locator('[aria-live="polite"]');
+  const events = page.locator("#Evidence li");
+
+  await patch.selectOption("lower");
+  await button(page, "SAVE10").click();
+  await button(page, "Apply").click();
+  await expect(events).toHaveCount(2);
+  await expect(app.getByText("Discount ₹49.9", { exact: true })).toBeVisible();
+
+  await button(page, "Previous snapshot").click();
+  await expect(position).toHaveText("Viewing step 1 of 2: SAVE10");
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
+  await expect(button(page, "Apply")).toBeDisabled();
+
+  await patch.selectOption("strict");
+  await expect(badge).toHaveText("Patch B · Shift by one paisa");
+  await expect(position).toHaveText("Live (step 2 of 2): Apply");
+  await expect(button(page, "Return to live")).toHaveCount(0);
+  await expect(button(page, "Next snapshot")).toBeDisabled();
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
+  await expect(events.nth(1)).toContainText("Discount 0 → 0");
+
+  // At ₹499 only the previous patch grants a discount, so this runs the new one.
+  await expect(button(page, "Apply")).toBeEnabled();
+  await button(page, "Apply").click();
+  await expect(position).toHaveText("Live (step 3 of 3): Apply");
+  await expect(events.locator("b")).toHaveText([
+    "1. SAVE10",
+    "2. Apply",
+    "3. Apply",
+  ]);
+  await expect(events.nth(2)).toContainText("Discount 0 → 0");
+  await expect(app.getByText("Discount ₹0", { exact: true })).toBeVisible();
+});
+
 test("Reviewer verdict control describes the evidence each verdict needs", async ({
   page,
 }) => {
