@@ -12,7 +12,7 @@ Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull 
 
 If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to five open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
-For a new `/assign` claim, open a PR that links to the issue within three days of the bot's confirmation. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. The bot checks hourly and releases the claim if it finds no linked open or merged PR from you. Existing assignments and assignments made by a maintainer are outside this rule.
+For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
 
 These are example scopes. Check availability on GitHub.
 
@@ -51,22 +51,22 @@ gh run view RUN_ID --repo d1vyom/BreakLab --log
 
 | What you see | Meaning | What to do |
 | --- | --- | --- |
-| No scheduled run since the claim passed 72 hours | The scan is delayed | Wait for the next run |
+| No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
 | A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
 | A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
 
 [assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
 
 - The issue is open, assigned and labeled `self-assign`.
-- The bot confirmed that contributor's claim in a comment at least 72 hours ago. Assignments made by a maintainer have no such comment.
+- Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
 - The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
 - They have no open linked pull request in this repository, and no merged one opened after the assignment.
 
 The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
 
 ```sh
-npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full 72 hours"
-npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at 72 hours"
+npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full five days"
+npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at five days"
 ```
 
 Do not remove an active assignee by hand to force a release, and never paste a token into an issue or a log excerpt.
