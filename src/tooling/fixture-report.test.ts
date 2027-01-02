@@ -626,8 +626,61 @@ test("reportAll summarizes synthetic passing and failing labs and matches indivi
     expect(resParsed.summary.failedLabs).toBe(1);
     expect(resParsed.labs[0].status).toBe("fail");
     expect(resParsed.labs[1]).toMatchObject({ labId: passingLab.id, status: "pass" });
+
+    // A failing lab still preserves its unreferencedFiles count in both lab summary and catalog totals.
+    const abandonedLabDir = join(tempRoot, failingLab.id);
+    cpSync(join("labs", coupon.id), abandonedLabDir, { recursive: true });
+    writeFileSync(join(abandonedLabDir, "abandoned.js"), "// unused");
+    const withUnref = await reportAll([passingLab, failingLab], { format: "json" }, tempRoot);
+    expect(withUnref.status).toBe(1);
+    const unrefParsed = JSON.parse(withUnref.output);
+    expect(unrefParsed.summary.totalUnreferencedFiles).toBe(1);
+    expect(unrefParsed.labs[1]).toMatchObject({
+      labId: failingLab.id,
+      status: "fail",
+      unreferencedFiles: 1,
+    });
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
+  }
+
+  // Empty catalog returns structured JSON when format is "json".
+  const emptyJson = await reportAll([], { format: "json" });
+  expect(emptyJson.status).toBe(1);
+  expect(JSON.parse(emptyJson.output)).toEqual({
+    overall: "fail",
+    summary: {
+      totalLabs: 0,
+      passedLabs: 0,
+      failedLabs: 0,
+      totalFixtures: 0,
+      totalCandidates: 0,
+      totalUnreferencedFiles: 0,
+    },
+    labs: [],
+  });
+  expect(await reportAll([])).toEqual({ status: 1, output: "No labs found in catalog." });
+
+  // Disk-backed reportAll isolates per-lab decode errors and continues auditing remaining valid labs.
+  const catalogTemp = mkdtempSync(join(tmpdir(), "breaklab-decode-isolation-"));
+  try {
+    const brokenDir = join(catalogTemp, "a-broken");
+    cpSync(join("labs", coupon.id), brokenDir, { recursive: true });
+    writeFileSync(join(brokenDir, "manifest.json"), "{ invalid");
+    cpSync(join("labs", coupon.id), join(catalogTemp, coupon.id), { recursive: true });
+
+    const isolated = await reportAll(undefined, { format: "json" }, catalogTemp);
+    expect(isolated.status).toBe(1);
+    const isolatedParsed = JSON.parse(isolated.output);
+    expect(isolatedParsed.overall).toBe("fail");
+    expect(isolatedParsed.summary.totalLabs).toBe(2);
+    expect(isolatedParsed.summary.passedLabs).toBe(1);
+    expect(isolatedParsed.summary.failedLabs).toBe(1);
+    expect(isolatedParsed.labs[0]).toMatchObject({ labId: "a-broken", status: "fail" });
+    expect(isolatedParsed.labs[0].error).toContain("invalid JSON");
+    expect(isolatedParsed.labs[1]).toMatchObject({ labId: coupon.id, status: "pass" });
+  } finally {
+    rmSync(catalogTemp, { recursive: true, force: true });
   }
 });
 

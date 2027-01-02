@@ -1,4 +1,4 @@
-import { catalog, decodeCatalog, same, type Lab } from "../content";
+import { decodeCatalog, same, type Lab } from "../content/decode";
 import { audit } from "../grading";
 import type { Action } from "../runner/engine";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -225,14 +225,14 @@ function format(lab: Lab, only?: string, markdown = false) {
 
 export async function report(
   id: string,
-  labs = catalog,
+  labs?: Lab[],
   options: ReportOptions = {},
   labsRoot = "labs",
-
 ) {
-  const lab = labs.find((entry) => entry.id === id);
+  const resolvedLabs = labs ?? (await import("../content")).catalog;
+  const lab = resolvedLabs.find((entry) => entry.id === id);
   if (!lab) {
-    const ids = labs.map((entry) => entry.id).join(", ");
+    const ids = resolvedLabs.map((entry) => entry.id).join(", ");
     return { status: 1, output: `Unknown lab "${id}". Choose from ${ids}.` };
   }
   // A filter that names no fixture is a typo, not an empty table.
@@ -291,6 +291,20 @@ export async function report(
   }
 }
 
+function readLabFolderFiles(absDir: string, folderName: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(absDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = extname(entry.name);
+    if (ext !== ".json" && ext !== ".js") continue;
+    files[`../../labs/${folderName}/${entry.name}`] = readFileSync(
+      join(absDir, entry.name),
+      "utf8",
+    );
+  }
+  return files;
+}
+
 export async function reportFolder(
   folderPath: string,
   options: ReportOptions = {},
@@ -305,17 +319,7 @@ export async function reportFolder(
   if (!stats.isDirectory()) {
     return { status: 1, output: `Not a directory: "${folderPath}".` };
   }
-  const folderName = basename(abs);
-  const files: Record<string, string> = {};
-  for (const entry of readdirSync(abs, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const ext = extname(entry.name);
-    if (ext !== ".json" && ext !== ".js") continue;
-    files[`../../labs/${folderName}/${entry.name}`] = readFileSync(
-      join(abs, entry.name),
-      "utf8",
-    );
-  }
+  const files = readLabFolderFiles(abs, basename(abs));
   if (!Object.keys(files).length) {
     return {
       status: 1,
@@ -333,39 +337,113 @@ export async function reportFolder(
   }
 }
 
-export async function reportAll(
-  labs = catalog,
-  options: { format?: "text" | "json" } = {},
-  labsRoot = "labs",
-) {
-  if (!labs.length) {
-    return { status: 1, output: "No labs found in catalog." };
+async function auditOneLab(lab: Lab, labsRoot: string): Promise<AggregateLabSummary> {
+  let unreferencedFiles = 0;
+  let scanError: string | undefined;
+  try {
+    unreferencedFiles = findUnreferencedJsFiles(lab, labsRoot).length;
+  } catch (error) {
+    scanError = error instanceof Error ? error.message : String(error);
   }
-
-  const summaries: AggregateLabSummary[] = [];
-  for (const lab of labs) {
-    try {
-      await audit(lab);
-      const unreferencedFiles = findUnreferencedJsFiles(lab, labsRoot).length;
-      summaries.push({
-        labId: lab.id,
-        status: "pass",
-        fixtures: lab.fixtures.length,
-        candidates: lab.candidates.length,
-        variants: 2 + lab.candidates.length,
-        unreferencedFiles,
-      });
-    } catch (error) {
-      summaries.push({
+  try {
+    await audit(lab);
+    if (scanError !== undefined) {
+      return {
         labId: lab.id,
         status: "fail",
         fixtures: lab.fixtures.length,
         candidates: lab.candidates.length,
         variants: 2 + lab.candidates.length,
-        unreferencedFiles: 0,
-        error: error instanceof Error ? error.message : String(error),
-      });
+        unreferencedFiles,
+        error: scanError,
+      };
     }
+    return {
+      labId: lab.id,
+      status: "pass",
+      fixtures: lab.fixtures.length,
+      candidates: lab.candidates.length,
+      variants: 2 + lab.candidates.length,
+      unreferencedFiles,
+    };
+  } catch (error) {
+    const auditError = error instanceof Error ? error.message : String(error);
+    return {
+      labId: lab.id,
+      status: "fail",
+      fixtures: lab.fixtures.length,
+      candidates: lab.candidates.length,
+      variants: 2 + lab.candidates.length,
+      unreferencedFiles,
+      error: scanError ? `${auditError}; ${scanError}` : auditError,
+    };
+  }
+}
+
+export async function reportAll(
+  labs?: Lab[],
+  options: { format?: "text" | "json" } = {},
+  labsRoot = "labs",
+) {
+  const summaries: AggregateLabSummary[] = [];
+
+  if (labs !== undefined) {
+    for (const lab of labs) {
+      summaries.push(await auditOneLab(lab, labsRoot));
+    }
+  } else if (existsSync(labsRoot)) {
+    const seenIds = new Map<string, string>();
+    const dirs = readdirSync(labsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+    for (const dirName of dirs) {
+      const files = readLabFolderFiles(join(labsRoot, dirName), dirName);
+      if (!Object.keys(files).length) continue;
+      let decoded: Lab;
+      try {
+        [decoded] = decodeCatalog(files);
+        const owner = seenIds.get(decoded.id);
+        if (owner) {
+          throw new Error(
+            `Duplicate lab ID "${decoded.id}" in ${owner} and labs/${dirName}/manifest.json`,
+          );
+        }
+        seenIds.set(decoded.id, `labs/${dirName}/manifest.json`);
+      } catch (error) {
+        summaries.push({
+          labId: dirName,
+          status: "fail",
+          fixtures: 0,
+          candidates: 0,
+          variants: 0,
+          unreferencedFiles: 0,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      summaries.push(await auditOneLab(decoded, labsRoot));
+    }
+  }
+
+  if (!summaries.length) {
+    if (options.format === "json") {
+      const empty: CatalogReportJson = {
+        overall: "fail",
+        summary: {
+          totalLabs: 0,
+          passedLabs: 0,
+          failedLabs: 0,
+          totalFixtures: 0,
+          totalCandidates: 0,
+          totalUnreferencedFiles: 0,
+        },
+        labs: [],
+      };
+      return { status: 1, output: JSON.stringify(empty, null, 2) };
+    }
+    return { status: 1, output: "No labs found in catalog." };
   }
 
   const passedLabs = summaries.filter((entry) => entry.status === "pass").length;
