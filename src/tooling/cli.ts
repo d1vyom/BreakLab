@@ -82,7 +82,9 @@ try {
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(
     resolve(import.meta.dirname, "fixture-report.ts"),
-  );
+  ).catch((error) => {
+    throw new Error("Invalid catalog: " + error.message);
+  });
   const { status, output } = !parsed
     ? module.list()
     : parsed.folder
