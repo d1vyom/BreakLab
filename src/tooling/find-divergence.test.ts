@@ -389,6 +389,39 @@ test.each([
   },
 );
 
+test("a delivered request with no matches is a result, not a failure", async () => {
+  // In this template "cat" matches nothing and "ca" has one match.
+  const reference = search.reference.replace(
+    /const result = [^;]+;\s*return \{ \.\.\.state, pending, results: \[result\] \};/,
+    'const results = request.query === "cat" ? [] : [request.query + " #" + request.id];\n  return { ...state, pending, results };',
+  );
+  expect(reference).not.toBe(search.reference);
+  const source = reference + "\n// an approved patch";
+  const lab = {
+    ...search,
+    reference,
+    candidates: [{ ...search.candidates[0], approve: true, source }],
+  };
+
+  vi.mocked(execute).mockClear();
+  const { patches } = await findDivergences(lab, { steps: 3, traces: 200 });
+  expect(patches).toEqual([
+    { id: lab.candidates[0].id, traces: 45, complete: true, divergences: [] },
+  ]);
+
+  // The search goes on from both the empty response and the valid one.
+  for (const [query, results] of [
+    ["cat", []],
+    ["ca", ["ca #1"]],
+  ] as const) {
+    const delivered = { query, latest: 1, pending: [], results };
+    for (const code of [reference, source])
+      expect(execute).toHaveBeenCalledWith(code, delivered, [
+        { type: "search", id: 2, query: "ca" },
+      ]);
+  }
+});
+
 test("a failing reference stops the command with the trace", async () => {
   const lab = {
     ...staleClear,
