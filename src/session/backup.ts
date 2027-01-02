@@ -38,6 +38,9 @@ export function createBackup(labs: Lab[]) {
   );
 }
 
+/** The picker refuses anything larger. Bytes, as `File.size` counts them. */
+export const fitsBackupLimit = (file: Blob) => file.size <= BACKUP_LIMIT_BYTES;
+
 export type BackupEntry =
   | {
       lab: Lab;
@@ -104,4 +107,24 @@ export function restoreBackup(
     return "changed";
   const stored = entries.map((e) => save(e.progress));
   return stored.every(Boolean) ? "saved" : "session-only";
+}
+
+export type BackupSummary = {
+  /** Labs that can be restored: new here, or different and replaceable. */
+  usable: number;
+  /** Labs this site does not have, or saved for another revision. */
+  unavailable: number;
+  /** Labs already the same in this browser. */
+  matching: number;
+};
+
+/** Counts the preview entries by what restoring them would do. */
+export function summarizeBackup(entries: BackupEntry[]): BackupSummary {
+  const summary = { usable: 0, unavailable: 0, matching: 0 };
+  for (const e of entries) {
+    if (e.state === "new" || e.state === "conflict") summary.usable++;
+    else if (e.state === "same") summary.matching++;
+    else summary.unavailable++;
+  }
+  return summary;
 }

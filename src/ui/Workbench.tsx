@@ -10,6 +10,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -28,6 +29,7 @@ import {
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -41,7 +43,7 @@ import {
 } from "../grading/roles";
 import type { Action, State } from "../runner/engine";
 import { Tabs, Count, Diff, next, title, link } from "./App";
-import { Simulation, Evidence } from "./Simulation";
+import { Simulation, Evidence, SnapshotControls } from "./Simulation";
 import { Steps } from "./Steps";
 import { undoLastEvent } from "./undoTrace";
 import type { DraftSelection } from "./Editor";
@@ -89,9 +91,14 @@ export function Workbench({
     resolve,
     reset,
     staleDraft,
+    checkpoint,
+    saveCheckpoint,
+    restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
-    [results, setResults] = useState<CaseResult[]>([]);
+    [results, setResults] = useState<CaseResult[]>([]),
+    [viewingStep, setViewingStep] = useState<number | null>(null);
   const [plain, setPlain] = useState(prefersPlainText),
     [show, setShow] = useState(false);
   const [outcome, setOutcome] = useState<Verdict>(),
@@ -169,7 +176,8 @@ export function Workbench({
     draft = isDev && !!p.draftPreview;
   const variant = isReview ? patch.title : draft ? "Draft" : "Original";
   const source = isReview ? patch.source : draft ? p.source : lab.original;
-  const restoringReview = isReview && trace.length > 0 && !rows.length;
+  // Until replay succeeds, trace-based controls would contradict the initial state.
+  const restoringPreview = trace.length > 0 && !rows.length;
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
@@ -219,6 +227,7 @@ export function Workbench({
       );
       if (snapshots) {
         setRows(snapshots);
+        setViewingStep(null);
         afterReplay?.();
       }
     });
@@ -259,14 +268,15 @@ export function Workbench({
     window.addEventListener("hashchange", flush, true);
     return () => window.removeEventListener("hashchange", flush, true);
   }, [snapshot, update]);
-  useEffect(() => {
+  function restorePreview() {
     // Reconstructing a saved preview must not send a second cross-tab edit.
-    // Read the snapshot because a pending conflict replaces the first render.
+    // The controller may have resolved a conflict since this render.
     const { traces, draftPreview, candidate } = snapshot().progress;
     const saved = lab.candidates.find((c) => c.id === candidate)!;
     if (traces[role].length)
       void play(traces[role], isDev && !!draftPreview, saved, true);
-  }, []);
+  }
+  useEffect(restorePreview, []);
   useEffect(() => {
     if (expectedInvalid) expectedInputRef.current?.focus();
   }, [expectedInvalid, expectedFocusTick]);
@@ -280,6 +290,7 @@ export function Workbench({
   function resetView() {
     setRows([]);
     setResults([]);
+    setViewingStep(null);
     setShow(false);
     clear();
   }
@@ -303,8 +314,11 @@ export function Workbench({
     openDebriefIfReady();
   }
   function resolveConflict(choice: "reload" | "keep") {
-    if (choice === "reload") resetView();
     resolve(choice);
+    if (choice === "reload") {
+      resetView();
+      restorePreview();
+    }
     openDebriefIfReady();
   }
   function submit() {
@@ -427,6 +441,19 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
@@ -435,6 +462,9 @@ export function Workbench({
         <a href={`https://github.com/D1VYOM/BreakLab/tree/main/labs/${lab.id}`}>
           View lab source
         </a>
+        <span>
+          Lab ID: <code>{lab.id}</code>
+        </span>
       </p>
       <nav className={s.jump} aria-label="Jump to">
         {["App", "Task", "Evidence"].map((t) => (
@@ -462,8 +492,9 @@ export function Workbench({
               </h2>
               <span className={s.badge}>{variant}</span>
             </div>
-            {restoringReview ? (
-              <p role="status">
+            {restoringPreview ? (
+              // The task's persistent status already announces busy and error states.
+              <p>
                 {busy
                   ? "Restoring steps for " + variant + "…"
                   : "Replay steps to restore the simulation for " +
@@ -471,21 +502,42 @@ export function Workbench({
                     "."}
               </p>
             ) : (
-              <Simulation
-                lab={lab}
-                actions={trace}
-                busy={busy}
-                state={rows.at(-1) ?? lab.view.initial}
-                play={(a) => void play(a)}
-              />
+              (() => {
+                const isViewingHistory =
+                  viewingStep !== null && viewingStep < rows.length;
+                const inspectedState = isViewingHistory
+                  ? viewingStep === 0
+                    ? lab.view.initial
+                    : rows[viewingStep - 1]
+                  : (rows.at(-1) ?? lab.view.initial);
+                return (
+                  <>
+                    <Simulation
+                      lab={lab}
+                      actions={trace}
+                      busy={busy || isViewingHistory}
+                      state={inspectedState}
+                      play={(a) => {
+                        if (!isViewingHistory) void play(a);
+                      }}
+                    />
+                    <SnapshotControls
+                      total={rows.length}
+                      viewingStep={viewingStep}
+                      busy={busy}
+                      onSelect={setViewingStep}
+                    />
+                  </>
+                );
+              })()
             )}
             {(isDev || isReview) && (
               <button disabled={busy} onClick={() => void play(example)}>
                 Load example
               </button>
             )}
-            {!busy && trace.length > 0 && !rows.length && (
-              <button onClick={() => void play(trace)}>Replay steps</button>
+            {!busy && restoringPreview && (
+              <button onClick={restorePreview}>Replay steps</button>
             )}
           </section>
           <section
@@ -638,6 +690,7 @@ export function Workbench({
                     <select
                       disabled={busy}
                       required
+                      aria-describedby="verdict-hint"
                       value={
                         decision.approve === null
                           ? ""
@@ -664,6 +717,10 @@ export function Workbench({
                       <option value="reject">Request changes</option>
                     </select>
                   </label>
+                  <small id="verdict-hint">
+                    Approve needs a passing full suite. Request changes needs a
+                    failing test case.
+                  </small>
                   <label>
                     Reason
                     <select
@@ -844,20 +901,41 @@ export function Workbench({
                   <pre>{lab.original}</pre>
                 </details>
                 <button
-                  onClick={() =>
-                    confirm("Replace this draft with the original function?") &&
-                    changeSource(lab.original)
-                  }
+                  onClick={() => {
+                    if (!confirm("Replace this draft with the original function?"))
+                      return;
+                    if (p.source !== lab.original) saveCheckpoint(p.source);
+                    changeSource(lab.original);
+                  }}
                 >
                   Restore original
                 </button>
+                {checkpoint && checkpoint !== p.source && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (restoreCheckpoint() !== null) {
+                        setResults([]);
+                        setRows([]);
+                        void runSuite();
+                      }
+                    }}
+                  >
+                    Restore checkpoint
+                  </button>
+                )}
                 {staleDraft && (
                   <button
-                    onClick={() =>
-                      confirm(
-                        "Replace this draft with one from an older revision?",
-                      ) && changeSource(staleDraft)
-                    }
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          "Replace this draft with one from an older revision?",
+                        )
+                      )
+                        return;
+                      if (p.source !== staleDraft) saveCheckpoint(p.source);
+                      changeSource(staleDraft);
+                    }}
                   >
                     Recover older draft
                   </button>
@@ -908,10 +986,8 @@ export function Workbench({
               </button>
             </div>
           </div>
-          {restoringReview ? (
-            <p>
-              Events will appear when the selected patch finishes replaying.
-            </p>
+          {restoringPreview ? (
+            <p>Events will appear after replay.</p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
           )}
@@ -919,6 +995,8 @@ export function Workbench({
       </div>
       <div className={s.bar}>
         <button
+          aria-expanded={show}
+          aria-controls={show ? "solution" : undefined}
           onClick={() => {
             if (
               show ||
@@ -945,7 +1023,12 @@ export function Workbench({
         </button>
       </div>
       {show && (
-        <div className={s.paper}>
+        <div
+          id="solution"
+          className={s.paper}
+          role="region"
+          aria-label="Solution"
+        >
           <p>{lab.debrief}</p>
           <Diff lab={lab} source={lab.reference} />
         </div>

@@ -12,6 +12,8 @@ Check [open issues](https://github.com/d1vyom/BreakLab/issues) and [active pull 
 
 If you're contributing through [SWoC27](https://github.com/d1vyom/BreakLab/labels/SWoC27) or [woc-2027](https://github.com/d1vyom/BreakLab/labels/woc-2027), use your program's issue list and mention the program when you share your approach. You can claim up to five open BreakLab issues at a time across both programs. Manual assignments count toward that limit. Closing an issue or being unassigned frees a slot. If someone is already assigned or has opened a PR, pick another issue or ask a maintainer.
 
+For a bot-confirmed `/assign` claim, open a linked PR within five days. Use `Closes #123` in the PR description for a complete fix, or reference the issue number for a partial PR. A linked draft is fine. If you need more time, post a progress update on the issue. The bot checks hourly and releases the claim after five full days since its confirmation or your last issue comment, whichever is later, if you have no qualifying linked PR. Standalone `/assign` and `/unassign` commands do not reset the clock. Maintainer assignments and older claims without an expiry confirmation stay outside this rule.
+
 These are example scopes. Check availability on GitHub.
 
 | Experience | Example issue | Evidence for review |
@@ -37,6 +39,52 @@ If the assignment fails (GitHub returns `false`), the reply says: "GitHub could 
 A maintainer can manually assign a contributor to an issue without the contributor losing their place. The contributor should not `/unassign` themselves just because a maintainer assigned them. Do not promise a specific queue delay — the concurrency group serializes requests but timing varies. Do not run live automation tests on contributors; the `/assign`/`/unassign` workflow is for automated processing of those commands.
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
+
+### When an expired claim is not released
+
+The [Assign issue](.github/workflows/assign-issue.yml) workflow scans hourly at minute 23. GitHub can start a scheduled run late, so check what happened before reporting a fault. These commands only read:
+
+```sh
+gh run list --repo d1vyom/BreakLab --workflow assign-issue.yml --event schedule --limit 5
+gh run view RUN_ID --repo d1vyom/BreakLab --log
+```
+
+| What you see | Meaning | What to do |
+| --- | --- | --- |
+| No scheduled run since the claim reached five days of inactivity | The scan is delayed | Wait for the next run |
+| A failed run with `Assignment expiration failed for #N` | A GitHub read or the release failed for that issue; other issues are still processed | Share the run link and that line with a maintainer |
+| A successful run that ends `Released 0 expired assignment(s).` | No claim was eligible | Check the list below |
+
+[assignment-expiry.ts](src/tooling/assignment-expiry.ts) releases a claim only when all of these hold:
+
+- The issue is open, assigned and labeled `self-assign`.
+- Five full days have passed since the bot confirmed that contributor's claim or since they last posted an issue update, whichever is later. Comments from other people and standalone assignment commands do not extend the window.
+- The contributor's latest assignment event is still the assignment that comment confirmed, with no unassignment since.
+- They have no open linked pull request in this repository, and no merged one opened after the assignment.
+
+The offline tests show both results. The first command runs a claim that is kept, the second a claim that is released:
+
+```sh
+npm test -- src/tooling/assignment-expiry.test.ts -t "until the contributor has had a full five days"
+npm test -- src/tooling/assignment-expiry.test.ts -t "releases only the original assignee at five days"
+```
+
+Do not remove an active assignee by hand to force a release, and never paste a token into an issue or a log excerpt.
+
+## Update your fork and resolve conflicts
+
+If your pull request has merge conflicts, resolve them locally on the branch
+used by the existing pull request.
+
+1. Use `git status` to ensure your working tree is clean, then switch to your PR branch.
+2. Use `git remote -v` to verify that `origin` points to your fork and `upstream` points to BreakLab. If upstream is missing, add it with `git remote add upstream https://github.com/d1vyom/BreakLab.git`.
+3. Fetch the latest upstream changes with `git fetch upstream`.
+4. Merge the latest main branch with `git merge upstream/main`.
+5. If Git reports conflicts, use `git status` to identify the affected files. Edit them, remove conflict markers, and preserve the intended changes from both branches.
+6. If the merge stopped because of conflicts, stage the resolved files with `git add <resolved-files>` and finish the merge with `git commit`. If you need to abandon the merge before committing, use `git merge --abort`.
+7. Run the relevant tests and local checks, then push the updated branch with `git push origin HEAD`.
+
+The existing pull request updates automatically. Do not open a replacement PR.
 
 ## Trace a failed browser check
 
@@ -101,10 +149,19 @@ Report the local result honestly if the failure does not reproduce.
 
 ## Author a lesson
 
+For definitions of trace, fixture, and accepted case, see the [glossary](FAQ.md#glossary).
+
 Start from any shipped lab with the view kind you need (`shop`, `receipt` or `search`). This copies [vanishing-cart](labs/vanishing-cart) to `labs/my-lab`:
 
 ```sh
 npm run new-lab -- my-lab --from vanishing-cart
+```
+
+To see the labs you can start from, grouped by view kind, use `--list`. Add a kind to see only those. It writes no files:
+
+```sh
+npm run new-lab -- --list
+npm run new-lab -- --list search
 ```
 
 Use a unique lowercase ID starting with a letter and containing only letters, digits and hyphens, at most 50 characters. The command never changes an existing folder. The catalog discovers folders automatically.
@@ -222,6 +279,63 @@ After event 4 (`reload`), `original.js` copies the stale `saved` state back into
 
 Because `cart.notebook` first differs from `expected[3]` at event 4, [remove-cart/manifest.json](labs/remove-cart/manifest.json) sets `"target": { "action": "reload", "fields": ["cart.notebook", "cart.pencil"] }`. Detective checks for that first observable difference and accepts event 4 (`reload`). Setting `target.action` to `"remove"` fails the audit on the `example` case because no declared field differs at event 3.
 
+#### Look for hidden differences that no fixture covers
+
+The audit compares full snapshots, but only on your fixtures. An approved patch can still save a wrong hidden value after a trace that no fixture tries. To look for one, run this optional command with your lab ID:
+
+```sh
+npm run find-divergence -- coupon-boundary
+```
+
+It runs each approved patch beside the reference on short legal traces and lists the first difference in each trace that has one:
+
+- `hidden`: the visible fields agree, but the full states differ.
+- `visible`: a visible field differs.
+- `failure`: the patch throws or returns a state that the lab does not allow.
+
+Traces run from short to long, in the order of your controls, so the same lab always gives the same report. By default the command tries up to 200 traces of up to 4 steps for each patch. Change that with `--steps` (1 to 8) and `--traces` (1 to 2000), and add `--json` to get every difference as data. When two traces reach the same state, only the first one is continued.
+
+To search a single approved patch, name its candidate ID. It gets the whole budget, as it does in the full report:
+
+```sh
+npm run find-divergence -- coupon-boundary --patch strict --traces 1000
+```
+
+To see only what a learner can observe, or only another kind of finding, add `--kind`. You can repeat it:
+
+```sh
+npm run find-divergence -- coupon-boundary --kind visible --kind failure
+```
+
+This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
+
+To try a reported divergence in Tester, use the same patch and search budget with
+`--export-trace N`, where `N` is its one-based position in that patch's
+divergences (use `--json` to see the full list). For example, if the first
+divergence exists:
+
+```sh
+npm run --silent find-divergence -- coupon-boundary --patch strict --traces 1000 --export-trace 1 > trace.json
+```
+
+Open the matching lab's Tester and import `trace.json`. It contains only the
+ordered actions, not an accepted assertion, expected values or graded result.
+The export mode requires `--patch`, cannot be combined with `--json`, and
+exits nonzero without JSON when the selected divergence does not exist.
+With `--kind`, `N` counts only the findings of those kinds, as in the report with the same options.
+
+The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
+
+### Count all items in a shop cart
+
+A shop view can also show the number of items in the whole cart. Add this field when the lesson is about a combined limit, which neither quantity shows alone:
+
+```json
+{ "path": "cart.count", "label": "Items in cart", "format": "count" }
+```
+
+It is `cart.notebook + cart.pencil`, computed from the state. Don't add a `count` key to `cart` or `saved`, and keep using a stored path such as `cart.pencil` in fixture `outcomes`. `target.fields` in `manifest.json` can name `cart.count`, and Testers enter a non-negative whole number for it.
+
 ### Receipt and search authoring shapes
 
 The cart example above is one of three registered view kinds. This section documents the other two, `receipt` and `search`, using the exact shapes from the shipped labs [coupon-boundary](labs/coupon-boundary) and [stale-search](labs/stale-search). Copy from those labs rather than inventing fields. The catalog validates every lab against the registered shape for its kind, so an unknown state field, action or field shape fails validation.
@@ -313,7 +427,7 @@ State fields for a search lab:
 | --- | --- | --- |
 | `query` | string | Query set by the most recent `search` action, or `""` after `clear`. There is no typed input. |
 | `latest` | number or `null` | ID of the most recent search request, from 1 to 20, or `null` before any search and after `clear`. |
-| `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. |
+| `pending` | array | Requests still in flight, as `{ "id": 1, "query": "ca" }` entries with unique IDs from 1 to 20. Pending requests generate delivery controls such as `{ "type": "deliver", "id": 1 }`. A `fields` entry can observe how many there are with `path: "pending.length"` and `format: "count"`. |
 | `results` | array | Result strings for the latest delivered request. The `fields` entry observes the first one with `path: "results"` and `format: "first"`, and how many there are with `path: "results.length"` and `format: "count"`. |
 
 The initial search state must have an empty `pending` array. Delivery controls are generated by replaying actions, so every pending request must be created by a `search` action before it can be delivered.
@@ -341,6 +455,14 @@ For example:
 The `first` field observes only the first result, while the `count` field observes the total number of results. If a bug duplicates or drops a result after the first one, checking the count can catch it even when the first result remains correct.
 
 A blank answer means "no result" only for the `first` field. For the `count` field, enter `0` when no matches are expected.
+
+The same format can count the requests that are still waiting. Add it when a bug loses a pending request or keeps a delivered one, which the results cannot show:
+
+```json
+{ "path": "pending.length", "label": "Pending requests", "format": "count" }
+```
+
+After two searches the count is `2`, and delivering one of them makes it `1`. `clear` leaves the count as it is, because pending requests stay deliverable. A state can hold at most 20 pending requests.
 
 #### Checklist for receipt and search labs
 
@@ -410,6 +532,14 @@ An unknown ID, invalid lesson, reference mismatch or execution error stops the r
 
 To investigate a reference mismatch, run `npm run report -- coupon-boundary --details` with the affected lab ID. The error includes the first differing field, for example `discount: expected 5000, observed 0`. Each value is limited to 120 characters. A missing entry is shown as `missing`. The flag also works with `--json` and leaves successful reports unchanged.
 
+To see which buttons in `view.json` no fixture presses, add `--controls`:
+
+```sh
+npm run report -- coupon-boundary --controls
+```
+
+It adds a list of their labels at the end. The list always covers every fixture of the lab, also with `--fixture`. In a search lab, a search control counts as used when a fixture searches for the same query, whatever request ID it got. Deliver buttons come from those searches, so they are not listed. This is only information: an unused control never fails the audit, and some labs leave one untested on purpose. The option also works with `--json` and `--format markdown`.
+
 For scripts, pass `--json` (before or after the lab ID) after the same audit:
 
 ```sh
@@ -424,8 +554,66 @@ JSON fields:
 - `fixtures`: array of `{ id, results }`, where `results` maps each variant name to `"pass"` or `{ "failStep": number }`
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
+- `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
 
-On an unknown ID, unknown flag, or failed audit, the CLI writes the error message to stderr, emits nothing to stdout, and exits nonzero.
+For Markdown evidence in GitHub reviews, pass `--format markdown` (or
+`--format=markdown`). This prints the same audited matrix as a Markdown table
+with stable fixture and variant IDs and escaped cells. Use `--silent` to avoid
+npm's command banner when copying the output:
+
+```sh
+npm run --silent report -- coupon-boundary --format markdown
+npm run --silent report -- coupon-boundary --format markdown --fixture below
+```
+
+The Markdown format also works with `--folder <path>`, which audits the whole
+external lab.
+
+### Exit codes
+
+The fixture report CLI uses the following exit codes:
+
+- `0` — The report completed successfully. The report is written to stdout.
+- `1` — The report failed because of invalid arguments, an unknown lab or fixture ID, an invalid folder or lab, or a failed fixture audit. The error message is written to stderr, and stdout remains empty.
+
+These exit codes apply to both regular lab reports and external folder reports using `--folder`.
+
+Shell scripts can check the exit status directly:
+
+```sh
+if npm run --silent report -- coupon-boundary --json; then
+  echo "Fixture report succeeded"
+else
+  echo "Fixture report failed"
+  exit 1
+fi
+```
+A failed report can be checked in the same way. For example, using an unknown lab ID:
+
+```sh
+npm run --silent report -- unknown-lab-id --json
+```
+
+This command:
+
+- Exits with status `1`.
+- Writes the error message to stderr, identifying the unknown lab ID.
+- Produces no output on stdout.
+
+A shell script can use this nonzero exit status to detect the failure and handle it appropriately.
+
+To see what changed between two revisions of a lab, give the command both folders, the older one first. They can have any name, so you can export the version on `main` next to your own:
+
+```sh
+git archive --prefix=before/ origin/main:labs/coupon-boundary | tar -x
+npm run compare-labs -- before labs/coupon-boundary
+```
+
+The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
+
+Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
+
+The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 

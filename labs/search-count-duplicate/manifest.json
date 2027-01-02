@@ -1,0 +1,49 @@
+{
+  "id": "search-count-duplicate",
+  "revision": 1,
+  "author": {
+    "name": "Shubham Aswal",
+    "url": "https://github.com/Shubham-Aswal"
+  },
+  "title": "Duplicate search result",
+  "difficulty": "Intermediate",
+  "concept": "Counting results",
+  "report": "A search that should return one result returns two. The first result looks correct, so the only sign is the number of results.",
+  "hints": [
+    "Search dune and deliver it. Read Number of results, not just First result.",
+    "One request can only produce one result. The list has two entries and they are identical.",
+    "Delivery writes the result into results twice. It should write it once, and the count follows."
+  ],
+  "causes": [
+    {
+      "id": "data",
+      "label": "The search genuinely matched two rows."
+    },
+    {
+      "id": "twice",
+      "label": "The search ran twice and queued two requests."
+    },
+    {
+      "id": "insert",
+      "label": "Delivery writes the same result into the list twice."
+    }
+  ],
+  "cause": "insert",
+  "reasons": [
+    {
+      "id": "duplicate",
+      "label": "It hides the duplicate by dropping real results that share a query."
+    },
+    {
+      "id": "narrow",
+      "label": "The fix has to remove the second write, not filter the list afterwards."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results.length"]
+  },
+  "example": "duplicate",
+  "debrief": "One request produces one result. When the list is longer than the work you queued, count before you read the first item. Write the result once rather than filtering duplicates out afterwards, because filtering also deletes real results when the same query legitimately returns twice."
+}
+

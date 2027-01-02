@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
 import { cart, catalog } from "../content";
-import { createBackup, hasProgress, readBackup, restoreBackup } from "./backup";
-import { load, save, type Progress } from ".";
+import {
+  BACKUP_LIMIT_BYTES,
+  createBackup,
+  fitsBackupLimit,
+  hasProgress,
+  readBackup,
+  restoreBackup,
+  summarizeBackup,
+} from "./backup";
+import { load, save, SOURCE_LIMIT_BYTES, type Progress } from ".";
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 const labs = [cart, coupon];
@@ -63,6 +71,29 @@ test("a round trip brings back exactly the same progress", () => {
 test("only the chosen labs are in the file", () => {
   work();
   expect(JSON.parse(createBackup([cart])).labs).toHaveLength(1);
+});
+
+test("the limit counts bytes and includes the last one", () => {
+  const fits = (text: string) => fitsBackupLimit(new Blob([text]));
+  expect(fits("x".repeat(BACKUP_LIMIT_BYTES))).toBe(true);
+  expect(fits("x".repeat(BACKUP_LIMIT_BYTES + 1))).toBe(false);
+  // Three bytes each, so far under the limit in characters.
+  const letters = Math.floor(BACKUP_LIMIT_BYTES / 3);
+  expect(fits("ह".repeat(letters))).toBe(true);
+  expect(fits("ह".repeat(letters + 1))).toBe(false);
+});
+
+test("a selection over the limit fits again with fewer labs", () => {
+  const source = "x".repeat(SOURCE_LIMIT_BYTES);
+  const many = Array.from({ length: 140 }, (_, i) => {
+    const lab = { ...cart, id: "copy-" + i };
+    save({ ...load(lab), source });
+    return lab;
+  });
+  const file = (chosen: typeof many) => new Blob([createBackup(chosen)]);
+  expect(fitsBackupLimit(file(many))).toBe(false);
+  expect(fitsBackupLimit(file(many.slice(0, 70)))).toBe(true);
+  expect(readBackup(createBackup(many.slice(0, 70)), many)).toHaveLength(70);
 });
 
 test("opening a lab without doing anything is not progress", () => {
@@ -166,6 +197,33 @@ test("a change after the preview stops every write", () => {
   expect(stored()).toBe(before);
 });
 
+test("both labs stay readable when only the first restore write fits", () => {
+  work();
+  const cartOnly = stored();
+  save({ ...load(coupon), cause: coupon.causes[0].id });
+  const before = labs.map(load);
+  const file = createBackup(labs);
+  localStorage.clear();
+  const entries = open(file);
+
+  const write = localStorage.setItem.bind(localStorage);
+  const storage = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementationOnce(write)
+    .mockImplementationOnce(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+  try {
+    expect(restoreBackup(entries)).toBe("session-only");
+    expect(labs.map(load)).toEqual(before);
+    expect(stored()).toBe(cartOnly);
+  } finally {
+    storage.mockRestore();
+    // A successful write clears the tab fallback that localStorage.clear() misses.
+    save(load(coupon));
+  }
+});
+
 test("a full browser storage is reported", () => {
   work();
   const entries = (() => {
@@ -181,4 +239,44 @@ test("a full browser storage is reported", () => {
   full.mockRestore();
   // A later save reaches storage again.
   expect(save(load(cart))).toBe(true);
+});
+
+test("the preview summary counts usable, unavailable and matching labs", () => {
+  work();
+  save({ ...load(coupon), cause: coupon.causes[0].id });
+  const third = catalog.find(
+    (lab) => lab.id !== cart.id && lab.id !== coupon.id,
+  )!;
+  const file = edit(createBackup([cart, coupon]), (data) => {
+    data.labs[1].revision = coupon.revision + 1;
+    data.labs.push({ id: "future-lab", revision: 1 });
+    data.labs.push({ ...JSON.parse(JSON.stringify(load(third))) });
+  });
+  const entries = readBackup(file, catalog);
+  expect(entries.map((e) => e.state)).toEqual([
+    "same",
+    "revision",
+    "unknown",
+    "new",
+  ]);
+  expect(summarizeBackup(entries)).toEqual({
+    usable: 1,
+    unavailable: 2,
+    matching: 1,
+  });
+  expect(summarizeBackup([])).toEqual({
+    usable: 0,
+    unavailable: 0,
+    matching: 0,
+  });
+
+  // Different progress here makes the cart lab replaceable, so it is usable.
+  save({ ...load(cart), source: draft + "// changed here\n" });
+  const conflict = readBackup(file, catalog);
+  expect(conflict[0].state).toBe("conflict");
+  expect(summarizeBackup(conflict)).toEqual({
+    usable: 2,
+    unavailable: 2,
+    matching: 0,
+  });
 });

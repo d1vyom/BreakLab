@@ -10,6 +10,7 @@ import {
 import {
   ArrowRight,
   ArrowUpRight,
+  Bookmark,
   Check,
   Search,
   CodeXml,
@@ -31,6 +32,7 @@ import {
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { Backup } from "./Backup";
@@ -139,7 +141,8 @@ function completion(lab: Lab) {
 }
 // Filters stay on the history entry so Back restores them; new visits show all.
 function savedFilters() {
-  const { difficulty, search, completion, order } = history.state ?? {};
+  const { difficulty, search, completion, order, bookmarks } =
+    history.state ?? {};
   return {
     difficulty: difficulties.includes(difficulty) ? difficulty : "All",
     search: typeof search === "string" ? search : "",
@@ -147,6 +150,7 @@ function savedFilters() {
     order: libraryOrders.includes(order)
       ? (order as LibraryOrder)
       : "recommended",
+    bookmarks: bookmarks === true,
   };
 }
 
@@ -161,11 +165,18 @@ function Library({ directory = false }: { directory?: boolean }) {
   const [order, setOrder] = useState<LibraryOrder>(
     saved?.order ?? "recommended",
   );
+  const [bookmarksOnly, setBookmarksOnly] = useState(saved?.bookmarks ?? false);
+  const bookmarks = useBookmarks();
+  // Count saved IDs in the whole catalog, not just the filtered cards.
+  const bookmarkedCount = labs.filter((lab) =>
+    bookmarks.includes(lab.id),
+  ).length;
   const pendingSave = useRef<{
     difficulty: string;
     search: string;
     completion: string;
     order: LibraryOrder;
+    bookmarks: boolean;
   } | null>(null);
   const flushSave = () => {
     if (!directory || !pendingSave.current) return;
@@ -177,6 +188,7 @@ function Library({ directory = false }: { directory?: boolean }) {
     nextSearch: string,
     nextCompletion: string,
     nextOrder: LibraryOrder = order,
+    nextBookmarks: boolean = bookmarksOnly,
   ) => {
     if (!directory) return;
     pendingSave.current = {
@@ -184,6 +196,7 @@ function Library({ directory = false }: { directory?: boolean }) {
       search: nextSearch,
       completion: nextCompletion,
       order: nextOrder,
+      bookmarks: nextBookmarks,
     };
     queueMicrotask(flushSave);
   };
@@ -215,17 +228,22 @@ function Library({ directory = false }: { directory?: boolean }) {
       (completionFilter === "All" || completionFilter === completion(l)) &&
       [l.title, l.concept, l.author.name, l.report].some((v) =>
         v.toLowerCase().includes(search.trim().toLowerCase()),
-      ),
+      ) &&
+      (!directory || !bookmarksOnly || bookmarks.includes(l.id)),
   );
   const resetFilters = () => {
     setSearch("");
     setDifficulty("All");
     setCompletionFilter("All");
-    saveFilters("All", "", "All");
+    setBookmarksOnly(false);
+    saveFilters("All", "", "All", order, false);
     searchRef.current?.focus();
   };
   const hasActiveFilters =
-    search.trim() !== "" || difficulty !== "All" || completionFilter !== "All";
+    search.trim() !== "" ||
+    difficulty !== "All" ||
+    completionFilter !== "All" ||
+    bookmarksOnly;
 
   // The catalog order is the default; the title order sorts the filtered list.
   const ordered = orderLabs(filtered, order);
@@ -282,6 +300,26 @@ function Library({ directory = false }: { directory?: boolean }) {
             {d}
           </button>
         ))}
+        {directory && (
+          <button
+            aria-pressed={bookmarksOnly}
+            aria-label="Bookmarks"
+            aria-describedby="bookmark-count"
+            onClick={() => {
+              setBookmarksOnly(!bookmarksOnly);
+              saveFilters(
+                difficulty,
+                search,
+                completionFilter,
+                order,
+                !bookmarksOnly,
+              );
+            }}
+          >
+            <Bookmark aria-hidden="true" />
+            Bookmarks <span id="bookmark-count">({bookmarkedCount})</span>
+          </button>
+        )}
         {directory && (
           <label>
             Completion{" "}
@@ -393,6 +431,21 @@ function Library({ directory = false }: { directory?: boolean }) {
               <p>{lab.report}</p>
               <div className={s.cardAction}>
                 <Count p={p} />
+                {directory && (
+                  <button
+                    className={s.bookmark}
+                    aria-pressed={bookmarks.includes(lab.id)}
+                    aria-label={"Bookmark: " + lab.title}
+                    onClick={() => toggleBookmark(lab.id)}
+                  >
+                    <Bookmark
+                      aria-hidden="true"
+                      fill={
+                        bookmarks.includes(lab.id) ? "currentColor" : "none"
+                      }
+                    />
+                  </button>
+                )}
                 <a
                   href={link(lab, target)}
                   aria-label={
@@ -487,7 +540,9 @@ function Debrief({ lab }: { lab: Lab }) {
                 <code>
                   {field?.format === "rupees" && expected !== undefined
                     ? "₹" + String(expected)
-                    : field?.format === "first" && expected === ""
+                    : field?.format === "text" && expected === ""
+                      ? "Empty"
+                      : field?.format === "first" && expected === ""
                       ? "No results"
                       : String(expected ?? "")}
                 </code>
@@ -554,7 +609,9 @@ function Contribute() {
         <code>/assign</code> on its own on an unassigned issue labeled{" "}
         <a href={repo + "/labels/self-assign"}>self-assign</a>. Wait for
         confirmation before starting. You can hold five open issues across both
-        programs. Post <code>/unassign</code> to free a slot.
+        programs. Open a linked pull request within five days or post a
+        progress update if you need more time. Post <code>/unassign</code> to
+        free a slot.
       </p>
       <h2>Inside a lab folder</h2>
       <p>

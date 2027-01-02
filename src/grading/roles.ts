@@ -115,7 +115,7 @@ export async function diagnose(
 export function expectation(lab: Lab, test: Assertion) {
   const field = lab.view.fields.find((f) => f.path === test.field);
   if (!field || !test.actions.length || test.value.length > 120) return;
-  if (field.format === "first") return test.value;
+  if (field.format === "first" || field.format === "text") return test.value;
   // A count is a whole number; other numeric fields may have decimals.
   const pattern = field.format === "count" ? /^\d+$/ : /^\d+(\.\d+)?$/;
   if (
@@ -131,6 +131,7 @@ export function hasInvalidExpected(lab: Lab, test: Assertion) {
     !field ||
     !test.actions.length ||
     field.format === "first" ||
+    field.format === "text" ||
     !test.value.trim().length
   )
     return false;
@@ -158,6 +159,7 @@ export function formatTesterValue(
 ) {
   const format = lab.view.fields.find((f) => f.path === fieldPath)?.format;
   if (format === "rupees") return "₹" + result;
+  if (format === "text" && result === "") return "Empty";
   return result === "" ? "No results" : JSON.stringify(result);
 }
 

@@ -1,0 +1,76 @@
+[
+  {
+    "id": "duplicate",
+    "title": "One result, two rows",
+    "actions": [
+      { "type": "search", "id": 1, "query": "dune" },
+      { "type": "deliver", "id": 1 }
+    ],
+    "expected": [
+      { "query": "dune", "latest": 1, "pending": [{ "id": 1, "query": "dune" }], "results": [] },
+      { "query": "dune", "latest": 1, "pending": [], "results": ["dune #1"] }
+    ],
+    "outcomes": {
+      "original": { "step": 2, "path": "results", "value": ["dune #1", "dune #1"] },
+      "dedupe-by-query": "pass"
+    }
+  },
+  {
+    "id": "control",
+    "title": "Nothing delivered yet",
+    "actions": [
+      { "type": "search", "id": 1, "query": "dune" },
+      { "type": "search", "id": 2, "query": "emma" },
+      { "type": "clear" }
+    ],
+    "expected": [
+      { "query": "dune", "latest": 1, "pending": [{ "id": 1, "query": "dune" }], "results": [] },
+      { "query": "emma", "latest": 2, "pending": [{ "id": 1, "query": "dune" }, { "id": 2, "query": "emma" }], "results": [] },
+      { "query": "", "latest": null, "pending": [{ "id": 1, "query": "dune" }, { "id": 2, "query": "emma" }], "results": [] }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "dedupe-by-query": "pass"
+    }
+  },
+ {
+  "id": "repeat",
+  "title": "Same search twice",
+  "actions": [
+    { "type": "search", "id": 1, "query": "dune" },
+    { "type": "deliver", "id": 1 },
+    { "type": "search", "id": 2, "query": "dune" },
+    { "type": "deliver", "id": 2 }
+  ],
+  "expected": [
+    { "query": "dune", "latest": 1, "pending": [{ "id": 1, "query": "dune" }], "results": [] },
+    { "query": "dune", "latest": 1, "pending": [], "results": ["dune #1"] },
+    { "query": "dune", "latest": 2, "pending": [{ "id": 2, "query": "dune" }], "results": ["dune #1"] },
+    { "query": "dune", "latest": 2, "pending": [], "results": ["dune #1", "dune #2"] }
+  ],
+  "outcomes": {
+    "original": { "step": 2, "path": "results", "value": ["dune #1", "dune #1"] },
+    "dedupe-by-query": { "step": 4, "path": "results", "value": ["dune #1"] }
+  }
+},
+ {
+  "id": "late",
+  "title": "Older search delivered last",
+  "actions": [
+    { "type": "search", "id": 1, "query": "dune" },
+    { "type": "search", "id": 2, "query": "emma" },
+    { "type": "deliver", "id": 2 },
+    { "type": "deliver", "id": 1 }
+  ],
+  "expected": [
+    { "query": "dune", "latest": 1, "pending": [{ "id": 1, "query": "dune" }], "results": [] },
+    { "query": "emma", "latest": 2, "pending": [{ "id": 1, "query": "dune" }, { "id": 2, "query": "emma" }], "results": [] },
+    { "query": "emma", "latest": 2, "pending": [{ "id": 1, "query": "dune" }], "results": ["emma #2"] },
+    { "query": "emma", "latest": 2, "pending": [], "results": ["emma #2"] }
+  ],
+  "outcomes": {
+    "original": { "step": 3, "path": "results", "value": ["emma #2", "emma #2"] },
+    "dedupe-by-query": { "step": 4, "path": "results", "value": ["emma #2", "dune #1"] }
+  }
+}
+]
