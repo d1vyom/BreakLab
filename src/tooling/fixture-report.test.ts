@@ -308,6 +308,72 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
   });
 });
 
+test("summary appends fixture action counts and the lab total to the text report", async () => {
+  const whole = await report(coupon.id);
+  const { status, output } = await report(coupon.id, undefined, {
+    summary: true,
+  });
+  expect(status).toBe(0);
+  expect(output).toBe(`${whole.output}
+
+Fixture lengths (actions):
+- boundary: 3
+- below: 2
+- twice: 4
+- invalid: 5
+- change: 5
+- empty: 2
+- recovery: 5
+- Total: 26`);
+});
+
+test("summary adds fixture lengths to json without changing the other fields", async () => {
+  const base = JSON.parse(
+    (
+      await report(coupon.id, undefined, {
+        format: "json",
+      })
+    ).output,
+  );
+  const { status, output } = await report(coupon.id, undefined, {
+    format: "json",
+    summary: true,
+  });
+  expect(status).toBe(0);
+  expect(JSON.parse(output)).toEqual({
+    ...base,
+    fixtureLengths: {
+      boundary: 3,
+      below: 2,
+      twice: 4,
+      invalid: 5,
+      change: 5,
+      empty: 2,
+      recovery: 5,
+    },
+    totalActions: 26,
+  });
+});
+
+test("summary keeps the whole-lab lengths when a fixture filter focuses the report", async () => {
+  const { status, output } = await report(coupon.id, undefined, {
+    fixture: "below",
+    summary: true,
+  });
+  expect(status).toBe(0);
+  expect(output).toMatch(/^below {3}\| pass +\| pass +\| fail: 2 \| pass$/m);
+  expect(output).not.toContain("boundary | fail: 3");
+  expect(output).toContain(`Fixture lengths (actions):
+- boundary: 3
+- below: 2
+- twice: 4
+- invalid: 5
+- change: 5
+- empty: 2
+- recovery: 5
+- Total: 26`);
+});
+
 test("json format audits before emitting and keeps failures out of stdout", async () => {
   const lab = structuredClone(coupon);
   lab.candidates[0].source = lab.reference;
@@ -397,6 +463,37 @@ test("the CLI accepts --fixture in either position", () => {
   expect(bad.status).toBe(1);
   expect(bad.stdout).toBe("");
   expect(bad.stderr).toContain('Unknown fixture "nope"');
+});
+
+test("the CLI supports --summary in either position for text and JSON output", () => {
+  const after = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--summary"],
+    { encoding: "utf8" },
+  );
+  expect(after.status).toBe(0);
+  expect(after.stderr).toBe("");
+  expect(after.stdout).toContain("Fixture lengths (actions):");
+  expect(after.stdout).toContain("- Total: 26");
+
+  const before = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--summary", coupon.id],
+    { encoding: "utf8" },
+  );
+  expect(before.status).toBe(0);
+  expect(before.stdout).toBe(after.stdout);
+
+  const json = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", "--summary", "--json", coupon.id],
+    { encoding: "utf8" },
+  );
+  expect(json.status).toBe(0);
+  expect(json.stderr).toBe("");
+  const parsed = JSON.parse(json.stdout);
+  expect(parsed.fixtureLengths.boundary).toBe(3);
+  expect(parsed.totalActions).toBe(26);
 });
 
 test("the CLI supports --json in either position and rejects unknown flags", () => {

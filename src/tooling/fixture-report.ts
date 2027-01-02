@@ -48,6 +48,7 @@ export interface ReportOptions {
   format?: ReportFormat;
   details?: boolean;
   fixture?: string;
+  summary?: boolean;
   controls?: boolean;
 }
 
@@ -61,6 +62,8 @@ export interface FixtureReportJson {
   }[];
   distinguishingFixtures: Record<string, string[]>;
   identicalPatternGroups: string[][];
+  fixtureLengths?: Record<string, number>;
+  totalActions?: number;
   /** Only with the controls option. */
   unusedControls?: string[];
 }
@@ -134,7 +137,24 @@ function summarize(lab: Lab, only?: string) {
   };
 }
 
-function formatJson(lab: Lab, only?: string): FixtureReportJson {
+function fixtureLengths(lab: Lab): {
+  fixtureLengths: Record<string, number>;
+  totalActions: number;
+} {
+  const lengths = lab.fixtures.map(
+    ({ id, actions }) => [id, actions.length] as const,
+  );
+  return {
+    fixtureLengths: Object.fromEntries(lengths),
+    totalActions: lengths.reduce((total, [, length]) => total + length, 0),
+  };
+}
+
+function formatJson(
+  lab: Lab,
+  only?: string,
+  summary = false,
+): FixtureReportJson {
   const { variants, fixtures, distinctions, identicalPatternGroups } =
     summarize(lab, only);
 
@@ -160,10 +180,16 @@ function formatJson(lab: Lab, only?: string): FixtureReportJson {
       distinctions.map(({ patch, ids }) => [patch, ids]),
     ),
     identicalPatternGroups,
+    ...(summary ? fixtureLengths(lab) : {}),
   };
 }
 
-function format(lab: Lab, only?: string, markdown = false) {
+function format(
+  lab: Lab,
+  only?: string,
+  markdown = false,
+  summary = false,
+) {
   const escape = markdown ? escapeMarkdown : (value: string) => value;
   const { variants, fixtures, distinctions, identicalPatternGroups } =
     summarize(lab, only);
@@ -179,7 +205,7 @@ function format(lab: Lab, only?: string, markdown = false) {
       `- ${list.format(ids.map(escape))} share the same pattern across all variants.`,
   );
 
-  return [
+  const lines = [
     `Lab: ${escape(lab.id)}`,
     "",
     "Expected verdicts:",
@@ -197,7 +223,19 @@ function format(lab: Lab, only?: string, markdown = false) {
     "",
     "Informational (identical pass/fail patterns):",
     ...(notes.length ? notes : ["- none"]),
-  ].join("\n");
+  ];
+
+  if (summary) {
+    const { fixtureLengths: lengths, totalActions } = fixtureLengths(lab);
+    lines.push(
+      "",
+      "Fixture lengths (actions):",
+      ...lab.fixtures.map(({ id }) => `- ${escape(id)}: ${lengths[id]}`),
+      `- Total: ${totalActions}`,
+    );
+  }
+
+  return lines.join("\n");
 }
 
 export async function report(
@@ -230,7 +268,7 @@ export async function report(
         status: 0,
         output: JSON.stringify(
           {
-            ...formatJson(lab, only),
+            ...formatJson(lab, only, options.summary),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
           },
           null,
@@ -259,7 +297,10 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${diagnostic}` };
+    return {
+      status: 0,
+      output: `${format(lab, only, markdown, options.summary)}${unusedSection}${diagnostic}`,
+    };
   } catch (error) {
     return {
       status: 1,
