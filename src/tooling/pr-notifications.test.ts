@@ -92,6 +92,62 @@ describe("failed pull request checks", () => {
     );
   });
 
+  it("ignores an unlinked stale fork run when the PR branch moved to a newer commit", async () => {
+    const staleRun = {
+      ...run,
+      pull_requests: [],
+      head_sha: "old-head",
+    };
+    const { api, get, comment } = setup();
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith("actions/workflows/10/runs?")) {
+        return { workflow_runs: [staleRun] };
+      }
+      if (path.startsWith("pulls?")) {
+        return [pr];
+      }
+      if (path === "pulls/42") {
+        return pr;
+      }
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    await notify("workflow_run", { workflow_run: staleRun }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+
+    // Even if the branch list still held the old SHA, re-fetching pulls/42 rejects the moved head.
+    const movedRun = { ...run, pull_requests: [], head_sha: "old-head" };
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith("actions/workflows/10/runs?")) {
+        return { workflow_runs: [movedRun] };
+      }
+      if (path.startsWith("pulls?")) {
+        return [{ ...pr, head: { ...head, sha: "old-head" } }];
+      }
+      if (path === "pulls/42") {
+        return pr;
+      }
+      if (path.startsWith("issues/42/comments?")) return [];
+      throw Error("Unexpected read: " + path);
+    });
+    await notify("workflow_run", { workflow_run: movedRun }, api, merged);
+    expect(comment).not.toHaveBeenCalled();
+
+    // Control: a run matching the current head on the same fork branch notifies the author.
+    const fresh = setup();
+    await notify(
+      "workflow_run",
+      { workflow_run: { ...run, pull_requests: [] } },
+      fresh.api,
+      merged,
+    );
+    expect(fresh.comment).toHaveBeenCalledOnce();
+    expect(fresh.comment).toHaveBeenCalledWith(
+      42,
+      expect.stringContaining("@learner CI checks"),
+    );
+  });
+
   it.each(["success", "cancelled", "action_required"])(
     "ignores a %s run",
     async (conclusion) => {
