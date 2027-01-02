@@ -1479,6 +1479,7 @@ for (const destination of ["Library", "browser Back"] as const) {
     await page.goto("/#/lab/coupon-boundary/developer");
     await button(page, "Plain text").click();
     await page.getByLabel("JavaScript draft").fill(otherSource);
+    await expect.poll(async () => (await saved("coupon-boundary"))?.source).toBe(otherSource);
     await page.getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: "Labs", exact: true }).click();
     const otherBefore = await saved("coupon-boundary");
@@ -1504,7 +1505,7 @@ for (const destination of ["Library", "browser Back"] as const) {
       await page.goBack();
     }
     await expect(page).toHaveURL(/#\/labs$/);
-    expect((await saved("vanishing-cart")).source).toBe(source);
+    await expect.poll(async () => (await saved("vanishing-cart"))?.source).toBe(source);
     await page.evaluate(() => { location.hash = "/lab/vanishing-cart/developer"; });
     await expect(page.getByLabel("JavaScript draft")).toBeVisible();
     await expect(page.getByLabel("JavaScript draft")).toHaveValue(source);
