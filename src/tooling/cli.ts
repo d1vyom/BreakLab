@@ -10,11 +10,12 @@ function parseArgs(args: string[]): {
   pairs: boolean;
   titles: boolean;
   groupFailures: boolean;
+  notes: boolean;
   format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] | --list";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] [--notes] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--group-failures] [--notes] | --list";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
@@ -22,6 +23,7 @@ function parseArgs(args: string[]): {
   let pairs = false;
   let titles = false;
   let groupFailures = false;
+  let notes = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -44,6 +46,7 @@ function parseArgs(args: string[]): {
     else if (arg === "--pairs") pairs = true;
     else if (arg === "--titles") titles = true;
     else if (arg === "--group-failures") groupFailures = true;
+    else if (arg === "--notes") notes = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture" || arg.startsWith("--fixture=")) {
       if (fixture !== undefined)
@@ -62,7 +65,9 @@ function parseArgs(args: string[]): {
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
     throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
-  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles, groupFailures };
+  if (notes && format !== "markdown")
+    throw new Error(`--notes needs --format markdown. ${usage}`);
+  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles, groupFailures, notes };
 }
 
 try {

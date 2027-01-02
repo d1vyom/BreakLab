@@ -801,6 +801,14 @@ npm run --silent report -- coupon-boundary --format markdown
 npm run --silent report -- coupon-boundary --format markdown --fixture below
 ```
 
+Add `--notes` to this format to put the `pitfall` of every patch under the table.
+It has its own heading, because these are the author's words and the audit does not
+check them:
+
+```sh
+npm run --silent report -- coupon-boundary --format markdown --notes
+```
+
 The Markdown format also works with `--folder <path>`, which audits the whole
 external lab.
 

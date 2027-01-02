@@ -52,6 +52,8 @@ export interface ReportOptions {
   pairs?: boolean;
   titles?: boolean;
   groupFailures?: boolean;
+  /** Adds the pitfall of every patch. Only for the Markdown format. */
+  notes?: boolean;
 }
 
 export interface FailurePathGroup {
@@ -441,9 +443,22 @@ export async function report(
     const failureSection = failurePaths
       ? formatFailurePaths(failurePaths, markdown)
       : "";
+    // Written by the author, unlike everything above it, which the audit checked.
+    const notes =
+      markdown && options.notes
+        ? [
+            "",
+            "",
+            "Author notes (from candidates.json, not checked by the audit):",
+            ...lab.candidates.map(
+              ({ id, pitfall }) =>
+                `- ${escapeMarkdown(id)}: ${escapeMarkdown(pitfall)}`,
+            ),
+          ].join("\n")
+        : "";
     return {
       status: 0,
-      output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${titlesSection}${failureSection}${diagnostic}`,
+      output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${titlesSection}${failureSection}${diagnostic}${notes}`,
     };
   } catch (error) {
     return {
