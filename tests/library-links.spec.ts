@@ -252,6 +252,11 @@ async function completeVisited(page: Page) {
       action: { type: "add", sku: "notebook" },
       value: "19",
     },
+    "mixed-cart-clear": { 
+      field: "cart.pencil", 
+      action: { type: "clear" }, 
+      value: "0" 
+    },
 
   };
   await page.evaluate((saved) => {

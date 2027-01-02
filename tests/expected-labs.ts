@@ -14,6 +14,7 @@ export const labs = {
   "receipt-reset-basket": "Apply resets the basket",
   "search-count-duplicate": "Duplicate search result",
   "cart-spill": "The spilled item",
+  "mixed-cart-clear": "One line survives Clear",
 };
 
 export const labCount = Object.keys(labs).length;
