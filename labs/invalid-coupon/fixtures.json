@@ -295,5 +295,56 @@
       },
       "reject-all": "pass"
     }
+  },
+  {
+    "id": "invalid-threshold-crossing",
+    "title": "INVALID selected at ₹500 before increasing to ₹501",
+    "actions": [
+      {
+        "type": "subtotal",
+        "value": 50000
+      },
+      {
+        "type": "code",
+        "value": "INVALID"
+      },
+      {
+        "type": "subtotal",
+        "value": 50100
+      },
+      {
+        "type": "apply"
+      }
+    ],
+    "expected": [
+      {
+        "subtotal": 50000,
+        "code": "",
+        "discount": 0
+      },
+      {
+        "subtotal": 50000,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      },
+      {
+        "subtotal": 50100,
+        "code": "INVALID",
+        "discount": 0
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "discount",
+        "value": 5010
+      },
+      "reject-all": "pass"
+    }
   }
 ]

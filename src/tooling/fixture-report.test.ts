@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report } from "./fixture-report";
+import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -744,6 +744,43 @@ test("the CLI accepts --controls", () => {
   );
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(unusedHeading);
+});
+
+test("text and json keep nonalphabetical fixture and patch declaration order", async () => {
+  const [lower, strict] = coupon.candidates;
+  const [boundary, below] = coupon.fixtures;
+  // Both lists are declared in reverse alphabetical order.
+  const patches = [strict, lower];
+  const fixtures = [boundary, below];
+  const lab = { ...coupon, id: "ordering", candidates: patches, fixtures };
+  const variants = ["original", "reference", "strict", "lower"];
+
+  const text = await report(lab.id, [lab]);
+  expect(text.status).toBe(0);
+  expect(text.output).toContain(`Expected verdicts:
+- strict: Approve
+- lower: Request changes
+
+Fixture  | original | reference | strict | lower
+---------|----------|-----------|--------|--------
+boundary | fail: 3  | pass      | pass   | pass
+below    | pass     | pass      | pass   | fail: 2
+
+Distinguishing fixtures (vs. reference):
+- strict: none
+- lower: below`);
+
+  const json = await report(lab.id, [lab], { format: "json" });
+  expect(json.status).toBe(0);
+  const parsed: FixtureReportJson = JSON.parse(json.output);
+  expect(parsed.variants).toEqual(variants);
+  expect(parsed.fixtures.map(({ id }) => id)).toEqual(["boundary", "below"]);
+  for (const { results } of parsed.fixtures) {
+    expect(Object.keys(results)).toEqual(variants);
+  }
+  expect(Object.keys(parsed.expectedVerdicts)).toEqual(["strict", "lower"]);
+  expect(Object.keys(parsed.distinguishingFixtures)).toEqual(["strict", "lower"]);
+  expect(parsed.expectedVerdicts).toEqual({ strict: "approve", lower: "request-changes" });
 });
 
 function snapshotFolder(dir: string): Record<string, string> {

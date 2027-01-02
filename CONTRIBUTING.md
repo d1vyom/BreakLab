@@ -169,6 +169,29 @@ the `-dev` suffix if present), on the failing commit. Find the generated
 `trace.zip` under `test-results/` and open it using the command above.
 Report the local result honestly if the failure does not reproduce.
 
+### Why a failed check may have no bot comment
+
+The PR notification workflow reacts to new completion events from the
+Checks workflow. It can notify the author when the current pull request
+run fails or times out.
+
+Failures completed before the notification workflow was introduced are
+not replayed automatically. An older failed check can therefore remain
+visible without a corresponding bot comment.
+
+Cancelled runs do not trigger CI failure notifications. Superseded runs,
+outdated attempts and runs that no longer match the open PR's head are
+ignored. CI failure comments are also deduplicated per head commit.
+
+Always inspect the pull request's Checks tab directly. Open the affected
+job to review its conclusion and logs, even if the bot has not commented.
+Reproduce genuine failures locally where possible and request maintainer
+assistance if a workflow needs to be rerun.
+
+See the [notification workflow](.github/workflows/pr-notifications.yml)
+and [notification smoke test](https://github.com/d1vyom/BreakLab/pull/390#issuecomment-8280625501)
+for the implemented behavior.
+
 ## Author a lesson
 
 For definitions of trace, fixture, and accepted case, see the [glossary](FAQ.md#glossary).
