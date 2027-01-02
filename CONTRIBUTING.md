@@ -609,11 +609,19 @@ git archive --prefix=before/ origin/main:labs/coupon-boundary | tar -x
 npm run compare-labs -- before labs/coupon-boundary
 ```
 
+If both revisions are commits, branches or tags, you can name them instead. This reads the files from Git, so you need no extra folder and your working tree, staged changes and current branch stay as they are:
+
+```sh
+npm run compare-labs -- --refs origin/main my-branch coupon-boundary
+```
+
+Changes that you have not committed are not part of this comparison. Use the folders for those.
+
 The first part of the report lists changes that saved answers, traces, tests, drafts or reviews can depend on: the initial state, actions, fields, fixtures, patches, source files, causes, reasons and target. The second part lists wording, labels, credits and order. Add `--json` for the same report as data.
 
 Add `--sections` to also list every evidence section with its number of changes, so a reviewer can see which ones were compared and are unchanged.
 
-The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+The command only reads the two revisions. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. If you made a `before` folder, delete it when you are done.
 
 For behavior changes, first agree on the expected result and write a regression test. Watch it fail for the intended reason, make the smallest repair, then refactor and run [all checks](README.md#check-your-changes). Play all four roles from direct links and check the debrief. Verify keyboard navigation and a narrow viewport for UI work.
 
