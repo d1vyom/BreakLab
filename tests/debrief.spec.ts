@@ -493,6 +493,100 @@ async function openCompletedCartDebrief(page: Page) {
   await page.goto(cart + "debrief");
 }
 
+test("a completed Debrief removes its bookmark without changing evidence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCompletedCartDebrief(page);
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const filter = library.getByRole("button", {
+    name: "Bookmarks",
+    exact: true,
+  });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await filter.click();
+  await expect(library.getByRole("article")).toHaveCount(2);
+  await library
+    .getByRole("link", { name: "Debrief: Vanishing cart", exact: true })
+    .click();
+
+  const debrief = await expectCartDebrief(page);
+  const toggle = debrief.getByRole("button", {
+    name: "Bookmark: Vanishing cart",
+    exact: true,
+  });
+  const credits = debrief.getByRole("region", { name: "Credits" });
+  const progress = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("breaklab:v1:"))
+        .sort()
+        .map((key) => [key, localStorage.getItem(key)]),
+    );
+  const before = await progress();
+  const creditText = await credits.innerText();
+  await expect(debrief.getByText("4 of 4 roles complete")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toBeFocused();
+
+  // A bookmark is independent of accepted evidence, credits and completion.
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  await expect(debrief.getByText("4 of 4 roles complete")).toBeVisible();
+  expect(await progress()).toEqual(before);
+  await expect(
+    debrief
+      .getByRole("navigation", { name: "Vanishing cart roles" })
+      .getByRole("link", { name: /completed/ }),
+  ).toHaveCount(4);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  expect(await progress()).toEqual(before);
+  // Screen-only controls stay out of the printable lesson.
+  await page.emulateMedia({ media: "print" });
+  await expect(toggle).toBeHidden();
+  await expectCartDebrief(page);
+  await expect(credits).toHaveText(creditText);
+  await page.emulateMedia({ media: "screen" });
+  await expect(toggle).toBeVisible();
+
+  // The same toggle can restore the bookmark; only the chosen lab changes.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goBack();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByRole("article")).toHaveCount(1);
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(bookmark("Vanishing cart")).toHaveCount(0);
+  await page.reload();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(library.getByRole("article")).toHaveCount(1);
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["coupon-boundary"]));
+  expect(await progress()).toEqual(before);
+});
+
 test("completed Debrief prints the lesson, not the interactive controls", async ({
   page,
 }) => {
