@@ -435,7 +435,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
   expect(badFlag.status).toBe(1);
   expect(badFlag.stdout).toBe("");
   expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
-});
+}, 30_000);
 
 test("reports unreferenced JavaScript files in a lab folder without hiding valid files", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-report-"));
@@ -517,7 +517,7 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {

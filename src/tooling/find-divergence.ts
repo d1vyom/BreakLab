@@ -8,6 +8,7 @@ import {
   validateState,
   type Lab,
 } from "../content";
+import { parseImportedCase } from "../grading/exportCase";
 import { firstDiff, formatAtPath } from "../grading/roles";
 import {
   EngineError,
@@ -23,10 +24,11 @@ const limits = {
 const MAX_SHOWN = 5;
 const MAX_VALUE_LENGTH = 120;
 
-const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--steps <n>] [--traces <n>] [--json]
+const usage = `Usage: npm run find-divergence -- <lab-id> [--patch <id>] [--steps <n>] [--traces <n>] [--json | --export-trace <n>]
   --patch   search only this approved patch (default: every approved patch)
   --steps   longest trace to try, 1 to ${limits.steps.max} (default ${limits.steps.initial})
-  --traces  most traces to try for each patch, 1 to ${limits.traces.max} (default ${limits.traces.initial})`;
+  --traces  most traces to try for each patch, 1 to ${limits.traces.max} (default ${limits.traces.initial})
+  --export-trace  export the nth divergence (1-based) of --patch as Tester import JSON`;
 
 export interface Divergence {
   /**
@@ -245,6 +247,7 @@ export async function run(args: string[], labs = catalog): Promise<string> {
   let only: string | undefined;
   let budget: DivergenceReport["limits"];
   let json: boolean | undefined;
+  let exportTrace: number | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
@@ -254,12 +257,23 @@ export async function run(args: string[], labs = catalog): Promise<string> {
         steps: { type: "string" },
         traces: { type: "string" },
         json: { type: "boolean" },
+        "export-trace": { type: "string" },
       },
     });
     if (positionals.length !== 1) throw new Error("Name one lab.");
     id = positionals[0];
     only = values.patch;
     json = values.json;
+    if (values["export-trace"] !== undefined) {
+      if (only === undefined)
+        throw new Error("--export-trace requires --patch.");
+      if (json)
+        throw new Error("--export-trace cannot be combined with --json.");
+      const raw = values["export-trace"];
+      exportTrace = /^\d+$/.test(raw) ? Number(raw) : 0;
+      if (!Number.isSafeInteger(exportTrace) || exportTrace < 1)
+        throw new Error("--export-trace needs a positive whole number.");
+    }
     budget = {
       steps: whole("steps", values.steps),
       traces: whole("traces", values.traces),
@@ -273,5 +287,18 @@ export async function run(args: string[], labs = catalog): Promise<string> {
       `Unknown lab "${id}". Choose from ${labs.map((entry) => entry.id).join(", ")}.`,
     );
   const report = await findDivergences(lab, budget, only);
+  if (exportTrace !== undefined) {
+    const { divergences } = report.patches[0];
+    const selected = divergences[exportTrace - 1];
+    if (selected === undefined)
+      throw new Error(
+        `Patch "${only}" has ${divergences.length} divergence(s) within this budget; cannot export trace ${exportTrace}.`,
+      );
+    const output = JSON.stringify({ actions: selected.actions }, null, 2);
+    // The Tester accepts action-only JSON. Validate with its actual importer
+    // rather than exporting an assertion or an unearned fixture verdict.
+    parseImportedCase(lab, output);
+    return output;
+  }
   return json ? JSON.stringify(report, null, 2) : format(report);
 }
