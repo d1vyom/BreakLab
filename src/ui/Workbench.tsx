@@ -105,6 +105,7 @@ export function Workbench({
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
+  const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -890,18 +891,25 @@ export function Workbench({
                   Restore original
                 </button>
                 {checkpoint && checkpoint !== p.source && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (restoreCheckpoint() !== null) {
-                        setResults([]);
-                        setRows([]);
-                        void runSuite();
-                      }
-                    }}
-                  >
-                    Restore checkpoint
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      aria-describedby={checkpointHelpId}
+                      onClick={() => {
+                        if (restoreCheckpoint() !== null) {
+                          setResults([]);
+                          setRows([]);
+                          void runSuite();
+                        }
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                    <small id={checkpointHelpId}>
+                      Restore checkpoint replaces your current draft with the
+                      saved one. Run checks again before relying on the result.
+                    </small>
+                  </>
                 )}
                 {staleDraft && (
                   <button
