@@ -12,11 +12,12 @@ import {
   actionLabel,
   controls,
   MAX_ACTIONS,
+  same,
   validateActions,
   type Lab,
 } from "../content";
 import { MAX_IMPORT_BYTES, parseImportedCase } from "../grading/exportCase";
-import type { Assertion } from "../grading/roles";
+import { expectation, type Assertion } from "../grading/roles";
 import type { Action } from "../runner/engine";
 import s from "./App.module.css";
 
@@ -37,6 +38,7 @@ const expectedHints: Partial<
 export function Steps({
   lab,
   test,
+  accepted,
   edit,
   copy,
   example,
@@ -46,6 +48,7 @@ export function Steps({
 }: {
   lab: Lab;
   test: Assertion;
+  accepted: Assertion | null;
   edit: (t: Assertion) => void;
   copy: Action[];
   example: Action[];
@@ -399,6 +402,33 @@ export function Steps({
         />
       </label>
       {hint && <small id={hintId}>{hint}</small>}
+      {accepted && !same(test, accepted) && (
+        <AcceptedTestSummary lab={lab} accepted={accepted} />
+      )}
     </>
+  );
+}
+
+function AcceptedTestSummary({ lab, accepted }: { lab: Lab; accepted: Assertion }) {
+  const field = lab.view.fields.find((item) => item.path === accepted.field);
+  const expected = expectation(lab, accepted);
+  const value = field?.format === "rupees" && expected !== undefined
+    ? `₹${String(expected)}`
+    : field?.format === "first" && expected === ""
+      ? "No results"
+      : String(expected ?? accepted.value);
+
+  return (
+    <details>
+      <summary>Accepted test (used by Developer)</summary>
+      <p>These read-only values are still used by Developer until you accept a new test.</p>
+      <ol className={s.steps} aria-label="Accepted regression test steps">
+        {accepted.actions.map((_, index) => (
+          <li key={index}>{index + 1}. {actionLabel(lab, accepted.actions, index)}</li>
+        ))}
+      </ol>
+      <p><strong>Selected field:</strong> {field?.label ?? accepted.field}</p>
+      <p><strong>Expected value:</strong> <code>{value}</code></p>
+    </details>
   );
 }
