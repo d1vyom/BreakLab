@@ -1,7 +1,12 @@
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { execute } from "../runner/engine";
-import { exportCase, MAX_IMPORT_BYTES, parseImportedCase } from "./exportCase";
+import {
+  exportCase,
+  exportOutline,
+  MAX_IMPORT_BYTES,
+  parseImportedCase,
+} from "./exportCase";
 
 const signal = new AbortController().signal;
 const search = catalog.find((l) => l.id === "stale-search")!;
@@ -29,6 +34,17 @@ test.each(["vanishing-cart", "stale-search"])(
     }
   },
 );
+
+test("the outline lists the file's actions without the checked step or value", async () => {
+  const { actions } = search.fixtures.find((f) => f.id === search.example)!;
+  const accepted = { actions, field: "results", value: "cat #2", event: 2 };
+  const outline = exportOutline(accepted);
+  const exported = await exportCase(search, accepted, signal, execute);
+
+  expect(outline).toEqual({ id: "exported-case", actions });
+  expect(Object.keys(exported)).toEqual(["id", "actions", "expected"]);
+  expect(exported.actions).toBe(outline.actions);
+});
 
 test("parseImportedCase rejects malformed, oversized, out-of-order, and wrong-lab payloads", () => {
   expect(() => parseImportedCase(search, "{bad")).toThrow("Could not parse JSON");

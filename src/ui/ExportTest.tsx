@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { Lab } from "../content";
-import { exportCase } from "../grading/exportCase";
-import type { Assertion } from "../grading/roles";
+import { actionLabel, type Lab } from "../content";
+import { exportCase, exportOutline } from "../grading/exportCase";
+import { eventOffset, type Assertion } from "../grading/roles";
 import s from "./App.module.css";
 
 export function ExportTest({
@@ -15,6 +15,9 @@ export function ExportTest({
     [error, setError] = useState("");
   const running = useRef<AbortController>(null);
   useEffect(() => () => running.current?.abort(), []);
+  const { actions } = exportOutline(accepted);
+  // The step the grader reads, also when the chosen one is past the trace.
+  const checked = eventOffset(actions, accepted.event);
 
   async function download() {
     const controller = new AbortController();
@@ -63,6 +66,26 @@ export function ExportTest({
           {error}
         </p>
       )}
+      <details className={s.printHidden}>
+        <summary>Preview the file’s actions</summary>
+        <ol className={s.steps} aria-label="Actions in the exported file">
+          {actions.map((_, i) => (
+            <li key={i}>
+              <span>
+                {i + 1}. {actionLabel(lab, actions, i)}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p>
+          <small>
+            Your test checks after{" "}
+            {accepted.event === undefined ? "the last step, " : "step "}
+            {checked + 1}: {actionLabel(lab, actions, checked)}. The file does
+            not record this choice or your expected value.
+          </small>
+        </p>
+      </details>
     </>
   );
 }
