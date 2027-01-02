@@ -408,6 +408,12 @@ export function Workbench({
   function jump(id: string) {
     document.getElementById(id)?.focus();
   }
+  function jumpToSelectedEvidence() {
+    if (!p.event || !rows[p.event - 1]) return;
+    const target = document.getElementById(`evidence-event-${p.event}`);
+    target?.scrollIntoView({ block: "nearest" });
+    target?.focus();
+  }
   return (
     <>
       <div className={s.bar}>
@@ -560,6 +566,15 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  <div className={s.actions}>
+                    <button
+                      type="button"
+                      disabled={busy || restoringPreview || !p.event || !rows[p.event - 1]}
+                      onClick={jumpToSelectedEvidence}
+                    >
+                      Jump to selected evidence event
+                    </button>
+                  </div>
                   <label>
                     Likely cause
                     <select
