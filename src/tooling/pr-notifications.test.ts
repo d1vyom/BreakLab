@@ -179,6 +179,18 @@ describe("pull request conflicts", () => {
     );
   });
 
+  it("stops when the PR closes while mergeability is pending", async () => {
+    const { api, get, comment } = setup();
+    get
+      .mockResolvedValueOnce({ ...pr, mergeable: null })
+      .mockResolvedValueOnce({ ...pr, state: "closed", mergeable: false });
+
+    await notify("pull_request_target", { number: 42 }, api, merged);
+
+    expect(get.mock.calls).toEqual([["pulls/42"], ["pulls/42"]]);
+    expect(comment).not.toHaveBeenCalled();
+  });
+
   it("also checks open PRs when the base branch changes", async () => {
     const { api, get, comment } = setup();
     get
