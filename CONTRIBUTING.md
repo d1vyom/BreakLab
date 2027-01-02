@@ -40,6 +40,15 @@ A maintainer can manually assign a contributor to an issue without the contribut
 
 Start with one issue you can take through review. Assignments depend on issue availability and maintainer review capacity. Ask for help on the issue thread with the step that blocked you or open a draft PR for early feedback. The maintainer aims to respond within two working days. If you need to pause, leave a short handoff so someone else can continue.
 
+### From assignment to pull request
+
+After the bot confirms your assignment:
+
+- [ ] **Share your approach** on the issue thread (see [assignment rules](#pick-one-problem) and the bot's reply in [assign-issue.ts](src/tooling/assign-issue.ts)).
+- [ ] **Set up your workspace** by forking the repository and cloning your fork (or adding it as a push remote), following [local setup](README.md#run-locally), and branching from current upstream `main`.
+- [ ] **Verify your changes** using the checks in [Check your changes](README.md#check-your-changes) (for labs, also see [Validate and submit](#validate-and-submit)).
+- [ ] **Open a focused PR** to `d1vyom/BreakLab:main` using the [PR template](.github/PULL_REQUEST_TEMPLATE.md), linking the issue and recording your test results.
+
 ## Update your fork and resolve conflicts
 
 If your pull request has merge conflicts, resolve them locally on the branch
