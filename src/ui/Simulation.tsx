@@ -195,18 +195,22 @@ export function Evidence({
   lab,
   actions,
   rows,
+  viewingStep = null,
 }: {
   lab: Lab;
   actions: Action[];
   rows: State[];
+  viewingStep?: number | null;
 }) {
+  const isViewingHistory = viewingStep !== null && viewingStep < rows.length;
   return rows.length ? (
     <ol className={s.events}>
       {rows.map((row, i) => {
         const before = observe(lab, rows[i - 1] ?? lab.view.initial),
           after = observe(lab, row);
+        const isSelected = isViewingHistory && viewingStep === i + 1;
         return (
-          <li key={i}>
+          <li key={i} aria-current={isSelected ? "step" : undefined}>
             <b>
               {i + 1}. {actionLabel(lab, actions, i)}
             </b>

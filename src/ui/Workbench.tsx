@@ -1017,7 +1017,12 @@ export function Workbench({
           {restoringPreview ? (
             <p>Events will appear after replay.</p>
           ) : (
-            <Evidence lab={lab} actions={trace} rows={rows} />
+            <Evidence
+              lab={lab}
+              actions={trace}
+              rows={rows}
+              viewingStep={viewingStep}
+            />
           )}
         </section>
       </div>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { catalog, observe, validateLab, type Lab } from "../content";
-import { Simulation, SnapshotControls } from "./Simulation";
+import { Evidence, Simulation, SnapshotControls } from "./Simulation";
 
 afterEach(cleanup);
 
@@ -127,4 +127,63 @@ test("snapshot controls step through recorded search states read-only and return
   for (let i = 0; i < 4; i++) fireEvent.click(prev);
   expect(screen.getByText("Viewing initial state")).toBeTruthy();
   expect(prev.disabled).toBe(true);
+});
+
+test("indicates the selected historical snapshot in the evidence list", () => {
+  const search = catalog.find((l) => l.id === "stale-search")!;
+  const fixture = search.fixtures.find((f) => f.id === "normal")!;
+
+  function Harness() {
+    const [viewingStep, setViewingStep] = useState<number | null>(null);
+    return (
+      <>
+        <SnapshotControls
+          total={fixture.expected.length}
+          viewingStep={viewingStep}
+          busy={false}
+          onSelect={setViewingStep}
+        />
+        <Evidence
+          lab={search}
+          actions={fixture.actions}
+          rows={fixture.expected}
+          viewingStep={viewingStep}
+        />
+      </>
+    );
+  }
+
+  render(<Harness />);
+  const prev = screen.getByRole("button", { name: "Previous snapshot" });
+  const next = screen.getByRole("button", { name: "Next snapshot" });
+  const list = screen.getByRole("list");
+  const rows = () => within(list).getAllByRole("listitem");
+  const currentIndices = () =>
+    rows()
+      .map((el, i) => (el.getAttribute("aria-current") === "step" ? i : -1))
+      .filter((i) => i !== -1);
+
+  // Live mode has no selected evidence row.
+  expect(currentIndices()).toEqual([]);
+
+  // Previous snapshot selects the corresponding historical step (step 3 -> index 2).
+  fireEvent.click(prev);
+  expect(currentIndices()).toEqual([2]);
+
+  // Previous again updates to step 2 -> index 1.
+  fireEvent.click(prev);
+  expect(currentIndices()).toEqual([1]);
+
+  // Next snapshot advances to step 3 -> index 2.
+  fireEvent.click(next);
+  expect(currentIndices()).toEqual([2]);
+
+  // Return to live clears the selection.
+  fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+  expect(currentIndices()).toEqual([]);
+
+  // Initial state (viewingStep === 0) selects no evidence row.
+  for (let i = 0; i < 4; i++) fireEvent.click(prev);
+  expect(screen.getByText("Viewing initial state")).toBeTruthy();
+  expect(currentIndices()).toEqual([]);
 });
