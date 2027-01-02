@@ -281,6 +281,10 @@ function saveRole(index: number) {
   );
 }
 
+function wrapRoleIndex(index: number) {
+  return (index + roles.length) % roles.length;
+}
+
 export function Hero() {
   const [index, setIndex] = useState(() => Math.max(savedRole(), 0));
   const select = (next: number) => {
@@ -302,8 +306,7 @@ export function Hero() {
   const role = roles[index];
   const profile = profiles[role];
   const picture = "/roles/" + role + ".webp";
-  const move = (delta: number) =>
-    select((index + delta + roles.length) % roles.length);
+  const move = (delta: number) => select(wrapRoleIndex(index + delta));
   return (
     <section className={h.hero}>
       <div className={h.intro}>
@@ -353,7 +356,7 @@ export function Hero() {
                     )[e.key];
                     if (dest === undefined) return;
                     e.preventDefault();
-                    const target = (dest + roles.length) % roles.length;
+                    const target = wrapRoleIndex(dest);
                     select(target);
                     document.getElementById("tab-" + roles[target])?.focus();
                   }}
@@ -362,7 +365,7 @@ export function Hero() {
                     <Icon />
                   </span>
                   <span>
-                    {name}
+                    <span id={"role-name-" + key}>{name}</span>
                     <small>{subtitle}</small>
                   </span>
                   {i === index && <ChevronRight className={h.chevron} />}
@@ -403,10 +406,18 @@ export function Hero() {
             fetchPriority="high"
           />
           <div>
-            <button aria-label="Previous role" onClick={() => move(-1)}>
+            <button
+              aria-label="Previous role"
+              aria-describedby={"role-name-" + roles[wrapRoleIndex(index - 1)]}
+              onClick={() => move(-1)}
+            >
               <ArrowLeft />
             </button>
-            <button aria-label="Next role" onClick={() => move(1)}>
+            <button
+              aria-label="Next role"
+              aria-describedby={"role-name-" + roles[wrapRoleIndex(index + 1)]}
+              onClick={() => move(1)}
+            >
               <ArrowRight />
             </button>
           </div>
