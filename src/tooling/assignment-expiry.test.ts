@@ -7,8 +7,10 @@ import {
   expireAssignments,
   formatSweepSummary,
   writeStepSummary,
+  type ClaimIssue,
   type ExpiryApi,
 } from "./assignment-expiry";
+import { handleAssignment } from "./assign-issue";
 
 const now = new Date("2027-01-06T10:00:00Z");
 const assigned = "2027-01-01T09:59:59Z";
@@ -130,6 +132,7 @@ describe("expiring idle self-assign claims", () => {
     await expect(expireAssignments(api, now)).resolves.toMatchObject({
       released: 1,
     });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 1 });
     expect(api.unassign).toHaveBeenCalledExactlyOnceWith(42, "Learner");
     expect(api.reply).toHaveBeenCalledOnce();
   });
@@ -142,6 +145,7 @@ describe("expiring idle self-assign claims", () => {
       released: 0,
       protected: 1,
     });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 0 });
     expect(api.unassign).not.toHaveBeenCalled();
     expect(api.reply).not.toHaveBeenCalled();
   });
@@ -374,6 +378,115 @@ describe("expiring idle self-assign claims", () => {
     api.unassign.mockResolvedValue(false);
     await expect(expireAssignments(api, now)).rejects.toThrow(/expiration/);
     expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it("uses only the latest confirmation marker after release and reclaim while preserving slot count", async () => {
+    let clock = Date.parse("2027-01-01T10:00:00Z");
+    const repoIssue: ClaimIssue = {
+      number: 77,
+      state: "open",
+      labels: [{ name: "self-assign" }],
+      assignees: [],
+    };
+    const comments: { body: string; user: { login: string }; created_at: string }[] = [];
+    const events: { event: string; assignee: { login: string }; created_at: string }[] = [];
+
+    const hasAssignee = (login: string) =>
+      repoIssue.assignees.some((a) => a.login.toLowerCase() === login.toLowerCase());
+
+    const assignApi: Parameters<typeof handleAssignment>[1] = {
+      async getIssue() {
+        return { ...repoIssue, assignees: [...repoIssue.assignees] };
+      },
+      async listAssigned(login) {
+        return hasAssignee(login) ? [{ number: repoIssue.number }] : [];
+      },
+      async assign(_number, login) {
+        if (!hasAssignee(login)) {
+          repoIssue.assignees.push({ login });
+          events.push({
+            event: "assigned",
+            assignee: { login },
+            created_at: new Date(clock).toISOString(),
+          });
+        }
+        return true;
+      },
+      async unassign(_number, login) {
+        repoIssue.assignees = repoIssue.assignees.filter(
+          (a) => a.login.toLowerCase() !== login.toLowerCase(),
+        );
+        events.push({
+          event: "unassigned",
+          assignee: { login },
+          created_at: new Date(clock).toISOString(),
+        });
+        return true;
+      },
+      async reply(_number, body) {
+        comments.push({
+          body,
+          user: bot,
+          created_at: new Date(clock + 1000).toISOString(),
+        });
+      },
+    };
+
+    const expiryApi: ExpiryApi = {
+      async listClaimableIssues() {
+        return [{ ...repoIssue, assignees: [...repoIssue.assignees] }];
+      },
+      async getIssue() {
+        return { ...repoIssue, assignees: [...repoIssue.assignees] };
+      },
+      async listComments() {
+        return [...comments];
+      },
+      async listEvents() {
+        return [...events];
+      },
+      async listLinkedPulls() {
+        return [];
+      },
+      unassign: assignApi.unassign,
+      reply: assignApi.reply,
+    };
+
+    const claimEvent = {
+      action: "created" as const,
+      issue: { number: 77 },
+      comment: { body: "/assign", user: { login: "Learner", type: "User" } },
+    };
+
+    // First claim at day 0 (slot count -> 1).
+    await handleAssignment(claimEvent, assignApi);
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Release after the full 5-day inactivity window (slot count -> 0).
+    clock = Date.parse("2027-01-06T10:00:01Z");
+    await expect(expireAssignments(expiryApi, new Date(clock))).resolves.toMatchObject({
+      released: 1,
+    });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([]);
+
+    // Reclaim the released issue on day 6 (slot count -> 1 again).
+    clock = Date.parse("2027-01-07T10:00:00Z");
+    await handleAssignment(claimEvent, assignApi);
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Old confirmation marker must not trigger release before the new 5-day window elapses.
+    const reclaimNotified = Date.parse("2027-01-07T10:00:01Z");
+    const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
+    await expect(
+      expireAssignments(expiryApi, new Date(reclaimNotified + fiveDaysMs - 1)),
+    ).resolves.toMatchObject({ insideWindow: 1, released: 0 });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([{ number: 77 }]);
+
+    // Exactly five days after the second confirmation, the reclaim expires cleanly.
+    await expect(
+      expireAssignments(expiryApi, new Date(reclaimNotified + fiveDaysMs)),
+    ).resolves.toMatchObject({ released: 1 });
+    expect(await assignApi.listAssigned("Learner", 1)).toEqual([]);
   });
 });
 
