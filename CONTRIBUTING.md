@@ -309,6 +309,21 @@ npm run find-divergence -- coupon-boundary --kind visible --kind failure
 
 This only changes what is shown. The search and its budget stay the same, and the report counts the findings of other kinds.
 
+To continue from a known legal setup, supply a local JSON file with an action
+array or an object containing `actions` (such as a Tester export):
+
+```sh
+npm run find-divergence -- coupon-boundary --prefix setup.json --steps 6 --traces 1000
+```
+
+The prefix must contain at least one action and fit within both budgets. Its
+actions count toward the total step and trace limits for each patch; the report
+records the requested prefix and includes its actions in continuations. If a
+patch already differs or fails within the prefix, the report stops at that
+first difference rather than hiding it or exploring beyond it. Invalid,
+out-of-order or oversized prefixes are rejected before starting the engine.
+Without `--prefix`, the command behaves as before.
+
 To try a reported divergence in Tester, use the same patch and search budget with
 `--export-trace N`, where `N` is its one-based position in that patch's
 divergences (use `--json` to see the full list). For example, if the first
