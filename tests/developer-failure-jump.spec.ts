@@ -84,6 +84,34 @@ test("jump to the first failing check opens it without taking focus", async ({
   );
   await expect(credit).toHaveText(creditBefore);
 
+  await button(page, "Restart simulation").click();
+  await expect(
+    app.getByRole("group", { name: "Developer test preview" }),
+  ).toHaveCount(0);
+  await expect(button(page, "Add notebook")).toBeEnabled();
+
+  const throwsOnReload = `function step(state, action) {
+    if (action.type === "reload") throw new Error("Preview-only failure");
+    return state;
+  }`;
+  await draft(page, throwsOnReload);
+  await button(page, "Preview Two notebooks through step 3").click();
+  await expect(app.getByRole("alert")).toContainText(
+    "Preview failed: Step 3",
+  );
+  await expect(button(page, "Retry preview")).toBeVisible();
+
+  const controlCase = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: /^Pass · Add and clear · Step 2/ }) });
+  await controlCase.locator("summary").click();
+  await button(page, "Preview Add and clear through step 2").click();
+  await expect(
+    app.getByRole("group", { name: "Developer test preview" }),
+  ).toContainText("Add and clear through step 2: Clear cart");
+  await expect(app.getByRole("alert")).toHaveCount(0);
+  await expect(button(page, "Retry preview")).toHaveCount(0);
+
   // A rerun where everything passes removes the jump.
   await draft(page, reference);
   await button(page, "Run checks").click();

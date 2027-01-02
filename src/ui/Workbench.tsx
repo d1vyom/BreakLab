@@ -117,6 +117,8 @@ export function Workbench({
   const [outcome, setOutcome] = useState<Verdict>(),
     [fixture, setFixture] = useState("");
   const [retry, setRetry] = useState<() => void>();
+  const [previewError, setPreviewError] = useState<string>();
+  const [previewRetry, setPreviewRetry] = useState<() => void>();
   const [expectedInvalid, setExpectedInvalid] = useState(false),
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
@@ -201,8 +203,8 @@ export function Workbench({
   const activeCasePreview =
     casePreview?.source === p.source ? casePreview : null;
   // Until replay succeeds, trace-based controls would contradict the initial state.
-  const restoringPreview =
-    !activeCasePreview && trace.length > 0 && !rows.length;
+  const restoringTrace = trace.length > 0 && !rows.length;
+  const restoringSimulation = !activeCasePreview && restoringTrace;
   const simulationActions = activeCasePreview?.actions ?? trace;
   const simulationRows = activeCasePreview?.rows ?? rows;
   const simulationViewingStep = activeCasePreview
@@ -211,6 +213,8 @@ export function Workbench({
   function clear() {
     setOutcome(undefined);
     setRetry(undefined);
+    setPreviewError(undefined);
+    setPreviewRetry(undefined);
     setExpectedInvalid(false);
   }
   function edit(change: Partial<Progress>) {
@@ -220,14 +224,25 @@ export function Workbench({
   function report(message: string) {
     setOutcome({ passed: false, message });
   }
-  async function execute(job: () => Promise<void>, preserveOutcome = false) {
-    if (!preserveOutcome) clear();
+  async function execute(job: () => Promise<void>, isPreview = false) {
+    if (isPreview) {
+      setPreviewError(undefined);
+      setPreviewRetry(undefined);
+    } else {
+      clear();
+    }
     try {
       await job();
     } catch (error) {
       const e = error as Error & { step?: number };
-      report((e.step ? "Step " + e.step + " · " : "") + e.message);
-      setRetry(() => () => execute(job));
+      const message = (e.step ? "Step " + e.step + " · " : "") + e.message;
+      if (isPreview) {
+        setPreviewError(message);
+        setPreviewRetry(() => () => execute(job, true));
+      } else {
+        report(message);
+        setRetry(() => () => execute(job));
+      }
     }
   }
   function play(
@@ -446,6 +461,7 @@ export function Workbench({
     if (busy) return;
     const actions = result.actions.slice(0, result.step);
     const current = snapshot().progress.source;
+    setCasePreview(null);
     void execute(async () => {
       const snapshots = await operate((_, signal) =>
         replay(lab, current, actions, signal),
@@ -580,7 +596,21 @@ export function Workbench({
                 </button>
               </div>
             )}
-            {restoringPreview ? (
+            {previewError && (
+              <p className={s.error} role="alert">
+                Preview failed: {previewError}
+              </p>
+            )}
+            {previewRetry && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={previewRetry}
+              >
+                Retry preview
+              </button>
+            )}
+            {restoringSimulation ? (
               // The task's persistent status already announces busy and error states.
               <p>
                 {busy
@@ -631,7 +661,7 @@ export function Workbench({
                 Load example
               </button>
             )}
-            {!busy && restoringPreview && (
+            {!busy && restoringSimulation && (
               <button onClick={restorePreview}>Replay steps</button>
             )}
           </section>
@@ -1136,6 +1166,7 @@ export function Workbench({
                 onClick={() => {
                   stop();
                   setRows([]);
+                  setCasePreview(null);
                   edit({
                     traces: { ...p.traces, [role]: [] },
                     ...(role === "detective" ? { event: 0 } : {}),
@@ -1147,7 +1178,7 @@ export function Workbench({
               </button>
             </div>
           </div>
-          {restoringPreview ? (
+          {restoringTrace ? (
             <p>Events will appear after replay.</p>
           ) : (
             <Evidence lab={lab} actions={trace} rows={rows} />
