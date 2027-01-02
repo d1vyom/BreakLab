@@ -49,6 +49,7 @@ export interface ReportOptions {
   details?: boolean;
   fixture?: string;
   controls?: boolean;
+  pairs?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -63,21 +64,48 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
   /** Only with the controls option. */
   unusedControls?: string[];
+  /** Only with the pairs option. */
+  uncoveredPairs?: ReturnType<typeof findUncoveredPairs>;
 }
 
-// Labels of the controls in view.json that no fixture of the lab uses. A search
-// control gets a new ID on every use, so only its type and query are compared.
-// Deliver buttons come from those searches and are not declared, so not listed.
+// A declared search button gets a fresh request ID on each press.
+function withoutId(action: Action): Action {
+  if (action.type !== "search") return action;
+  return { type: action.type, query: action.query };
+}
+
 function findUnusedControls(lab: Lab): string[] {
-  const withoutId = (action: Action): Action => {
-    if (action.type !== "search") return action;
-    const { type, query } = action;
-    return { type, query };
-  };
   const used = lab.fixtures.flatMap(({ actions }) => actions.map(withoutId));
   return lab.view.controls
     .filter(({ action }) => !used.some((a) => same(a, withoutId(action))))
     .map(({ label }) => label);
+}
+
+function findUncoveredPairs(lab: Lab) {
+  const limit = 20;
+  const controls = lab.view.controls;
+  const declared = controls.map(({ action }) => withoutId(action));
+  const seen = controls.map(() => new Set<number>());
+  for (const { actions } of lab.fixtures) {
+    let previous = -1;
+    for (const action of actions) {
+      const current = withoutId(action);
+      const index = declared.findIndex((candidate) => same(candidate, current));
+      if (previous >= 0 && index >= 0) seen[previous].add(index);
+      // An undeclared event (e.g. Deliver) also breaks adjacency.
+      previous = index;
+    }
+  }
+
+  const pairs: [string, string][] = [];
+  for (const [i, first] of controls.entries()) {
+    for (const [j, second] of controls.entries()) {
+      if (seen[i].has(j)) continue;
+      if (pairs.length === limit) return { pairs, limit, truncated: true };
+      pairs.push([first.label, second.label]);
+    }
+  }
+  return { pairs, limit, truncated: false };
 }
 
 function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
@@ -225,12 +253,14 @@ export async function report(
     // The audit proves every declared first mismatch and every reference pass,
     // for the whole lab even when the table shows one fixture.
     await audit(lab, { details: options.details });
+    const uncovered = options.pairs ? findUncoveredPairs(lab) : undefined;
     if (options.format === "json") {
       return {
         status: 0,
         output: JSON.stringify(
           {
             ...formatJson(lab, only),
+            ...(uncovered ? { uncoveredPairs: uncovered } : {}),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
           },
           null,
@@ -250,6 +280,19 @@ export async function report(
             : ["- none"]),
         ].join("\n")
       : "";
+    const pairLines = uncovered?.pairs.map(([first, second]) => {
+      const label = `${first} → ${second}`;
+      return `- ${markdown ? escapeMarkdownListItem(label) : label}`;
+    });
+    const pairSection = uncovered && pairLines
+      ? [
+          "",
+          ...(markdown ? [""] : []),
+          `Uncovered adjacent control pairs (limit ${uncovered.limit}):`,
+          ...(pairLines.length ? pairLines : ["- none"]),
+          ...(uncovered.truncated ? ["More pairs omitted."] : []),
+        ].join("\n")
+      : "";
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
     const diagnostic = unreferenced.length
       ? [
@@ -259,7 +302,7 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${diagnostic}` };
+    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${diagnostic}` };
   } catch (error) {
     return {
       status: 1,

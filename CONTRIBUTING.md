@@ -540,6 +540,10 @@ npm run report -- coupon-boundary --controls
 
 It adds a list of their labels at the end. The list always covers every fixture of the lab, also with `--fixture`. In a search lab, a search control counts as used when a fixture searches for the same query, whatever request ID it got. Deliver buttons come from those searches, so they are not listed. This is only information: an unused control never fails the audit, and some labs leave one untested on purpose. The option also works with `--json` and `--format markdown`.
 
+To find missing transitions, run `npm run report -- vanishing-cart --pairs`. A fixture that adds a notebook and then reloads covers that order only. Two consecutive presses of the same button also count. The report checks all fixtures separately, even with `--fixture`. It ignores generated search IDs. A dynamic Deliver button interrupts the sequence because it is outside the declared controls.
+
+The list follows the declaration order of the first button and then the second. It shows up to 20 missing pairs and indicates when more are omitted. The option works with folder reports, Markdown and JSON. It leaves the audit verdict unchanged.
+
 For scripts, pass `--json` (before or after the lab ID) after the same audit:
 
 ```sh
@@ -555,6 +559,7 @@ JSON fields:
 - `distinguishingFixtures`: map of candidate ID to fixture IDs that fail on that patch
 - `identicalPatternGroups`: arrays of fixture IDs that share the same pass/fail pattern across all variants
 - `unusedControls`: labels of the controls that no fixture uses, only with `--controls`
+- `uncoveredPairs` (only with `--pairs`) contains `pairs` as ordered label pairs, `limit` and `truncated`
 
 For Markdown evidence in GitHub reviews, pass `--format markdown` (or
 `--format=markdown`). This prints the same audited matrix as a Markdown table
