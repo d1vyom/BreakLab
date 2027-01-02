@@ -42,6 +42,39 @@ export function markdownTable(header: string[], rows: string[][]) {
   return [line(header), line(header.map(() => "---")), ...rows.map(line)];
 }
 
+// Counts the edits between two IDs. Swapping two neighbours is one edit.
+function distance(a: string, b: string) {
+  const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i++) {
+    rows[i] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1];
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + (same ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+/**
+ * The one ID that `typed` was probably meant to be. Short IDs allow fewer
+ * edits, because almost any short word is close to another one.
+ */
+export function suggestId(typed: string, ids: string[]): string | undefined {
+  const allowed = Math.min(2, Math.floor(typed.length / 3));
+  const ranked = ids
+    .map((id) => ({ id, edits: distance(typed.toLowerCase(), id.toLowerCase()) }))
+    .sort((a, b) => a.edits - b.edits);
+  const [best, next] = ranked;
+  if (!best || best.edits > allowed || best.edits === next?.edits) return;
+  return best.id;
+}
+
 export type ReportFormat = "text" | "json" | "markdown";
 
 export interface ReportOptions {
@@ -358,14 +391,12 @@ export async function report(
   }
   // A filter that names no fixture is a typo, not an empty table.
   const only = options.fixture;
-  if (
-    only !== undefined &&
-    !lab.fixtures.some(({ id: fixture }) => fixture === only)
-  ) {
-    const ids = lab.fixtures.map(({ id: fixture }) => fixture).join(", ");
+  if (only !== undefined && !lab.fixtures.some(({ id: fixture }) => fixture === only)) {
+    const ids = lab.fixtures.map(({ id: fixture }) => fixture);
+    const close = suggestId(only, ids);
     return {
       status: 1,
-      output: `Unknown fixture "${only}". Choose from ${ids}.`,
+      output: `Unknown fixture "${only}". ${close ? `Did you mean "${close}"? ` : ""}Choose from ${ids.join(", ")}.`,
     };
   }
   try {

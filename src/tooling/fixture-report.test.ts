@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
-import { markdownTable, report, type FixtureReportJson } from "./fixture-report";
+import { markdownTable, report, suggestId, type FixtureReportJson } from "./fixture-report";
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -376,6 +376,49 @@ test("an unknown fixture ID is refused with the list of IDs", async () => {
   expect(output).toBe(
     'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty, recovery.',
   );
+});
+
+test("a misspelled fixture gets one suggestion and keeps the full list", async () => {
+  expect(await report(coupon.id, undefined, { fixture: "boundry" })).toEqual({
+    status: 1,
+    output:
+      'Unknown fixture "boundry". Did you mean "boundary"? Choose from boundary, below, twice, invalid, change, empty, recovery.',
+  });
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["src/tooling/cli.ts", coupon.id, "--json", "--fixture=belwo"],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain('Did you mean "below"? Choose from boundary, below,');
+});
+
+test.each([
+  ["a missing letter", "recovry", "recovery"],
+  ["an extra letter", "emptyy", "empty"],
+  ["a wrong letter", "chanje", "change"],
+  ["two swapped letters", "twcie", "twice"],
+  ["other capitals", "Below", "below"],
+  ["two mistakes in a long ID", "boundery-casse", "boundary-case"],
+])("suggests an ID for %s", (_, typed, id) => {
+  const ids = coupon.fixtures.map((fixture) => fixture.id);
+  expect(suggestId(typed, [...ids, "boundary-case"])).toBe(id);
+});
+
+test.each([
+  ["a tie", "add-x", ["add-a", "add-b"]],
+  ["an unrelated word", "checkout", ["below", "boundary"]],
+  ["a short word", "ab", ["ac", "twice"]],
+  ["too many mistakes", "bndry", ["boundary"]],
+  ["an empty value", "", ["a", "below"]],
+])("suggests nothing for %s", (_, typed, ids) => {
+  expect(suggestId(typed, ids)).toBeUndefined();
+});
+
+test("the closest ID wins over another close one", () => {
+  expect(suggestId("case-10", ["case-1", "case-100", "case-10a", "case-12"])).toBeUndefined();
+  expect(suggestId("mixed-ordr", ["mixed-order", "mixed-orders"])).toBe("mixed-order");
 });
 
 test("a focused report still fails when the rest of the lab does not audit", async () => {
