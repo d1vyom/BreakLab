@@ -3,9 +3,11 @@ import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
 import { audit } from "../grading";
+import { readLabAtRef } from "./git-lab";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--audit] [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--audit] [--json]\n" +
+  "       npm run compare-labs -- --refs <before-ref> <after-ref> <lab-id> [--sections] [--audit] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -275,7 +277,9 @@ function formatAudit(results: NonNullable<LabComparison["originalAudit"]>) {
   };
   const sides = [results.before, results.after];
   const fixtures = new Set(
-    sides.flatMap((side) => ("error" in side ? [] : Object.keys(side.outcomes))),
+    sides.flatMap((side) =>
+      "error" in side ? [] : Object.keys(side.outcomes),
+    ),
   );
   const errors = Object.entries(results).flatMap(([name, result]) =>
     "error" in result ? [`- ${name}: ${result.error}`] : [],
@@ -340,6 +344,36 @@ function format({
   ].join("\n");
 }
 
+function decode(owner: string, files: Record<string, string>): Lab {
+  const [lab] = decodeCatalog(
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `labs/${owner}/${file}`,
+        // Git can check out the same file with other line endings on Windows.
+        text.replace(/\r\n/g, "\n"),
+      ]),
+    ),
+  );
+  if (!lab) throw new Error("There are no lab files here.");
+  return lab;
+}
+
+function loadRef(
+  name: "before" | "after",
+  ref: string,
+  id: string,
+  cwd: string,
+): Lab {
+  try {
+    return decode(id, readLabAtRef(ref, id, cwd));
+  } catch (error) {
+    throw new Error(
+      `Cannot read ${id} at the "${name}" ref ${ref}\n${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function load(name: "before" | "after", folder: string): Lab {
   const path = resolve(folder);
   try {
@@ -347,11 +381,7 @@ function load(name: "before" | "after", folder: string): Lab {
     const files: Record<string, string> = {};
     for (const entry of readdirSync(path, { withFileTypes: true }))
       if (entry.isFile() && [".json", ".js"].includes(extname(entry.name)))
-        // Git can check out the same file with other line endings on Windows.
-        files[entry.name] = readFileSync(join(path, entry.name), "utf8").replace(
-          /\r\n/g,
-          "\n",
-        );
+        files[entry.name] = readFileSync(join(path, entry.name), "utf8");
     // The catalog wants a folder named after the lab. Two revisions side by
     // side cannot both have that name, so take it from the manifest instead.
     let owner = basename(path);
@@ -361,16 +391,7 @@ function load(name: "before" | "after", folder: string): Lab {
     } catch {
       // decodeCatalog explains a missing or invalid manifest.
     }
-    const [lab] = decodeCatalog(
-      Object.fromEntries(
-        Object.entries(files).map(([file, text]) => [
-          `labs/${owner}/${file}`,
-          text,
-        ]),
-      ),
-    );
-    if (!lab) throw new Error("There are no lab files here.");
-    return lab;
+    return decode(owner, files);
   } catch (error) {
     const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
     throw new Error(
@@ -380,8 +401,9 @@ function load(name: "before" | "after", folder: string): Lab {
   }
 }
 
-function read(args: string[]) {
-  let folders: string[];
+function read(args: string[], cwd: string) {
+  let names: string[];
+  let refs: boolean | undefined;
   let json: boolean | undefined;
   let sections: boolean | undefined;
   let withAudit: boolean | undefined;
@@ -391,18 +413,22 @@ function read(args: string[]) {
       allowPositionals: true,
       options: {
         json: { type: "boolean" },
+        refs: { type: "boolean" },
         sections: { type: "boolean" },
         audit: { type: "boolean" },
       },
     });
-    folders = positionals;
-    ({ json, sections, audit: withAudit } = values);
+    names = positionals;
+    ({ json, refs, sections, audit: withAudit } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
-  if (folders.length !== 2) throw new Error(usage);
-  const before = load("before", folders[0]);
-  const after = load("after", folders[1]);
+  if (names.length !== (refs ? 3 : 2)) throw new Error(usage);
+  const [from, to, id] = names;
+  if (refs && !labId.safeParse(id).success)
+    throw new Error(`"${id}" is not a valid lab ID.\n${usage}`);
+  const before = refs ? loadRef("before", from, id, cwd) : load("before", from);
+  const after = refs ? loadRef("after", to, id, cwd) : load("after", to);
   const comparison = compareLabs(before, after);
   if (sections) comparison.sections = countSections(comparison.evidence);
   return {
@@ -415,15 +441,21 @@ function read(args: string[]) {
   };
 }
 
-/** Reads two lab folders and returns the report. It never runs lab code. */
-export function compareFolders(args: string[]): string {
-  const { comparison, print } = read(args);
+/**
+ * Reads two revisions of a lab, from two folders or with --refs from two Git
+ * refs, and returns the report. It never writes a file or runs lab code.
+ */
+export function compareFolders(args: string[], cwd = process.cwd()): string {
+  const { comparison, print } = read(args, cwd);
   return print(comparison);
 }
 
 /** The command: the same report, and the audits if --audit asks for them. */
-export async function run(args: string[]): Promise<string> {
-  const { before, after, withAudit, comparison, print } = read(args);
+export async function run(
+  args: string[],
+  cwd = process.cwd(),
+): Promise<string> {
+  const { before, after, withAudit, comparison, print } = read(args, cwd);
   if (withAudit)
     comparison.originalAudit = {
       before: await auditOriginal(before),
