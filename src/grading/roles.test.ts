@@ -280,3 +280,35 @@ test("checkTest returns labeled comparison values for receipt and search labs an
     reference: "No results",
   });
 });
+
+test("the accepted event changes the Tester verdict but not the Developer run", async () => {
+  const signal = new AbortController().signal;
+  const actions = cart.fixtures.find((f) => f.id === "twice")!.actions.slice(0, 2);
+  const snapshots = (...counts: number[]) =>
+    counts.map((notebook) => ({
+      ...cart.view.initial,
+      cart: { notebook, pencil: 0 },
+    }));
+  // Only the learner's trace is scripted. The lab's fixtures run as usual.
+  const runner = async (...args: Parameters<typeof execute>) =>
+    args[2] !== actions
+      ? execute(...args)
+      : args[0] === cart.reference
+        ? snapshots(1, 2)
+        : snapshots(0, 2);
+  const early = { actions, field: "cart.notebook", value: "1", event: 1 };
+  const late = { ...early, event: 2 };
+
+  expect(
+    await checkTest(cart, early, signal, runner),
+  ).toMatchObject({ passed: true, original: 0, reference: 1 });
+  expect(
+    await checkTest(cart, late, signal, runner),
+  ).toMatchObject({ passed: false, original: 2, reference: 2 });
+
+  const developer = async (accepted: typeof early) =>
+    (await suite(cart, cart.original, accepted, signal, undefined, runner)).at(-1);
+  const result = await developer(early);
+  expect(result).toMatchObject({ id: "@learner", passed: false, step: 1 });
+  expect(await developer(late)).toEqual(result);
+});
