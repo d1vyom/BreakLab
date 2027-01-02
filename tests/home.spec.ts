@@ -191,6 +191,10 @@ for (const width of [1280, 390]) {
     });
 
     await page.reload();
+    await page.evaluate(() => {
+      (window as Window & { crossTabMarker?: string }).crossTabMarker =
+        "same-document";
+    });
 
     const filter = page.getByRole("combobox", { name: "Completion" });
     await filter.selectOption("Completed");
@@ -209,7 +213,13 @@ for (const width of [1280, 390]) {
 
     // The first tab should update without a reload.
     await expect(titles(page)).toHaveText(["Coupon boundary"]);
-  });
+    await expect.poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { crossTabMarker?: string }).crossTabMarker,
+      ),
+    ).toBe("same-document");
+    });
   test(`completion filters combine, reset and restore at ${width}px`, async ({
     page,
   }) => {
