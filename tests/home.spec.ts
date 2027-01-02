@@ -1154,6 +1154,9 @@ test("an unavailable saved bookmark ID is ignored in a fresh directory", async (
   await expect(
     library.getByRole("status").filter({ hasText: "No labs match" }),
   ).toContainText("No labs match these filters.");
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["removed-lab"]));
 
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(saved).toHaveAttribute("aria-pressed", "false");
