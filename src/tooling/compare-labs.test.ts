@@ -389,9 +389,27 @@ test("--assertion names an event outside the trace of the newer lab", () => {
   expect(checkAssertion(cart, lab, { ...accepted, event: 1 }).problems).toEqual([
     "event 3 (Reload shop) is not an action of the newer lab",
   ]);
-  // A saved event can be past its own trace too.
-  expect(checkAssertion(cart, cart, { ...accepted, event: 5 }).problems).toEqual([
-    "event 5 is outside the 3 events that the newer lab can replay",
+  // An event past the saved trace reads the last one, as in the Tester.
+  const late = { ...accepted, event: 5 };
+  expect(checkAssertion(cart, cart, late)).toEqual({
+    field: "cart.notebook",
+    event: 3,
+    problems: [],
+  });
+  expect(checkAssertion(cart, lab, late).problems).toContain(
+    "event 3 is outside the 2 events that the newer lab can replay",
+  );
+});
+
+test("--assertion checks the expected value against a changed field format", () => {
+  const before = structuredClone(cart);
+  before.view.fields.find((f) => f.path === "cart.notebook")!.format = "rupees";
+  const test = { ...accepted, value: "1.5" };
+  expect(checkAssertion(before, before, test).problems).toEqual([]);
+  const after = structuredClone(cart);
+  after.view.fields.find((f) => f.path === "cart.notebook")!.format = "count";
+  expect(checkAssertion(before, after, test).problems).toEqual([
+    'expected value "1.5" is not valid for field cart.notebook in the newer lab',
   ]);
 });
 

@@ -731,12 +731,13 @@ To check one saved Tester assertion against the newer lab, put it in a JSON file
 ```
 
 ```sh
-npm run compare-labs -- before labs/vanishing-cart --assertion assertion.json
+git archive --prefix=before-cart/ origin/main:labs/vanishing-cart | tar -x
+npm run compare-labs -- before-cart labs/vanishing-cart --assertion assertion.json
 ```
 
-Leave out `event` to use the last one. The report names actions and fields that the newer lab no longer has, and an event past the trace it can replay. It only reads the file you pass, never saved browser data, and it does not run lab code, so it cannot tell whether the expected value is still right.
+Leave out `event` to use the last one. The report names actions and fields that the newer lab no longer has, an event past the trace it can replay, and a value that no longer suits the field's format. It only reads the file you pass, never saved browser data, and it does not run lab code, so it cannot tell whether the expected value is still right.
 
-The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the `before` folder when you are done.
+The command only reads the two folders. It checks that both are valid labs, but it does not run their code, so use `npm run report` for the audit. Like the report, it also needs every folder in `labs` to parse. It shows both revision numbers and leaves the decision to change the revision to you. Delete the exported folders when you are done.
 
 ### Checklist for comparing lab revisions
 

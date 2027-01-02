@@ -11,7 +11,7 @@ import {
   validateActions,
   type Lab,
 } from "../content";
-import { expectation, type Assertion } from "../grading/roles";
+import { eventOffset, expectation, type Assertion } from "../grading/roles";
 
 const usage =
   "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--assertion <file>] [--json]";
@@ -29,7 +29,7 @@ export interface Change {
 
 export interface AssertionCheck {
   field: string;
-  /** The one-based event that the assertion reads. */
+  /** The one-based event that the Tester reads for this assertion. */
   event: number;
   /** Why the newer lab cannot take this assertion. Empty when it can. */
   problems: string[];
@@ -291,7 +291,8 @@ export function checkAssertion(
       ),
   );
   const length = broken < 0 ? test.actions.length : broken;
-  const event = test.event ?? test.actions.length;
+  // The Tester reads the last event when the saved one is past the trace.
+  const event = eventOffset(test.actions, test.event) + 1;
   if (broken >= 0)
     problems.push(
       `event ${broken + 1} (${actionLabel(before, test.actions, broken)}) is not an action of the newer lab`,
@@ -302,6 +303,10 @@ export function checkAssertion(
     );
   if (!after.view.fields.some((f) => f.path === test.field))
     problems.push(`field ${test.field} is not in the newer lab`);
+  else if (expectation(after, test) === undefined)
+    problems.push(
+      `expected value ${JSON.stringify(test.value)} is not valid for field ${test.field} in the newer lab`,
+    );
   return { field: test.field, event, problems };
 }
 
