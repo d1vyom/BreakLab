@@ -5,7 +5,7 @@ import {
   validateLab,
   validateState,
   type Lab,
-} from "../content";
+} from "../content/decode";
 import { firstDiff, formatAtPath } from "./roles";
 
 const MAX_DIFF_VALUE_LENGTH = 120;

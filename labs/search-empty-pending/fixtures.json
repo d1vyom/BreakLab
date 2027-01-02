@@ -1,0 +1,396 @@
+[
+  {
+    "id": "empty",
+    "title": "Empty response, nothing to show",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "moss"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": "pass"
+    }
+  },
+  {
+    "id": "found",
+    "title": "Response with a match",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "fern"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "fern",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "fern"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "fern",
+        "latest": 1,
+        "pending": [],
+        "results": [
+          "fern #1"
+        ]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "clear-all": "pass"
+    }
+  },
+  {
+    "id": "overlap",
+    "title": "Empty response while another request waits",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "fern"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "moss"
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      }
+    ],
+    "expected": [
+      {
+        "query": "fern",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "fern"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "fern"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "fern"
+          }
+        ],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "fern"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": {
+        "step": 3,
+        "path": "pending",
+        "value": []
+      }
+    }
+  },
+  {
+    "id": "late-empty",
+    "title": "Empty response for an older search",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "moss"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "fern"
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "fern",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          },
+          {
+            "id": 2,
+            "query": "fern"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "fern",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": [
+          "fern #2"
+        ]
+      },
+      {
+        "query": "fern",
+        "latest": 2,
+        "pending": [],
+        "results": [
+          "fern #2"
+        ]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": "pass"
+    }
+  },
+  {
+    "id": "cleared",
+    "title": "Clear before the empty response arrives",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "moss"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": "pass"
+    }
+  },
+  {
+    "id": "same-query-overlap",
+    "title": "Empty response while the same query is waiting again",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "moss"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "moss"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "moss",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "moss"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "moss",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "pending",
+        "value": [
+          {
+            "id": 1,
+            "query": "moss"
+          },
+          {
+            "id": 2,
+            "query": "moss"
+          }
+        ]
+      },
+      "clear-all": {
+        "step": 3,
+        "path": "pending",
+        "value": []
+      }
+    }
+  }
+]

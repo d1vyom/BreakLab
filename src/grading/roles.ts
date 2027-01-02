@@ -6,7 +6,7 @@ import {
   validateActions,
   validateState,
   type Lab,
-} from "../content";
+} from "../content/decode";
 import { run } from "../runner/client";
 import { EngineError, type Action, type State } from "../runner/engine";
 

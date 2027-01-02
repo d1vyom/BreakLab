@@ -1015,6 +1015,55 @@ test("developer reports passed and total checks including learner case", async (
   expect(accepted.passed).toBe(accepted.total);
 });
 
+test("Restart simulation is disabled until the first event and after undoing it", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+  await button(page, "Add notebook").click();
+  await expect(restart).toBeEnabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 1 event");
+  await button(page, "Undo last event").click();
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+});
+
+test("Restart simulation describes the current trace and clears it by keyboard", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  await diagnoseCart(page);
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toHaveAccessibleDescription("Evidence · 2 events");
+  await button(page, "Undo last event").press("Tab");
+  await expect(restart).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(restart).toBeDisabled();
+  await expect(restart).toHaveAccessibleDescription("Evidence · 0 events");
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+
+test("Restart simulation keeps the Developer draft and earned credit", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const draft = page.getByLabel("JavaScript draft");
+  await draft.fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  await button(page, "Add notebook").click();
+  const restart = button(page, "Restart simulation");
+  await expect(restart).toHaveAccessibleDescription("Evidence · 1 event");
+  await restart.press("Space");
+  await expect(restart).toBeDisabled();
+  await expect(draft).toHaveValue(reference);
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+});
+
 test("simulation enforces the 20-event cap and recovers on restart", async ({
   page,
 }) => {
@@ -1412,4 +1461,97 @@ test("developer can switch the same trace between Draft and Original without los
   await expect(quantity).toHaveText("2");
   await expect(draft).toHaveValue(expectedReference);
   await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+});
+
+for (const destination of ["Library", "browser Back"] as const) {
+  test(`a pending Developer draft survives navigation to ${destination}`, async ({
+    page,
+  }) => {
+    const otherSource = "function step(state) { return state; } // second lab";
+    const source = "function step(state) { return state; } // first lab";
+    const key = (id: string) => `breaklab:v1:${id}:`;
+    const saved = (id: string) =>
+      page.evaluate((prefix) => {
+        const k = Object.keys(localStorage).find((name) => name.startsWith(prefix));
+        return k ? JSON.parse(localStorage.getItem(k)!) : null;
+      }, key(id));
+
+    await page.goto("/#/lab/coupon-boundary/developer");
+    await button(page, "Plain text").click();
+    await page.getByLabel("JavaScript draft").fill(otherSource);
+    await expect.poll(async () => (await saved("coupon-boundary"))?.source).toBe(otherSource);
+    await page.getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Labs", exact: true }).click();
+    const otherBefore = await saved("coupon-boundary");
+    expect(otherBefore.source).toBe(otherSource);
+
+    // Hold only the draft debounce so navigation always happens while saving.
+    await page.evaluate(() => {
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        timeout(handler, delay === 300 ? 60000 : delay, ...args)) as typeof window.setTimeout;
+      location.hash = "/lab/vanishing-cart/developer";
+    });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    const editor = page.getByLabel("JavaScript draft");
+    const previous = (await saved("vanishing-cart")).source;
+    await editor.fill(source);
+    expect((await saved("vanishing-cart")).source).toBe(previous);
+
+    if (destination === "Library") {
+      await page.getByRole("navigation", { name: "Main" })
+        .getByRole("link", { name: "Labs", exact: true }).click();
+    } else {
+      await page.goBack();
+    }
+    await expect(page).toHaveURL(/#\/labs$/);
+    await expect.poll(async () => (await saved("vanishing-cart"))?.source).toBe(source);
+    await page.evaluate(() => { location.hash = "/lab/vanishing-cart/developer"; });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    await expect(page.getByLabel("JavaScript draft")).toHaveValue(source);
+    expect(await saved("coupon-boundary")).toEqual(otherBefore);
+    await page.evaluate(() => { location.hash = "/lab/coupon-boundary/developer"; });
+    await expect(page.getByLabel("JavaScript draft")).toBeVisible();
+    await expect(page.getByLabel("JavaScript draft")).toHaveValue(otherSource);
+  });
+}
+test("Developer says whether the exact draft has passed", async ({ page }) => {
+  const untouched = page.getByText(/^This is the original code\./);
+  const pending = page.getByText(/^This draft has no passing result\./);
+  const passed = page.getByText("This code has passed every check.");
+  await page.goto(cart + "developer");
+  await expect(untouched).toBeVisible();
+  // A failing run is no result to keep.
+  await button(page, "Run checks").click();
+  await waitForEvidence(page);
+  await expect(untouched).toBeVisible();
+
+  await button(page, "Plain text").click();
+  const editor = page.getByLabel("JavaScript draft");
+  await editor.fill(reference);
+  await expect(pending).toBeVisible();
+  await expect(untouched).toHaveCount(0);
+  await button(page, "Run checks").click();
+  await expect(passed).toBeVisible();
+  await expect(button(page, "Run checks")).toHaveAccessibleDescription(
+    "This code has passed every check.",
+  );
+
+  // The result belongs to this code, also after a reload, and not to the next edit.
+  await page.reload();
+  await expect(passed).toBeVisible();
+  await editor.fill(reference + "\n// one more line");
+  await expect(pending).toBeVisible();
+  await button(page, "Run checks").click();
+  await expect(passed).toBeVisible();
+
+  // Accepting another test takes it back.
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await page.goto(cart + "developer");
+  await expect(pending).toBeVisible();
+  await expect(passed).toHaveCount(0);
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
@@ -10,6 +10,14 @@ import {
   summarizeBackup,
   type BackupEntry,
 } from "../session/backup";
+import {
+  createBookmarkExport,
+  fitsBookmarkLimit,
+  mergeBookmarks,
+  previewBookmarkImport,
+  readBookmarkExport,
+  useBookmarks,
+} from "../session/bookmarks";
 import s from "./App.module.css";
 
 const labCount = (n: number) => n + (n === 1 ? " lab" : " labs");
@@ -43,6 +51,30 @@ function BackupCounts({ entries }: { entries: BackupEntry[] }) {
   );
 }
 
+function NothingToBackUp({ labs }: { labs: Lab[] }) {
+  const opened = labs
+    .map((lab) => ({ lab, ...load(lab) }))
+    .filter((p) => p.visited > 0)
+    .sort((a, b) => b.visited - a.visited);
+  const { lab, lastRole } = opened[0] ?? { lab: labs[0], lastRole: roles[0] };
+  return (
+    <>
+      <p>
+        There is no progress in this browser to back up yet.
+        {opened.length > 0 &&
+          ` You have opened ${labCount(opened.length)}, but opening or bookmarking a lab saves no work.`}{" "}
+        A lab appears here after you run an action, change its code or test, use
+        a hint or complete a role.
+      </p>
+      <p>
+        <a href={`#/lab/${lab.id}/${lastRole}`}>
+          {opened.length ? "Resume" : "Start"} {lab.title}
+        </a>
+      </p>
+    </>
+  );
+}
+
 export function Backup({ labs }: { labs: Lab[] }) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const [entries, setEntries] = useState<BackupEntry[]>();
@@ -50,6 +82,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const idPrefix = useId();
   const opening = useRef(0);
   const contents = useRef("");
   const saved = labs.filter(hasProgress);
@@ -168,6 +201,9 @@ export function Backup({ labs }: { labs: Lab[] }) {
               Deselect all
             </button>
           </div>
+          <p className={s.backupSummary}>
+            {selected.length} of {labCount(saved.length)} selected
+          </p>
           {saved.map((lab) => (
             <label key={lab.id}>
               <input
@@ -186,7 +222,7 @@ export function Backup({ labs }: { labs: Lab[] }) {
           </button>
         </fieldset>
       ) : (
-        <p>There is no progress in this browser to back up yet.</p>
+        <NothingToBackUp labs={labs} />
       )}
       <label className={s.file}>
         Open a backup
@@ -207,33 +243,44 @@ export function Backup({ labs }: { labs: Lab[] }) {
         <fieldset>
           <legend>Labs in this backup</legend>
           <BackupCounts entries={entries} />
-          {entries.map((e) =>
-            "progress" in e && e.state !== "same" ? (
-              <label key={e.lab.id}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(e.lab.id)}
-                  onChange={() => setChosen(toggle(chosen, e.lab.id))}
-                />
-                <span>
-                  {e.state === "conflict" ? "Replace " : "Restore "}
-                  {e.lab.title}
-                  <small>Backup: {summary(e.lab, e.progress)}</small>
-                  {e.state === "conflict" && (
-                    <small>
-                      This browser: {summary(e.lab, e.current)}. Replacing
-                      deletes it.
-                    </small>
-                  )}
-                </span>
-              </label>
-            ) : (
+          {entries.map((e) => {
+            if ("progress" in e && e.state !== "same") {
+              const inputId = `${idPrefix}-restore-${e.lab.id}`;
+              const descId = `${inputId}-desc`;
+              return (
+                <div key={e.lab.id} className={s.backupChoice}>
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    checked={chosen.includes(e.lab.id)}
+                    aria-describedby={descId}
+                    onChange={() => setChosen(toggle(chosen, e.lab.id))}
+                  />
+                  <div>
+                    <label htmlFor={inputId}>
+                      {e.state === "conflict" ? "Replace " : "Restore "}
+                      {e.lab.title}
+                    </label>
+                    <div id={descId}>
+                      <small>Backup: {summary(e.lab, e.progress)}</small>
+                      {e.state === "conflict" && (
+                        <small>
+                          This browser: {summary(e.lab, e.current)}. Replacing
+                          deletes it.
+                        </small>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            return (
               <p key={e.lab ? e.lab.id : e.id}>
                 {e.lab ? e.lab.title : e.id}
                 <small>{unavailable(e)}</small>
               </p>
-            ),
-          )}
+            );
+          })}
           <div className={s.actions}>
             <button type="button" onClick={restore} disabled={!chosen.length}>
               Restore {labCount(chosen.length)}
@@ -243,6 +290,153 @@ export function Backup({ labs }: { labs: Lab[] }) {
               onClick={() => {
                 setMessage("Closed the backup. Nothing was changed.");
                 setError("");
+                close();
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </fieldset>
+      )}
+    </section>
+  );
+}
+
+export function BookmarkBackup({ labs }: { labs: Lab[] }) {
+  const saved = useBookmarks();
+  const count = labs.filter((lab) => saved.includes(lab.id)).length;
+  const [preview, setPreview] =
+    useState<ReturnType<typeof readBookmarkExport>>();
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const opening = useRef(0);
+  const entries = previewBookmarkImport(preview?.bookmarks ?? [], labs, saved);
+  const additions = entries.filter((entry) => entry.state === "new");
+  const existing = entries.filter((entry) => entry.state === "existing");
+  const unavailable = entries.filter((entry) => entry.state === "unavailable");
+
+  function download() {
+    setError("");
+    setMessage("");
+    try {
+      const blob = new Blob([createBookmarkExport(labs, saved)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "breaklab-bookmarks.json";
+      link.click();
+      URL.revokeObjectURL(url);
+      setMessage("Bookmark list of " + labCount(count) + " created.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function open() {
+    const picked = file.current?.files?.[0];
+    if (!picked) return;
+    const turn = ++opening.current;
+    setPreview(undefined);
+    setMessage("");
+    setError("");
+    try {
+      if (!fitsBookmarkLimit(picked))
+        throw new Error("The bookmark file is too large.");
+      const text = await picked.text();
+      if (turn !== opening.current) return;
+      setPreview(readBookmarkExport(text));
+      setMessage("Opened bookmark list. Nothing has changed yet.");
+    } catch (e) {
+      if (turn !== opening.current) return;
+      if (file.current) file.current.value = "";
+      setError(
+        (e instanceof Error ? e.message : String(e)) + " Nothing was changed.",
+      );
+    }
+  }
+
+  function close() {
+    opening.current++;
+    setPreview(undefined);
+    if (file.current) file.current.value = "";
+    file.current?.focus();
+  }
+
+  function restore() {
+    const { added, result } = mergeBookmarks(preview?.bookmarks ?? [], labs);
+    setError("");
+    setMessage(
+      "Added " +
+        labCount(added) +
+        " to bookmarks." +
+        (result === "session-only"
+          ? " Browser storage is blocked or full, so the changes last only until you close this tab."
+          : ""),
+    );
+    close();
+  }
+
+  return (
+    <section className={s.backup} aria-labelledby="bookmark-backup-heading">
+      <h2 id="bookmark-backup-heading">Move your bookmarks</h2>
+      <p>
+        Download a bookmark list or add bookmarks from another browser. This is
+        separate from progress backups and never changes your drafts or grades.
+      </p>
+      <button type="button" onClick={download} disabled={!count}>
+        Download bookmarks ({count})
+      </button>
+      <label className={s.file}>
+        Open a bookmark list
+        <input
+          ref={file}
+          type="file"
+          accept=".json,application/json"
+          onChange={open}
+        />
+      </label>
+      <p role="status">{message}</p>
+      {error && (
+        <p role="alert" className={s.error}>
+          {error}
+        </p>
+      )}
+      {preview && (
+        <fieldset>
+          <legend>Bookmarks in this file</legend>
+          <p className={s.backupSummary}>
+            {labCount(additions.length)} to add, {labCount(existing.length)}{" "}
+            already bookmarked, {labCount(unavailable.length)} unavailable.{" "}
+            {preview.duplicates} duplicate{" "}
+            {preview.duplicates === 1 ? "ID" : "IDs"} ignored.
+          </p>
+          {entries.map((entry) => (
+            <p key={entry.id}>
+              {entry.title}
+              <small>
+                {entry.state === "new"
+                  ? "Will be added"
+                  : entry.state === "existing"
+                    ? "Already bookmarked"
+                    : "Lab unavailable; will not be imported"}
+              </small>
+            </p>
+          ))}
+          <div className={s.actions}>
+            <button
+              type="button"
+              onClick={restore}
+              disabled={!additions.length}
+            >
+              Add {labCount(additions.length)} to bookmarks
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMessage("Closed the bookmark list. Nothing was changed.");
                 close();
               }}
             >
