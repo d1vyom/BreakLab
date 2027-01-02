@@ -924,6 +924,8 @@ test("a focused report lists only the chosen fixture title", async () => {
 test("fixture titles combine with the unused controls section", async () => {
   const both = await report(titled.id, [titled], { controls: true, titles: true });
   expect(both.status).toBe(0);
+  expect(both.output).toContain(unusedHeading);
+  expect(both.output).toContain(titlesHeading);
   expect(both.output.indexOf(unusedHeading)).toBeLessThan(both.output.indexOf(titlesHeading));
   const json = JSON.parse(
     (await report(titled.id, [titled], { format: "json", controls: true, titles: true })).output,
@@ -968,4 +970,30 @@ test("the CLI accepts --titles for a lab and a folder", () => {
     encoding: "utf8",
   });
   expect(plain.stdout).not.toContain("fixtureTitles");
+});
+
+test("text report escapes line breaks in fixture titles and JSON keeps the original", async () => {
+  const title = "Exactly 500\n- below: Not the below title\rSecond\r\nThird";
+  const lab = {
+    ...titled,
+    fixtures: titled.fixtures.map((fixture, i) => (i === 0 ? { ...fixture, title } : fixture)),
+  };
+  const { id } = lab.fixtures[0];
+  const text = await report(lab.id, [lab], { titles: true });
+  expect(text.status).toBe(0);
+  expect(text.output).toContain(titlesHeading);
+  const section = text.output.slice(text.output.indexOf(titlesHeading));
+  expect(section.split("\n").slice(0, lab.fixtures.length + 1)).toEqual([
+    titlesHeading,
+    "- " + id + ": " + "Exactly 500\\n- below: Not the below title\\rSecond\\r\\nThird",
+    ...lab.fixtures.slice(1).map((fixture) => "- " + fixture.id + ": " + fixture.title),
+  ]);
+
+  const json = await report(lab.id, [lab], { format: "json", titles: true });
+  expect(json.status).toBe(0);
+  expect(JSON.parse(json.output).fixtureTitles[id]).toBe(title);
+
+  const markdown = await report(lab.id, [lab], { format: "markdown", titles: true });
+  expect(markdown.status).toBe(0);
+  expect(markdown.output).toContain("- " + id + ": Exactly 500&#10;");
 });

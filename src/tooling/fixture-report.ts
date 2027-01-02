@@ -165,6 +165,13 @@ function summarize(lab: Lab, only?: string) {
   };
 }
 
+// Keep each title on one line in text output; JSON retains the original title.
+function escapeTextTitle(title: string) {
+  return title.replace(/[\r\n]/g, (character) =>
+    character === "\r" ? "\\r" : "\\n",
+  );
+}
+
 // Titles of the fixtures the report lists, keyed by their stable IDs.
 function fixtureTitles(lab: Lab, only?: string): Record<string, string> {
   return Object.fromEntries(
@@ -314,7 +321,7 @@ export async function report(
           "Fixture titles:",
           ...Object.entries(titles).map(
             ([id, title]) =>
-              `- ${markdown ? escapeMarkdownListItem(id) : id}: ${markdown ? escapeMarkdownListItem(title) : title}`,
+              `- ${markdown ? escapeMarkdownListItem(id) : id}: ${markdown ? escapeMarkdownListItem(title) : escapeTextTitle(title)}`,
           ),
         ].join("\n")
       : "";
