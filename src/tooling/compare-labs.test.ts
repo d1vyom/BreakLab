@@ -67,6 +67,12 @@ test("the command compares folders whose paths contain spaces without changing e
   cpSync(join("labs", cart.id), spacedBefore, { recursive: true });
   cpSync(join("labs", cart.id), spacedAfter, { recursive: true });
 
+  // Make the second folder different to verify both paths are compared.
+  write(spacedAfter, "manifest.json", {
+    ...json(spacedAfter, "manifest.json"),
+    title: "A distinct comparison title",
+  });
+
   const snapshot = (folder: string) =>
     readdirSync(folder)
       .sort()
@@ -85,6 +91,7 @@ test("the command compares folders whose paths contain spaces without changing e
   expect(result.stdout).toContain(
     "Changes that can affect saved evidence\n- none",
   );
+  expect(result.stdout).toContain("- changed: title");
 
   expect([spacedBefore, spacedAfter].map(snapshot)).toEqual(files);
 });
