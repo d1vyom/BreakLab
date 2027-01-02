@@ -14,6 +14,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1025,3 +1026,27 @@ test("standalone --folder report supports --details and --controls without modif
     rmSync(tempRoot, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("the CLI marks a catalog that fails to load as invalid", () => {
+  const root = mkdtempSync(join(tmpdir(), "breaklab-broken-catalog-"));
+  try {
+    for (const path of ["src", "labs", "package.json", "tsconfig.json"])
+      cpSync(path, join(root, path), { recursive: true });
+    symlinkSync(
+      join(process.cwd(), "node_modules"),
+      join(root, "node_modules"),
+      "junction",
+    );
+    writeFileSync(join(root, "labs", "coupon-boundary", "manifest.json"), "{");
+    const result = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--list"],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/^Invalid catalog: /);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
