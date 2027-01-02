@@ -74,6 +74,43 @@ test("progress moves to a fresh browser profile without a request", async ({
   await profile.close();
 });
 
+test("an empty backup says what counts as work and links to a lab", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await expect(section(page)).toContainText("no progress in this browser");
+  await expect(section(page)).not.toContainText("You have opened");
+  await expect(
+    section(page).getByRole("link", { name: /^Start / }),
+  ).toHaveCount(1);
+
+  // A visit and a bookmark are stored, but neither is work.
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.getByRole("button", { name: /bookmark/i }).click();
+  await expect
+    .poll(() => stored(page))
+    .toContain("breaklab:v1:coupon-boundary");
+  await page.goto("/#/labs");
+  await page.reload();
+  await expect(section(page)).toContainText(
+    "You have opened 1 lab, but opening or bookmarking a lab saves no work.",
+  );
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toHaveCount(0);
+  await expect(section(page).getByLabel("Open a backup")).toBeEnabled();
+  await section(page)
+    .getByRole("link", { name: /^Resume / })
+    .press("Enter");
+  await expect(page).toHaveURL(/#\/lab\/coupon-boundary\/tester$/);
+
+  await draft(page, "real work", "coupon-boundary");
+  await expect(section(page)).not.toContainText("no progress in this browser");
+  await expect(
+    section(page).getByRole("button", { name: "Download backup" }),
+  ).toBeEnabled();
+});
+
 test("a backup too large to open again is not downloaded", async ({ page }) => {
   await draft(page, "here");
   const before = await stored(page);
@@ -121,6 +158,42 @@ test("different progress is replaced only when the learner chooses it", async ({
     .press("Enter");
   await expect(section(page).getByRole("status")).toHaveText("Restored 1 lab.");
   expect(await stored(page)).not.toContain("written here");
+});
+
+test("restore checkboxes use action and lab title as name and summaries as description", async ({
+  page,
+}) => {
+  await draft(page, "from backup");
+  await draft(page, "new lab", "coupon-boundary");
+  const file = await backup(page);
+
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find((name) =>
+      name.includes("coupon-boundary"),
+    )!;
+    localStorage.removeItem(k);
+  });
+  await draft(page, "written here");
+
+  await open(page, file);
+
+  const restoreNew = section(page).getByRole("checkbox", {
+    name: "Restore Coupon boundary",
+    exact: true,
+  });
+  await expect(restoreNew).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code",
+  );
+  await expect(restoreNew).toBeChecked();
+
+  const replaceConflict = section(page).getByRole("checkbox", {
+    name: "Replace Vanishing cart",
+    exact: true,
+  });
+  await expect(replaceConflict).toHaveAccessibleDescription(
+    "Backup: 0 of 4 roles complete, edited code This browser: 0 of 4 roles complete, edited code. Replacing deletes it.",
+  );
+  await expect(replaceConflict).not.toBeChecked();
 });
 
 test("bulk selection applies only to the export list", async ({ page }) => {

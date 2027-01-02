@@ -170,6 +170,9 @@ export function Workbench({
     (c) => p.reviews[c.id]?.passed,
   ).length;
   const remainingCount = totalPatches - reviewedCount;
+  const selectedFixture = fixture
+    ? lab.fixtures.find((f) => f.id === fixture)
+    : undefined;
 
   const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
   const isReview = role === "reviewer",
@@ -685,6 +688,21 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
+                  {selectedFixture && (
+                    <section aria-label="Fixture actions">
+                      <p>
+                        <small>Actions in this fixture</small>
+                      </p>
+                      <ol className={s.events}>
+                        {selectedFixture.actions.map((_, i) => (
+                          <li key={i}>
+                            {i + 1}.{" "}
+                            {actionLabel(lab, selectedFixture.actions, i)}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
                   <button type="button" aria-disabled={busy} onClick={runSuite}>
                     <Play />
                     Run evidence

@@ -50,6 +50,7 @@ export interface ReportOptions {
   fixture?: string;
   controls?: boolean;
   pairs?: boolean;
+  titles?: boolean;
 }
 
 export interface FixtureReportJson {
@@ -66,6 +67,8 @@ export interface FixtureReportJson {
   unusedControls?: string[];
   /** Only with the pairs option. */
   uncoveredPairs?: ReturnType<typeof findUncoveredPairs>;
+  /** Only with the titles option: fixture ID to its title, in report order. */
+  fixtureTitles?: Record<string, string>;
 }
 
 // A declared search button gets a fresh request ID on each press.
@@ -160,6 +163,22 @@ function summarize(lab: Lab, only?: string) {
     distinctions,
     identicalPatternGroups,
   };
+}
+
+// Keep each title on one line in text output; JSON retains the original title.
+function escapeTextTitle(title: string) {
+  return title.replace(/[\r\n]/g, (character) =>
+    character === "\r" ? "\\r" : "\\n",
+  );
+}
+
+// Titles of the fixtures the report lists, keyed by their stable IDs.
+function fixtureTitles(lab: Lab, only?: string): Record<string, string> {
+  return Object.fromEntries(
+    lab.fixtures
+      .filter(({ id }) => only === undefined || id === only)
+      .map(({ id, title }) => [id, title]),
+  );
 }
 
 function formatJson(lab: Lab, only?: string): FixtureReportJson {
@@ -262,6 +281,7 @@ export async function report(
             ...formatJson(lab, only),
             ...(uncovered ? { uncoveredPairs: uncovered } : {}),
             ...(options.controls ? { unusedControls: findUnusedControls(lab) } : {}),
+            ...(options.titles ? { fixtureTitles: fixtureTitles(lab, only) } : {}),
           },
           null,
           2,
@@ -293,6 +313,18 @@ export async function report(
           ...(uncovered.truncated ? ["More pairs omitted."] : []),
         ].join("\n")
       : "";
+    const titles = options.titles ? fixtureTitles(lab, only) : undefined;
+    const titlesSection = titles
+      ? [
+          "",
+          "",
+          "Fixture titles:",
+          ...Object.entries(titles).map(
+            ([id, title]) =>
+              `- ${markdown ? escapeMarkdownListItem(id) : id}: ${markdown ? escapeMarkdownListItem(title) : escapeTextTitle(title)}`,
+          ),
+        ].join("\n")
+      : "";
     const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
     const diagnostic = unreferenced.length
       ? [
@@ -302,7 +334,7 @@ export async function report(
           ...unreferenced.map((file) => `- ${markdown ? escapeMarkdownListItem(file) : file}`),
         ].join("\n")
       : "";
-    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${diagnostic}` };
+    return { status: 0, output: `${format(lab, only, markdown)}${unusedSection}${pairSection}${titlesSection}${diagnostic}` };
   } catch (error) {
     return {
       status: 1,

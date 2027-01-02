@@ -8,16 +8,18 @@ function parseArgs(args: string[]): {
   details: boolean;
   controls: boolean;
   pairs: boolean;
+  titles: boolean;
   format: ReportFormat;
   fixture?: string;
 } {
   const usage =
-    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs]";
+    "Usage: npm run report -- <lab-id> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles] [--fixture <id>] | --folder <path> [--json | --format markdown] [--details] [--controls] [--pairs] [--titles]";
   let format: ReportFormat = "text";
   let folder = false;
   let details = false;
   let controls = false;
   let pairs = false;
+  let titles = false;
   let fixture: string | undefined;
   const positional: string[] = [];
 
@@ -38,6 +40,7 @@ function parseArgs(args: string[]): {
     } else if (arg === "--details") details = true;
     else if (arg === "--controls") controls = true;
     else if (arg === "--pairs") pairs = true;
+    else if (arg === "--titles") titles = true;
     else if (arg === "--folder") folder = true;
     else if (arg === "--fixture" || arg.startsWith("--fixture=")) {
       if (fixture !== undefined)
@@ -56,19 +59,19 @@ function parseArgs(args: string[]): {
   if (positional.length !== 1) throw new Error(usage);
   if (folder && fixture !== undefined)
     throw new Error(`--folder reports a whole lab, so --fixture does not apply. ${usage}`);
-  return { target: positional[0], folder, format, fixture, details, controls, pairs };
+  return { target: positional[0], folder, format, fixture, details, controls, pairs, titles };
 }
 
 try {
-  const { target, folder, format, fixture, details, controls, pairs } = parseArgs(process.argv.slice(2));
+  const { target, folder, format, fixture, details, controls, pairs, titles } = parseArgs(process.argv.slice(2));
 
   // Let Vite expand the catalog's raw file glob just as it does in the audit tests.
   const { module } = await runnerImport<typeof import("./fixture-report")>(
     resolve(import.meta.dirname, "fixture-report.ts"),
   );
   const { status, output } = folder
-    ? await module.reportFolder(target, { format, details, controls, pairs })
-    : await module.report(target, undefined, { format, fixture, details, controls, pairs });
+    ? await module.reportFolder(target, { format, details, controls, pairs, titles })
+    : await module.report(target, undefined, { format, fixture, details, controls, pairs, titles });
   if (status) console.error(output);
   else console.log(output);
   process.exitCode = status;

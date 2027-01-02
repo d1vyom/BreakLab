@@ -812,3 +812,34 @@ test("reviewer displays reviewed and remaining patch counts and persists them", 
     page.getByRole("option", { name: /· Reviewed/ }),
   ).toHaveCount(2);
 });
+
+test("reviewer previews the selected fixture actions before running", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/" + search + "/reviewer");
+  const selector = page.getByLabel("Test case");
+  const preview = page.getByRole("region", { name: "Fixture actions" });
+
+  await expect(selector).toHaveValue("");
+  await expect(preview).toHaveCount(0);
+
+  await selector.selectOption("reverse");
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("ol li")).toHaveText([
+    "1. Search ca",
+    "2. Search cat",
+    "3. Deliver cat #2",
+    "4. Deliver ca #1",
+  ]);
+
+  await selector.selectOption("normal");
+  await expect(preview.locator("ol li")).toHaveText([
+    "1. Search ca",
+    "2. Deliver ca #1",
+    "3. Search cat",
+    "4. Deliver cat #2",
+  ]);
+
+  await selector.selectOption("");
+  await expect(preview).toHaveCount(0);
+});
