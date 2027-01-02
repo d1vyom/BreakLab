@@ -193,6 +193,7 @@ for (const width of [1280, 390]) {
     await page.reload();
     await expect(filter).toHaveValue("In progress");
     await expectFilters(page, "cart", "Intermediate");
+    await expect(titles(page)).toHaveText(["Cart at capacity"]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(
       stored,
     );
@@ -225,6 +226,16 @@ for (const width of [1280, 390]) {
     await expect(filter).toBeFocused();
   });
 }
+
+test("a fresh browser session defaults to the All completion filter", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+
+  const filter = page.getByRole("combobox", { name: "Completion" });
+
+  await expect(filter).toHaveValue("All");
+});
 
 for (const viewport of [
   { width: 1280, height: 720 },

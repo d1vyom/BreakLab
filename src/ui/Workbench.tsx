@@ -113,6 +113,7 @@ export function Workbench({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const [comparing, setComparing] = useState(false);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
@@ -900,9 +901,23 @@ export function Workbench({
                   <summary>Original function</summary>
                   <pre>{lab.original}</pre>
                 </details>
+                <details onToggle={(e) => setComparing(e.currentTarget.open)}>
+                  <summary>Compare with original</summary>
+                  {comparing && (
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
+                  )}
+                </details>
                 <button
                   onClick={() => {
-                    if (!confirm("Replace this draft with the original function?"))
+                    if (
+                      !confirm("Replace this draft with the original function?")
+                    )
                       return;
                     if (p.source !== lab.original) saveCheckpoint(p.source);
                     changeSource(lab.original);
@@ -972,6 +987,8 @@ export function Workbench({
                 </button>
               )}
               <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
                 onClick={() => {
                   stop();
                   setRows([]);
