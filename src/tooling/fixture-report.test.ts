@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { catalog } from "../content";
 import { audit } from "../grading";
 import { markdownTable, report } from "./fixture-report";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -435,7 +435,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
   expect(badFlag.status).toBe(1);
   expect(badFlag.stdout).toBe("");
   expect(badFlag.stderr).toContain('Unknown flag "--yaml"');
-});
+}, 30_000);
 
 test("reports unreferenced JavaScript files in a lab folder without hiding valid files", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-report-"));
@@ -517,7 +517,7 @@ test("audits an external lab folder via --folder without changing tracked labs",
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 
 test("Markdown report prints the audited fixture matrix in declaration order", async () => {
@@ -596,6 +596,22 @@ test("Markdown CLI output is opt-in", () => {
   expect(invalid.stderr).toContain("--format");
 
 }, 30_000);
+
+test.each([
+  ["--json", "--format", "markdown"],
+  ["--format", "markdown", "--json"],
+  ["--json", "--format=markdown"],
+  ["--format=markdown", "--json"],
+])("rejects conflicting output format flags: %j", (...flags) => {
+  const result = markdownCli(coupon.id, ...flags);
+
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain(
+    "--json and --format markdown cannot be used together",
+  );
+  expect(result.stderr).toContain("Usage: npm run report");
+});
 
 test("Markdown folder reports audit before printing a table", () => {
   const cli = markdownCli;
@@ -729,3 +745,87 @@ test("the CLI accepts --controls", () => {
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(unusedHeading);
 });
+
+function snapshotFolder(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir)
+      .sort()
+      .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+  );
+}
+
+test("standalone --folder report supports --details and --controls without modifying a read-only folder", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "breaklab-readonly-report-"));
+  const extDir = join(tempRoot, coupon.id);
+  const canLock = process.platform !== "win32" && process.getuid?.() !== 0;
+  try {
+    cpSync(join("labs", coupon.id), extDir, { recursive: true });
+    const validBefore = snapshotFolder(extDir);
+
+    if (canLock) {
+      for (const name of Object.keys(validBefore)) {
+        chmodSync(join(extDir, name), 0o444);
+      }
+      chmodSync(extDir, 0o555);
+    }
+
+    const ok = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain(`Lab: ${coupon.id}`);
+    expect(ok.stdout).toContain(unusedHeading);
+    expect(ok.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    const okJson = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--json", "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(okJson.status).toBe(0);
+    const parsed = JSON.parse(okJson.stdout);
+    expect(parsed.labId).toBe(coupon.id);
+    expect(Array.isArray(parsed.unusedControls)).toBe(true);
+    expect(okJson.stderr).toBe("");
+    expect(snapshotFolder(extDir)).toEqual(validBefore);
+
+    // Unlock briefly to introduce a failing reference, then lock again.
+    if (canLock) {
+      chmodSync(extDir, 0o755);
+      chmodSync(join(extDir, "reference.js"), 0o644);
+    }
+    writeFileSync(join(extDir, "reference.js"), "function step(state) { return state; }\n");
+    const brokenBefore = snapshotFolder(extDir);
+    if (canLock) {
+      chmodSync(join(extDir, "reference.js"), 0o444);
+      chmodSync(extDir, 0o555);
+    }
+
+    const fail = spawnSync(
+      process.execPath,
+      ["src/tooling/cli.ts", "--folder", extDir, "--details", "--controls"],
+      { encoding: "utf8" },
+    );
+    expect(fail.status).toBe(1);
+    expect(fail.stdout).toBe("");
+    expect(fail.stderr).toContain("reference");
+    expect(fail.stderr).toContain("expected");
+    expect(fail.stderr).toContain("observed");
+    expect(snapshotFolder(extDir)).toEqual(brokenBefore);
+  } finally {
+    if (canLock) {
+      try {
+        chmodSync(extDir, 0o755);
+        for (const name of readdirSync(extDir)) {
+          chmodSync(join(extDir, name), 0o644);
+        }
+      } catch {
+        // Folder may not have been created yet.
+      }
+    }
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { decodeCatalog, id as labId, same, type Lab } from "../content";
 
 const usage =
-  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--json]";
+  "Usage: npm run compare-labs -- <before-folder> <after-folder> [--sections] [--json]";
 
 type Area =
   "view" | "actions" | "fields" | "fixtures" | "patches" | "source" | "diagnosis";
@@ -24,6 +24,8 @@ export interface LabComparison {
   evidence: Change[];
   /** Wording, labels, credits and order. */
   presentation: string[];
+  /** The number of changes in every evidence section. Only with --sections. */
+  sections?: Record<Area, number>;
 }
 
 const areas: Record<Area, string> = {
@@ -228,7 +230,23 @@ export function compareLabs(before: Lab, after: Lab): LabComparison {
   };
 }
 
-function format({ labId, revision, evidence, presentation }: LabComparison) {
+/** Counts the changes of every section, so that unchanged ones are named too. */
+export function countSections(evidence: Change[]) {
+  return Object.fromEntries(
+    Object.keys(areas).map((area) => [
+      area,
+      evidence.filter((change) => change.area === area).length,
+    ]),
+  ) as Record<Area, number>;
+}
+
+function format({
+  labId,
+  revision,
+  evidence,
+  presentation,
+  sections,
+}: LabComparison) {
   const groups = Object.entries(areas).flatMap(([area, title]) => {
     const changes = evidence.filter((change) => change.area === area);
     return changes.length
@@ -247,6 +265,16 @@ function format({ labId, revision, evidence, presentation }: LabComparison) {
     "",
     "Changes that can affect saved evidence",
     ...(groups.length ? groups : ["- none"]),
+    ...(sections
+      ? [
+          "",
+          "Evidence sections compared",
+          ...Object.entries(sections).map(
+            ([area, count]) =>
+              `- ${areas[area as Area]}: ${count ? `${count} ${count === 1 ? "change" : "changes"}` : "unchanged"}`,
+          ),
+        ]
+      : []),
     "",
     "Wording, labels, credits and order",
     ...(presentation.length
@@ -301,14 +329,15 @@ function load(name: "before" | "after", folder: string): Lab {
 export function compareFolders(args: string[]): string {
   let folders: string[];
   let json: boolean | undefined;
+  let sections: boolean | undefined;
   try {
     const { positionals, values } = parseArgs({
       args,
       allowPositionals: true,
-      options: { json: { type: "boolean" } },
+      options: { json: { type: "boolean" }, sections: { type: "boolean" } },
     });
     folders = positionals;
-    json = values.json;
+    ({ json, sections } = values);
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${usage}`, { cause: error });
   }
@@ -317,5 +346,6 @@ export function compareFolders(args: string[]): string {
     load("before", folders[0]),
     load("after", folders[1]),
   );
+  if (sections) comparison.sections = countSections(comparison.evidence);
   return json ? JSON.stringify(comparison, null, 2) : format(comparison);
 }
