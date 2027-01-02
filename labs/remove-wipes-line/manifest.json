@@ -1,0 +1,55 @@
+{
+  "id": "remove-wipes-line",
+  "revision": 1,
+  "title": "The emptied line",
+  "concept": "Keeping unrelated state",
+  "difficulty": "Intermediate",
+  "report": "I had a notebook and a pencil, then pressed Remove pencil. The pencil went, but so did my notebook. Why?",
+  "author": {
+    "name": "ISHANT57",
+    "url": "https://github.com/ISHANT57"
+  },
+  "hints": [
+    "Put both products in the cart, remove a pencil and read both quantities.",
+    "The pencil count drops by exactly one, so the selected key is right. Look for what else the remove branch writes.",
+    "Removing one product should change that quantity only, then save the whole cart. Reload to check what was saved."
+  ],
+  "causes": [
+    {
+      "id": "wipes",
+      "label": "Remove pencil also empties the notebook line."
+    },
+    {
+      "id": "wrong-key",
+      "label": "Remove pencil decrements the notebook instead of the pencil."
+    },
+    {
+      "id": "reload",
+      "label": "Reload swaps the quantities of both products."
+    }
+  ],
+  "cause": "wipes",
+  "reasons": [
+    {
+      "id": "unsaved",
+      "label": "It fixes the visible cart but saves the notebooks as zero."
+    },
+    {
+      "id": "wrong-product",
+      "label": "It still removes the wrong product."
+    },
+    {
+      "id": "underflow",
+      "label": "It lets a quantity drop below zero."
+    }
+  ],
+  "target": {
+    "action": "remove",
+    "fields": [
+      "cart.notebook",
+      "cart.pencil"
+    ]
+  },
+  "example": "mixed",
+  "debrief": "The chosen line changed correctly, which hid the second write beside it. A transition should change only what the action names. Check the other lines after every removal, and reload to confirm the saved cart matches what you see."
+}

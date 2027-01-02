@@ -1,0 +1,9 @@
+[
+  {
+    "id": "visible-only",
+    "title": "Keep the notebooks on screen",
+    "approve": false,
+    "reason": "unsaved",
+    "pitfall": "The notebooks stay visible after removing a pencil, but the saved cart still holds zero, so reload loses them."
+  }
+]

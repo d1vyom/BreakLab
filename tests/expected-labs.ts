@@ -17,6 +17,7 @@ export const labs = {
   "search-query-reset": "Search text resets on delivery",
   "cart-spill": "The spilled item",
   "mixed-cart-clear": "One line survives Clear",
+  "remove-wipes-line": "The emptied line",
 };
 
 export const labCount = Object.keys(labs).length;
