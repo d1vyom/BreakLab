@@ -31,8 +31,7 @@ test("shows UTF-8 draft size in both modes and preserves valid drafts", async ({
   const original = readFileSync("labs/vanishing-cart/original.js", "utf8");
 
   await page.goto(devUrl);
-  const size = (source: string) =>
-    page.getByText(expectedDraftSize(source));
+  const size = (source: string) => page.getByText(expectedDraftSize(source));
   const textarea = page.locator(textareaSelector);
   const cm = page.locator(codeMirrorSelector);
 
@@ -87,7 +86,8 @@ async function selectSubstringInCodeMirror(page: Page, target: string) {
           remaining -= length;
           node = walker.nextNode();
         }
-        if (remaining === 0) return { node: line, offset: line.childNodes.length };
+        if (remaining === 0)
+          return { node: line, offset: line.childNodes.length };
         remaining -= 1; // newline between .cm-line elements
       }
       throw new Error(`Offset ${offset} out of bounds`);
@@ -587,4 +587,23 @@ test("clearing one lab preserves the editor preference and other lab drafts", as
   await expect(textarea).toBeVisible();
   await expect(cm).toHaveCount(0);
   await expect(textarea).toHaveValue(couponDraft);
+});
+
+test("describes Restore checkpoint only when one is available", async ({
+  page,
+}) => {
+  const help = page.getByText("Restore checkpoint replaces your current draft");
+  await page.goto(devUrl);
+  await button(page, "Plain text").click();
+  await expect(page.locator(textareaSelector)).toBeVisible();
+  await expect(help).toHaveCount(0);
+
+  await page.locator(textareaSelector).fill("// my draft");
+  page.once("dialog", (dialog) => dialog.accept());
+  await button(page, "Restore original").click();
+
+  await expect(help).toBeVisible();
+  await expect(button(page, "Restore checkpoint")).toHaveAccessibleDescription(
+    /replaces your current draft.*Run checks again/,
+  );
 });

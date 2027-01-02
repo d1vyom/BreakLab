@@ -11,6 +11,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Lightbulb,
   RotateCcw,
   Undo2,
@@ -29,6 +30,7 @@ import {
   type Role,
   type Progress,
 } from "../session";
+import { toggleBookmark, useBookmarks } from "../session/bookmarks";
 import {
   diagnose,
   replay,
@@ -94,6 +96,7 @@ export function Workbench({
     saveCheckpoint,
     restoreCheckpoint,
   } = useSession(lab, role);
+  const bookmarked = useBookmarks().includes(lab.id);
   const [rows, setRows] = useState<State[]>([]),
     [results, setResults] = useState<CaseResult[]>([]),
     [viewingStep, setViewingStep] = useState<number | null>(null);
@@ -107,11 +110,13 @@ export function Workbench({
     [expectedFocusTick, setExpectedFocusTick] = useState(0);
   const expectedInputRef = useRef<HTMLInputElement>(null);
   const expectedErrorId = useId();
+  const checkpointHelpId = useId();
   const [storageNotice, setStorageNotice] = useState<string>();
   const announcedSessionOnly = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOriginRef = useRef<Element | null>(null);
   const pendingSelectionRef = useRef<DraftSelection | null>(null);
+  const [comparing, setComparing] = useState(false);
   const captureSelectionRef = useRef<(() => DraftSelection | null) | null>(
     null,
   );
@@ -449,6 +454,19 @@ export function Workbench({
         <h1>
           <small>Lab {number}</small> {lab.title}
         </h1>
+        <button
+          type="button"
+          className={s.bookmark}
+          aria-label={"Bookmark: " + lab.title}
+          aria-pressed={bookmarked}
+          onClick={() => toggleBookmark(lab.id)}
+        >
+          <Bookmark
+            aria-hidden="true"
+            fill={bookmarked ? "currentColor" : "none"}
+          />
+          Bookmark
+        </button>
         <Count p={p} />
       </div>
       <p className={s.report}>{lab.report}</p>
@@ -685,6 +703,7 @@ export function Workbench({
                     <select
                       disabled={busy}
                       required
+                      aria-describedby="verdict-hint"
                       value={
                         decision.approve === null
                           ? ""
@@ -711,6 +730,10 @@ export function Workbench({
                       <option value="reject">Request changes</option>
                     </select>
                   </label>
+                  <small id="verdict-hint">
+                    Approve needs a passing full suite. Request changes needs a
+                    failing test case.
+                  </small>
                   <label>
                     Reason
                     <select
@@ -914,9 +937,23 @@ export function Workbench({
                   <summary>Original function</summary>
                   <pre>{lab.original}</pre>
                 </details>
+                <details onToggle={(e) => setComparing(e.currentTarget.open)}>
+                  <summary>Compare with original</summary>
+                  {comparing && (
+                    <div className={s.compare}>
+                      <Diff
+                        lab={lab}
+                        source={p.source}
+                        labels={["Original code", "Your draft"]}
+                      />
+                    </div>
+                  )}
+                </details>
                 <button
                   onClick={() => {
-                    if (!confirm("Replace this draft with the original function?"))
+                    if (
+                      !confirm("Replace this draft with the original function?")
+                    )
                       return;
                     if (p.source !== lab.original) saveCheckpoint(p.source);
                     changeSource(lab.original);
@@ -925,18 +962,25 @@ export function Workbench({
                   Restore original
                 </button>
                 {checkpoint && checkpoint !== p.source && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (restoreCheckpoint() !== null) {
-                        setResults([]);
-                        setRows([]);
-                        void runSuite();
-                      }
-                    }}
-                  >
-                    Restore checkpoint
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      aria-describedby={checkpointHelpId}
+                      onClick={() => {
+                        if (restoreCheckpoint() !== null) {
+                          setResults([]);
+                          setRows([]);
+                          void runSuite();
+                        }
+                      }}
+                    >
+                      Restore checkpoint
+                    </button>
+                    <small id={checkpointHelpId}>
+                      Restore checkpoint replaces your current draft with the
+                      saved one. Run checks again before relying on the result.
+                    </small>
+                  </>
                 )}
                 {staleDraft && (
                   <button
@@ -986,6 +1030,8 @@ export function Workbench({
                 </button>
               )}
               <button
+                aria-describedby="evidence-heading"
+                disabled={trace.length === 0}
                 onClick={() => {
                   stop();
                   setRows([]);

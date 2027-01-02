@@ -1,8 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { catalog, observe, validateLab, type Lab } from "../content";
 import { audit } from "../grading";
-import { execute } from "../runner/engine";
+import { parseImportedCase } from "../grading/exportCase";
+import { execute, type Action } from "../runner/engine";
 import { findDivergences, run } from "./find-divergence";
 
 // Keeps the real engine and records which sources it ran.
@@ -180,6 +184,106 @@ test("reports visible differences and failures apart from hidden ones", async ()
   }
 });
 
+// Clear forgets to save, and it also leaves the pencils in the cart.
+const twoKinds = approved(
+  cart,
+  cart.reference.replace(
+    /state\.cart = \{ notebook: 0, pencil: 0 \};\s+state\.saved = \{ \.\.\.state\.cart \};/,
+    "state.cart = { notebook: 0, pencil: state.cart.pencil };",
+  ),
+  ["twice", "single", "mixed", "fresh"],
+);
+
+test("--kind shows one kind and counts the others", async () => {
+  await audit(twoKinds);
+  const args = ["vanishing-cart", "--steps", "2"];
+  const all = JSON.parse(await run([...args, "--json"], [twoKinds]));
+  expect(all).not.toHaveProperty("kinds");
+  expect(all.patches[0]).not.toHaveProperty("leftOut");
+  const [hidden, visible] = all.patches[0].divergences;
+  expect(all.patches[0].divergences).toHaveLength(2);
+  expect([hidden.kind, visible.kind]).toEqual(["hidden", "visible"]);
+
+  // The same search, with one of its two findings.
+  vi.mocked(execute).mockClear();
+  const json = JSON.parse(
+    await run([...args, "--json", "--kind", "visible"], [twoKinds]),
+  );
+  const calls = vi.mocked(execute).mock.calls.length;
+  expect(json).toEqual({
+    ...all,
+    kinds: ["visible"],
+    patches: [
+      { ...all.patches[0], divergences: [visible], leftOut: { hidden: 1 } },
+    ],
+  });
+  vi.mocked(execute).mockClear();
+  const text = await run(args, [twoKinds]);
+  expect(vi.mocked(execute).mock.calls).toHaveLength(calls);
+
+  expect(text).toBe(`Lab: vanishing-cart
+
+patch: 12 traces of up to 2 steps
+- hidden: Add notebook > Clear cart
+  saved.notebook: reference 0, patch 1
+- visible: Add pencil > Clear cart
+  cart.pencil: reference 0, patch 1`);
+  expect(await run([...args, "--kind", "visible"], [twoKinds]))
+    .toBe(`Lab: vanishing-cart
+Only findings of kind: visible
+
+patch: 12 traces of up to 2 steps
+- visible: Add pencil > Clear cart
+  cart.pencil: reference 0, patch 1
+- Not shown: 1 hidden.`);
+});
+
+test("--kind can be repeated and never hides that something was found", async () => {
+  const args = ["vanishing-cart", "--steps", "2"];
+  const both = ["--kind", "visible", "--kind", "hidden", "--kind", "visible"];
+  const output = await run([...args, ...both], [twoKinds]);
+  expect(output).toContain("Only findings of kind: hidden, visible\n");
+  expect(output).toContain("- hidden: Add notebook");
+  expect(output).toContain("- visible: Add pencil");
+  expect(output).not.toContain("Not shown");
+
+  // The budget ends early, whatever is shown.
+  expect(
+    await run([...args, "--traces", "11", "--kind", "failure"], [twoKinds]),
+  ).toBe(`Lab: vanishing-cart
+Only findings of kind: failure
+
+patch: 11 traces of up to 2 steps
+- No finding of this kind in these traces.
+- Not shown: 1 hidden.
+- Stopped at 11 traces, so longer traces were not all tried.`);
+
+  expect(await run([...args, "--kind", "failure"], [twoKinds])).toContain(
+    "- Not shown: 1 hidden, 1 visible.",
+  );
+
+  // Nothing was left out here, so there really is no difference.
+  expect(
+    await run(["vanishing-cart", "--traces", "7", "--kind", "failure"], [twoKinds]),
+  ).toContain("- No difference from the reference in these traces.\n- Stopped");
+});
+
+test("--export-trace counts the findings that --kind shows", async () => {
+  const args = ["vanishing-cart", "--steps", "2", "--patch", "patch"];
+  const all = JSON.parse(await run([...args, "--json"], [twoKinds]));
+  const [hidden, visible] = all.patches[0].divergences;
+  const exported = async (...more: string[]) =>
+    JSON.parse(await run([...args, ...more], [twoKinds])).actions;
+
+  expect(await exported("--export-trace", "1")).toEqual(hidden.actions);
+  expect(
+    await exported("--kind", "visible", "--export-trace", "1"),
+  ).toEqual(visible.actions);
+  await expect(
+    exported("--kind", "visible", "--export-trace", "2"),
+  ).rejects.toThrow("has 1 divergence(s) of kind visible within this budget");
+});
+
 test("search traces deliver only requests that are pending", async () => {
   // A late response is ignored on screen, but it stays in the pending list.
   // The shipped fixtures would reject this patch, so it is only set up here.
@@ -201,6 +305,89 @@ test("search traces deliver only requests that are pending", async () => {
     patch: "1",
   });
 });
+
+test("exports a selected search divergence as an ungraded Tester import", async () => {
+  const source = search.reference.replace(
+    "return { ...state, pending };",
+    "return state;",
+  );
+  const lab = {
+    ...search,
+    candidates: [{ ...search.candidates[0], approve: true, source }],
+  };
+  const args = [lab.id, "--patch", lab.candidates[0].id, "--steps", "3"];
+  const before = structuredClone(lab);
+  const report = JSON.parse(await run([...args, "--json"], [lab]));
+  const divergences = report.patches[0].divergences;
+  expect(divergences.length).toBeGreaterThan(1);
+  const raw = await run([...args, "--export-trace", "1"], [lab]);
+  expect(JSON.parse(raw)).toEqual({
+    actions: [
+      { type: "search", query: "ca", id: 1 },
+      { type: "search", query: "ca", id: 2 },
+      { type: "deliver", id: 1 },
+    ],
+  });
+  expect(parseImportedCase(lab, raw)).toEqual(divergences[0].actions);
+
+  const second = await run([...args, "--export-trace", "2"], [lab]);
+  expect(parseImportedCase(lab, second)).toEqual(divergences[1].actions);
+  expect(lab).toEqual(before);
+});
+
+test("an export with no matching divergence fails instead of writing a report", async () => {
+  await expect(
+    run(
+      [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "1",
+        "--export-trace",
+        "1",
+      ],
+      [staleClear],
+    ),
+  ).rejects.toThrow("has 0 divergence(s)");
+  await expect(
+    run(
+      [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "2",
+        "--export-trace",
+        "3",
+      ],
+      [staleClear],
+    ),
+  ).rejects.toThrow("has 2 divergence(s)");
+});
+
+test.each([
+  [["--export-trace", "1"], "--export-trace requires --patch"],
+  [
+    ["--patch", "patch", "--export-trace", "1", "--json"],
+    "cannot be combined with --json",
+  ],
+  [["--patch", "patch", "--export-trace", "0"], "positive whole number"],
+  [["--patch", "patch", "--export-trace", "1.5"], "positive whole number"],
+  [
+    ["--patch", "patch", "--export-trace", "9007199254740992"],
+    "positive whole number",
+  ],
+])(
+  "rejects invalid export options %j before running the engine",
+  async (args, message) => {
+    vi.mocked(execute).mockClear();
+    await expect(
+      run(["vanishing-cart", ...args], [staleClear]),
+    ).rejects.toThrow(message);
+    expect(execute).not.toHaveBeenCalled();
+  },
+);
 
 test("a failing reference stops the command with the trace", async () => {
   const lab = {
@@ -322,6 +509,8 @@ test.each([
   [["vanishing-cart", "--steps", "9"], "--steps needs a whole number from 1 to 8."],
   [["vanishing-cart", "--traces", "1.5"], "--traces needs a whole number from 1 to 2000."],
   [["vanishing-cart", "--traces", "2001"], "--traces needs a whole number from 1 to 2000."],
+  [["vanishing-cart", "--kind", "Hidden"], "--kind needs hidden, visible, failure."],
+  [["vanishing-cart", "--kind"], "'--kind <value>' argument missing"],
   [["missing"], 'Unknown lab "missing". Choose from'],
 ])("refuses %j", async (args, message) => {
   await expect(run(args)).rejects.toThrow(message);
@@ -336,4 +525,190 @@ test("an error goes to stderr and exits with 1", () => {
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
   expect(result.stderr).toContain('Unknown lab "missing"');
+});
+
+async function withPrefixFile<T>(
+  raw: string,
+  test: (path: string) => Promise<T>,
+) {
+  const directory = mkdtempSync(join(tmpdir(), "breaklab-prefix-"));
+  try {
+    const path = join(directory, "prefix.json");
+    writeFileSync(path, raw, "utf8");
+    return await test(path);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("an action prefix limits the search to its continuations even after repeating a state", async () => {
+  const prefix: Action[] = [{ type: "clear" }, { type: "add", sku: "notebook" }];
+  const before = structuredClone(staleClear);
+  const report = await findDivergences(
+    staleClear,
+    { steps: 3, traces: 6 },
+    "patch",
+    prefix,
+  );
+  expect(report).toMatchObject({
+    prefix,
+    patches: [
+      {
+        id: "patch",
+        traces: 6,
+        complete: true,
+        divergences: [
+          {
+            kind: "hidden",
+            actions: [...prefix, { type: "clear" }],
+            steps: ["Clear cart", "Add notebook", "Clear cart"],
+            path: "saved.notebook",
+            reference: "0",
+            patch: "1",
+          },
+        ],
+      },
+    ],
+  });
+  expect(staleClear).toEqual(before);
+  expect(report.patches[0].divergences).toHaveLength(1);
+
+  const stopped = await findDivergences(
+    staleClear,
+    { steps: 3, traces: 2 },
+    "patch",
+    prefix,
+  );
+  expect(stopped.patches[0]).toMatchObject({
+    traces: 2,
+    complete: false,
+    divergences: [],
+  });
+  const exact = await findDivergences(
+    staleClear,
+    { steps: 2, traces: 2 },
+    "patch",
+    prefix,
+  );
+  expect(exact.patches[0]).toMatchObject({
+    traces: 2,
+    complete: true,
+    divergences: [],
+  });
+});
+
+test("a difference within the prefix is reported at its first divergent step", async () => {
+  const prefix: Action[] = [
+    { type: "add", sku: "notebook" },
+    { type: "clear" },
+    { type: "reload" },
+  ];
+  const report = await findDivergences(
+    staleClear,
+    { steps: 4, traces: 50 },
+    "patch",
+    prefix,
+  );
+  expect(report.prefix).toEqual(prefix);
+  expect(report.patches[0]).toMatchObject({
+    traces: 2,
+    complete: true,
+    divergences: [{ kind: "hidden", actions: prefix.slice(0, 2) }],
+  });
+});
+
+test("reads a prefix file and exports full ordered continuations for Tester", async () => {
+  const prefix: Action[] = [{ type: "add", sku: "pencil" }];
+  for (const raw of [
+    JSON.stringify(prefix),
+    JSON.stringify({ actions: prefix }),
+  ]) {
+    await withPrefixFile(raw, async (path) => {
+      const args = [
+        "vanishing-cart",
+        "--patch",
+        "patch",
+        "--steps",
+        "2",
+        "--prefix",
+        path,
+      ];
+      const result = JSON.parse(await run([...args, "--json"], [staleClear]));
+      expect(result.prefix).toEqual(prefix);
+      expect(result.patches[0].divergences).toHaveLength(1);
+      expect(await run(args, [staleClear])).toContain(
+        "Action prefix: " + JSON.stringify(prefix),
+      );
+      const exported = await run(
+        [...args, "--export-trace", "1"],
+        [staleClear],
+      );
+      expect(parseImportedCase(staleClear, exported)).toEqual([
+        ...prefix,
+        { type: "clear" },
+      ]);
+    });
+  }
+});
+
+test.each([
+  ["not JSON", "not valid JSON"],
+  ["[]", "at least one action"],
+  [JSON.stringify([{ type: "deliver", id: 1 }]), "Invalid event 1"],
+  [JSON.stringify([{ type: "add", sku: "unknown" }]), "Invalid event 1"],
+  [
+    JSON.stringify([{ type: "add", sku: "notebook" }, { type: "clear" }]),
+    "fit within both",
+  ],
+  [" ".repeat(65537), "64 KiB"],
+])(
+  "rejects invalid or out-of-budget prefix files before engine work (%#)",
+  async (raw, message) => {
+    vi.mocked(execute).mockClear();
+    await withPrefixFile(raw, async (path) => {
+      await expect(
+        run(["vanishing-cart", "--steps", "1", "--prefix", path], [staleClear]),
+      ).rejects.toThrow(message);
+      expect(vi.mocked(execute)).not.toHaveBeenCalled();
+    });
+  },
+);
+
+test("without a prefix the original report and budget are unchanged", async () => {
+  const report = await findDivergences(staleClear, { steps: 2, traces: 50 });
+  expect(report).not.toHaveProperty("prefix");
+  expect(report.patches[0]).toMatchObject({ traces: 12, complete: true });
+  expect(report.patches[0].divergences.map(({ steps }) => steps)).toEqual([
+    ["Add notebook", "Clear cart"],
+    ["Add pencil", "Clear cart"],
+  ]);
+});
+
+test("a search prefix preserves pending request IDs and rejects illegal delivery order", async () => {
+  const source = search.reference.replace(
+    "return { ...state, pending };",
+    "return state;",
+  );
+  const lab = {
+    ...search,
+    candidates: [{ ...search.candidates[0], approve: true, source }],
+  };
+  const prefix: Action[] = [
+    { type: "search", query: "ca", id: 1 },
+    { type: "search", query: "ca", id: 2 },
+  ];
+  const budget = { steps: 3, traces: 50 };
+  const report = await findDivergences(lab, budget, undefined, prefix);
+  expect(report.patches[0].divergences[0]).toMatchObject({
+    kind: "hidden",
+    actions: [...prefix, { type: "deliver", id: 1 }],
+  });
+  vi.mocked(execute).mockClear();
+  await expect(
+    findDivergences(lab, budget, undefined, [
+      { type: "search", query: "ca", id: 1 },
+      { type: "deliver", id: 2 },
+    ]),
+  ).rejects.toThrow("Invalid event 2");
+  expect(vi.mocked(execute)).not.toHaveBeenCalled();
 });

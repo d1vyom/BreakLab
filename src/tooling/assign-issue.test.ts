@@ -21,7 +21,7 @@ const replyFooter =
   "Please join the [BreakLab WhatsApp discussion group](https://chat.whatsapp.com/J1kCN1IrLVi64zhe4EKOyc) for project updates and support.\n\n" +
   "Also, A star on this repository would be appreciated!";
 const assignFooter =
-  "When you claim an issue, open a pull request linked to it within 3 days. If there’s no linked open or merged pull request from you, the bot will release your assignment.\n\n" +
+  "Open a linked pull request within 5 days of claiming an issue. If you need more time, post a progress update on the issue. The bot releases your assignment after 5 days without an update if you have no linked open or merged pull request.\n\n" +
   replyFooter;
 const confirmedFooter =
   assignFooter + "\n\n<!-- breaklab-assignment-expiry:v1:learner -->";
@@ -216,6 +216,28 @@ describe("/assign", () => {
     await handleAssignment(event, api);
     expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
     expect(api.assign).not.toHaveBeenCalled();
+  });
+
+  it("counts only issues when a full first page of pull requests precedes a final partial page", async () => {
+    const api = setup();
+    api.listAssigned
+      .mockResolvedValueOnce(
+        Array.from({ length: 100 }, (_, i) => ({
+          number: i + 100,
+          pull_request: {},
+        })),
+      )
+      .mockResolvedValueOnce([{ number: 10 }]);
+    await handleAssignment(event, api);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 1);
+    expect(api.listAssigned).toHaveBeenCalledWith("learner", 2);
+    expect(api.listAssigned).toHaveBeenCalledTimes(2);
+    expect(api.assign).toHaveBeenCalledExactlyOnceWith(23, "learner");
+    expect(api.reply).toHaveBeenCalledExactlyOnceWith(
+      23,
+      "Assigned to @learner. Please share your approach here before opening a PR.\n\n" +
+        confirmedFooter,
+    );
   });
 
   it("does not claim success when GitHub refuses the assignment", async () => {

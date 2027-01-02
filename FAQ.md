@@ -4,6 +4,24 @@
 
 BreakLab is a set of interactive mini apps for practising debugging in the browser. You reproduce a bug, write a regression test, fix the JavaScript, and review the patch.
 
+## Glossary
+
+- **Trace:** An ordered sequence of actions replayed against a lab from its initial state. Each action produces a state snapshot, allowing BreakLab to track how the application behaves at each step.
+
+- **Fixture:** An author-defined regression test stored in `labs/<lab-id>/fixtures.json`. It contains an action sequence, the full expected state snapshot after each action, and the recorded outcomes for the original implementation and candidate patches.
+
+**Accepted case:** A learner-created regression test from the Tester role. A case is accepted when the selected field's expected value differs from the original implementation and matches the reference implementation at the selected event. The selected event defaults to the final event in the trace, but the Tester can select another event for comparison.
+
+### Example: Vanishing cart
+
+In the Vanishing cart lab:
+
+1. **Trace:** Add two notebooks and reload the cart. This produces a three-action sequence.
+2. **Fixture:** The shipped `twice` fixture stores these actions and the expected state after each step. It records that the original implementation loses the notebooks after reloading.
+3. **Accepted case:** A learner can reproduce the same sequence, assert that the notebook quantity should be 2, and have the regression test accepted because the original produces 0 while the reference produces 2.
+
+*Note: A BreakLab replay trace is different from a Playwright `trace.zip`, which is used to debug browser tests.*
+
 ## Do I need to install anything to try it?
 
 No. The labs are designed to run in the browser. To work on the code locally, follow the setup steps in the README.
@@ -37,6 +55,10 @@ If the other browser already has different progress for a lab, you'll see **Repl
 A lab can't be restored if the backup was saved for a different revision of it.
 
 The backup file can contain your drafts, so check it before you share it.
+
+## I approved the right patch. Why is Reviewer still incomplete?
+
+Each patch needs its own review, and Reviewer is complete only when every patch has been reviewed correctly. For example, Coupon boundary has two patches. After your first correct review, the page shows "1 of 2 patches reviewed · 1 remaining". Select the other patch, check it against the test cases, choose a verdict and a reason, then press **Submit review**.
 
 ## Where can I get help?
 

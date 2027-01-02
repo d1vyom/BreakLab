@@ -5,6 +5,10 @@ import { catalog } from "../content";
 import { fresh, key, load, save } from ".";
 import {
   bookmarksKey,
+  createBookmarkExport,
+  mergeBookmarks,
+  previewBookmarkImport,
+  readBookmarkExport,
   loadBookmarks,
   parseBookmarks,
   toggleBookmark,
@@ -85,6 +89,94 @@ test("the hook retains bookmarks while storage fails and saves them on recovery"
     vi.restoreAllMocks();
     localStorage.clear();
     // Discard any session-only state if an assertion failed.
+    window.dispatchEvent(new StorageEvent("storage", { key: bookmarksKey }));
+    unmount();
+  }
+});
+
+test("bookmark exports contain only known lab IDs and have a separate format", () => {
+  const [a, b] = catalog;
+  const text = createBookmarkExport(catalog, [a.id, "missing-lab", b.id]);
+  expect(JSON.parse(text)).toEqual({
+    format: "breaklab-bookmarks",
+    version: 1,
+    bookmarks: [a.id, b.id],
+  });
+  expect(readBookmarkExport(text)).toEqual({
+    bookmarks: [a.id, b.id],
+    duplicates: 0,
+  });
+  expect(readBookmarkExport(createBookmarkExport(catalog, []))).toEqual({
+    bookmarks: [],
+    duplicates: 0,
+  });
+});
+
+test("preview deduplicates known and missing IDs without writing; merge preserves progress and recent bookmarks", () => {
+  const [a, b, c] = catalog;
+  toggleBookmark(a.id);
+  save({ ...fresh(b), visited: 1 });
+  const progress = localStorage.getItem(key(b));
+  const preview = readBookmarkExport(
+    JSON.stringify({
+      format: "breaklab-bookmarks",
+      version: 1,
+      bookmarks: [a.id, b.id, b.id, "missing-lab"],
+    }),
+  );
+  expect(preview.duplicates).toBe(1);
+  expect(
+    previewBookmarkImport(preview.bookmarks, catalog, loadBookmarks()).map(
+      (e) => e.state,
+    ),
+  ).toEqual(["existing", "new", "unavailable"]);
+  expect(loadBookmarks()).toEqual([a.id]);
+  toggleBookmark(c.id);
+  expect(mergeBookmarks(preview.bookmarks, catalog)).toEqual({
+    added: 1,
+    result: "saved",
+  });
+  expect(loadBookmarks()).toEqual([a.id, c.id, b.id]);
+  expect(localStorage.getItem(key(b))).toBe(progress);
+  expect(mergeBookmarks(preview.bookmarks, catalog).added).toBe(0);
+});
+
+test("invalid, oversized and progress files cannot be imported", () => {
+  const valid = {
+    format: "breaklab-bookmarks",
+    version: 1,
+    bookmarks: ["coupon-boundary"],
+  };
+  for (const value of [
+    { ...valid, version: 2 },
+    { ...valid, format: "breaklab-backup" },
+    { ...valid, labs: [] },
+    { ...valid, bookmarks: [42] },
+    { ...valid, bookmarks: ["INVALID"] },
+    { ...valid, bookmarks: Array(1001).fill("a") },
+  ])
+    expect(() => readBookmarkExport(JSON.stringify(value))).toThrow();
+  expect(() => readBookmarkExport("{")).toThrow();
+  expect(() => readBookmarkExport(" ".repeat(65537))).toThrow(/too large/);
+  expect(loadBookmarks()).toEqual([]);
+});
+
+test("merged bookmarks notify subscribers and report session-only storage", () => {
+  const { result, unmount } = renderHook(() => useBookmarks());
+  const lab = catalog[0];
+  try {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    act(() =>
+      expect(mergeBookmarks([lab.id], catalog)).toEqual({
+        added: 1,
+        result: "session-only",
+      }),
+    );
+    expect(result.current).toEqual([lab.id]);
+  } finally {
+    vi.restoreAllMocks();
     window.dispatchEvent(new StorageEvent("storage", { key: bookmarksKey }));
     unmount();
   }
