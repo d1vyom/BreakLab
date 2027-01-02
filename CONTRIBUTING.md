@@ -270,6 +270,52 @@ npm run find-divergence -- coupon-boundary --patch strict --traces 1000
 
 The command changes no files, fixtures or grades, and it exits with 0 when it finds a difference. Decide yourself whether the trace deserves a fixture. An empty report only covers the traces it tried, and it says so when the budget ends early.
 
+#### Example: start short, then widen
+
+Start with two steps for a quick first pass that is easy to check by hand. This run also sets a trace budget that is too small:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 5
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 5 traces of up to 2 steps
+- No difference from the reference in these traces.
+- Stopped at 5 traces, so longer traces were not all tried.
+```
+
+The `Stopped at` line means the search did not finish, even within two steps, so "No difference" covers only those five traces. Raise `--traces` until that line is gone:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 2 --traces 50
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 30 traces of up to 2 steps
+- No difference from the reference in these traces.
+```
+
+This search finished, but only up to two steps. A discount needs at least three (a qualifying subtotal, `SAVE10`, then `Apply`), so it says nothing about a granted discount. Raise `--steps` to reach longer behavior:
+
+```sh
+npm run find-divergence -- coupon-boundary --steps 4
+```
+
+```text
+Lab: coupon-boundary
+
+strict: 66 traces of up to 4 steps
+- No difference from the reference in these traces.
+```
+
+`--steps` limits how long a trace can be, and `--traces` limits how many are tried for each patch. If a longer search prints `Stopped at`, raise `--traces` (up to 2000). A difference found before a search stops is still worth checking.
+
+The report supplements fixture review and does not replace it. Even a finished search does not prove that a patch is correct.
+
 ### Count all items in a shop cart
 
 A shop view can also show the number of items in the whole cart. Add this field when the lesson is about a combined limit, which neither quantity shows alone:
