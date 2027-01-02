@@ -200,6 +200,7 @@ test("completed cart hands off to the first unfinished role in the next lab", as
     name: "Next lab · Coupon boundary",
   });
   await expect(next).toHaveAttribute("href", "#/lab/coupon-boundary/tester");
+  await expect(next).toHaveAccessibleDescription("Opens Tester");
   await expect(debrief.getByRole("link", { name: "Contribute" })).toHaveCount(
     0,
   );
@@ -209,6 +210,18 @@ test("completed cart hands off to the first unfinished role in the next lab", as
     page.getByRole("heading", { name: "Write a regression test" }),
   ).toBeVisible();
   await expect(page.getByText("1 of 4 roles complete")).toBeVisible();
+});
+
+test("completed cart describes Detective for an untouched next lab", async ({
+  page,
+}) => {
+  await completeCart(page);
+  const debrief = await expectCartDebrief(page);
+  const next = debrief.getByRole("link", {
+    name: "Next lab · Coupon boundary",
+  });
+  await expect(next).toHaveAttribute("href", "#/lab/coupon-boundary/detective");
+  await expect(next).toHaveAccessibleDescription("Opens Detective");
 });
 
 // Use each lab's own regression fixture and reviewed candidates for the remaining labs.

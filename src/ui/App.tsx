@@ -2,6 +2,7 @@ import { Guide, Header, Hero } from "./Home";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -587,6 +588,8 @@ function Debrief({ lab }: { lab: Lab }) {
   const p = load(lab),
     remaining = next(p),
     other = labs.find((l) => l !== lab && next(load(l))),
+    otherRole = other && next(load(other)),
+    nextLabHintId = useId(),
     accepted = p.accepted,
     field = accepted && lab.view.fields.find((f) => f.path === accepted.field),
     expected = accepted && expectation(lab, accepted);
@@ -650,11 +653,20 @@ function Debrief({ lab }: { lab: Lab }) {
           ))}
           <Credits lab={lab} />
           <div className={`${s.actions} ${s.printHidden}`}>
-            {other ? (
-              <a className={s.primary} href={link(other, next(load(other))!)}>
-                Next lab · {other.title}
-                <ArrowRight />
-              </a>
+            {other && otherRole ? (
+              <>
+                <a
+                  className={s.primary}
+                  href={link(other, otherRole)}
+                  aria-describedby={nextLabHintId}
+                >
+                  Next lab · {other.title}
+                  <ArrowRight />
+                </a>
+                <span id={nextLabHintId} className={s.sr}>
+                  Opens {title(otherRole)}
+                </span>
+              </>
             ) : (
               <a href="#/contribute">Contribute</a>
             )}
