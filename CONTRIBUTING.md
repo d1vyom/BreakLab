@@ -255,6 +255,34 @@ The copy has your ID, revision 1 and patches named `patch-1`, `patch-2` and so o
 
 Keep examples original, fictional and suitable for distribution under the [MIT license](LICENSE). Get permission before including anyone's public name and GitHub profile.
 
+### Link directly to a lab role or Debrief
+
+Every shipped lab has a stable ID: the lowercase folder name under `labs/`. You can link directly to any of its four roles or its Debrief using the app's hash route:
+
+```text
+https://breaklab-three.vercel.app/#/lab/<lab-id>/<role>
+https://breaklab-three.vercel.app/#/lab/<lab-id>/debrief
+```
+
+Replace `<lab-id>` with the lab folder ID and `<role>` with one of:
+
+- `detective`
+- `tester`
+- `developer`
+- `reviewer`
+
+For example, the shipped `vanishing-cart` lab has these direct links:
+
+- [Detective](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective)
+- [Tester](https://breaklab-three.vercel.app/#/lab/vanishing-cart/tester)
+- [Developer](https://breaklab-three.vercel.app/#/lab/vanishing-cart/developer)
+- [Reviewer](https://breaklab-three.vercel.app/#/lab/vanishing-cart/reviewer)
+- [Debrief](https://breaklab-three.vercel.app/#/lab/vanishing-cart/debrief)
+
+The Debrief route is available before all four roles are completed, but its contents remain locked. It shows a **Resume** link to the next incomplete role and the lab author's attribution. Once all four roles are completed, the Debrief displays the lesson explanation, accepted regression test (when available), reference implementation, and patch review.
+
+Use the lab's actual folder ID and one of the supported role names when sharing links. These links use the existing app routes; documentation does not require changes to router behavior.
+
 ### Optional additional credits
 
 `manifest.json` keeps one primary `author` and can add up to five additional people in an optional `credits` array. Leave `credits` out for single-author lessons. Each entry uses only these fields:
