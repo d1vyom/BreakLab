@@ -4,6 +4,7 @@ import { cart, catalog } from "../content";
 import {
   BACKUP_LIMIT_BYTES,
   createBackup,
+  createLocalCopy,
   fitsBackupLimit,
   hasProgress,
   readBackup,
@@ -71,6 +72,19 @@ test("a round trip brings back exactly the same progress", () => {
 test("only the chosen labs are in the file", () => {
   work();
   expect(JSON.parse(createBackup([cart])).labs).toHaveLength(1);
+});
+
+test("a local copy checks and writes the same saved record", () => {
+  expect(createLocalCopy(cart)).toBeNull();
+  work();
+  const file = createBackup([cart]);
+  const saved = JSON.stringify(load(cart));
+  // A second read would see a lab cleared in another tab.
+  vi.spyOn(Storage.prototype, "getItem")
+    .mockReturnValueOnce(saved)
+    .mockReturnValue(null);
+  expect(createLocalCopy(cart)).toBe(file);
+  expect(createLocalCopy(cart)).toBeNull();
 });
 
 test("the limit counts bytes and includes the last one", () => {

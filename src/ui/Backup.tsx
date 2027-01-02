@@ -3,6 +3,7 @@ import type { Lab } from "../content";
 import { load, roles, type Progress } from "../session";
 import {
   createBackup,
+  createLocalCopy,
   fitsBackupLimit,
   hasProgress,
   readBackup,
@@ -90,8 +91,16 @@ export function Backup({ labs }: { labs: Lab[] }) {
   const toggle = (ids: string[], id: string) =>
     ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
-  function download() {
-    const backup = new Blob([createBackup(selected)], {
+  function download(local?: Lab) {
+    const data = local ? createLocalCopy(local) : createBackup(selected);
+    if (data === null) {
+      setMessage("");
+      setError(
+        "Local progress for this lab is no longer available. Nothing was downloaded.",
+      );
+      return;
+    }
+    const backup = new Blob([data], {
       type: "application/json",
     });
     if (!fitsBackupLimit(backup)) {
@@ -104,11 +113,15 @@ export function Backup({ labs }: { labs: Lab[] }) {
     const url = URL.createObjectURL(backup);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "breaklab-backup.json";
+    link.download = local
+      ? `breaklab-${local.id}.json`
+      : "breaklab-backup.json";
     link.click();
     URL.revokeObjectURL(url);
     setError("");
-    setMessage("Backup of " + labCount(selected.length) + " created.");
+    setMessage(
+      "Backup of " + labCount(local ? 1 : selected.length) + " created.",
+    );
   }
 
   function preview(text: string) {
@@ -217,7 +230,11 @@ export function Backup({ labs }: { labs: Lab[] }) {
               </span>
             </label>
           ))}
-          <button type="button" onClick={download} disabled={!selected.length}>
+          <button
+            type="button"
+            onClick={() => download()}
+            disabled={!selected.length}
+          >
             Download backup
           </button>
         </fieldset>
@@ -270,6 +287,11 @@ export function Backup({ labs }: { labs: Lab[] }) {
                         </small>
                       )}
                     </div>
+                    {e.state === "conflict" && (
+                      <button type="button" onClick={() => download(e.lab)}>
+                        Download local copy of {e.lab.title}
+                      </button>
+                    )}
                   </div>
                 </div>
               );

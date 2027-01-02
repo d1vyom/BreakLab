@@ -17,6 +17,11 @@ async function draft(page: Page, text: string, lab = "vanishing-cart") {
     )
     .toBe(true);
   await page.goto("/#/labs");
+  await editSource(page, key, text);
+  await page.reload();
+}
+
+async function editSource(page: Page, key: string, text: string) {
   await page.evaluate(
     ({ key, text }) => {
       const k = Object.keys(localStorage).find((name) => name.startsWith(key))!;
@@ -26,8 +31,8 @@ async function draft(page: Page, text: string, lab = "vanishing-cart") {
     },
     { key, text },
   );
-  await page.reload();
 }
+
 async function backup(page: Page) {
   const downloading = page.waitForEvent("download");
   await section(page).getByRole("button", { name: "Download backup" }).click();
@@ -194,6 +199,83 @@ test("restore checkboxes use action and lab title as name and summaries as descr
     "Backup: 0 of 4 roles complete, edited code This browser: 0 of 4 roles complete, edited code. Replacing deletes it.",
   );
   await expect(replaceConflict).not.toBeChecked();
+});
+
+test("a conflict offers a separate copy of this browser's lab", async ({
+  page,
+}) => {
+  await draft(page, "keep this out", "coupon-boundary");
+  await draft(page, "from the backup");
+  const file = await backup(page);
+  await draft(page, "written here");
+
+  await open(page, file);
+  const preview = section(page).getByRole("group", {
+    name: "Labs in this backup",
+  });
+  const replace = preview.getByRole("checkbox", {
+    name: /^Replace Vanishing cart/,
+  });
+  const copy = preview.getByRole("button", {
+    name: "Download local copy of Vanishing cart",
+  });
+  await expect(
+    preview.getByRole("button", { name: /^Download local copy/ }),
+  ).toHaveCount(1);
+  await editSource(page, "breaklab:v1:vanishing-cart:", "after preview");
+  const before = await stored(page);
+  await replace.press("Space");
+  await replace.press("Tab");
+  await expect(copy).toBeFocused();
+  const downloading = page.waitForEvent("download");
+  await copy.press("Enter");
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("breaklab-vanishing-cart.json");
+  const saved = readFileSync(await download.path());
+  expect(JSON.parse(saved.toString()).labs).toEqual([
+    expect.objectContaining({
+      id: "vanishing-cart",
+      source: expect.stringContaining("after preview"),
+    }),
+  ]);
+  await expect(replace).toBeChecked();
+  await expect(
+    preview.getByRole("button", { name: "Restore 1 lab" }),
+  ).toBeEnabled();
+  expect(await stored(page)).toBe(before);
+
+  await open(page, saved);
+  await expect(preview).toContainText("1 lab is already the same");
+  await expect(copy).toHaveCount(0);
+});
+
+test("a cleared local draft is not exported as blank progress", async ({
+  page,
+}) => {
+  await draft(page, "incoming");
+  const file = await backup(page);
+  await draft(page, "local");
+  await open(page, file);
+  const copy = section(page).getByRole("button", {
+    name: "Download local copy of Vanishing cart",
+  });
+  await expect(copy).toBeVisible();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) =>
+      k.startsWith("breaklab:v1:vanishing-cart:"),
+    )!;
+    localStorage.removeItem(key);
+  });
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await copy.click();
+  await expect(section(page).getByRole("alert")).toContainText(
+    "Nothing was downloaded",
+  );
+  expect(downloads).toBe(0);
+  await expect(
+    section(page).getByRole("checkbox", { name: /^Replace/ }),
+  ).not.toBeChecked();
 });
 
 test("bulk selection applies only to the export list", async ({ page }) => {
