@@ -43,17 +43,22 @@ function setup() {
 }
 
 describe("failed pull request checks", () => {
-  it("mentions the author with the requested message", async () => {
-    const { api, comment } = setup();
-    await notify("workflow_run", { workflow_run: run }, api, merged);
-    expect(comment).toHaveBeenCalledOnce();
-    expect(comment.mock.calls[0][0]).toBe(42);
-    expect(comment.mock.calls[0][1]).toBe(
-      "@learner CI checks are failing, please fix them!\n\n" +
-        "[See the failed Checks run](https://github.com/d1vyom/BreakLab/actions/runs/100/attempts/1).\n\n" +
-        "<!-- breaklab-pr-notification:ci:head-1 -->",
-    );
-  });
+  it.each(["failure", "timed_out"])(
+    "mentions the author with the requested message for %s",
+    async (conclusion) => {
+      const { api, get, comment } = setup();
+      const current = { ...run, conclusion };
+      get.mockResolvedValueOnce({ workflow_runs: [current] });
+      await notify("workflow_run", { workflow_run: current }, api, merged);
+      expect(comment).toHaveBeenCalledOnce();
+      expect(comment.mock.calls[0][0]).toBe(42);
+      expect(comment.mock.calls[0][1]).toBe(
+        "@learner CI checks are failing, please fix them!\n\n" +
+          "[See the failed Checks run](https://github.com/d1vyom/BreakLab/actions/runs/100/attempts/1).\n\n" +
+          "<!-- breaklab-pr-notification:ci:head-1 -->",
+      );
+    },
+  );
 
   it("links the failed attempt after a rerun", async () => {
     const { api, get, comment } = setup();
