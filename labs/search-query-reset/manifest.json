@@ -1,0 +1,52 @@
+{
+  "id": "search-query-reset",
+  "revision": 1,
+  "title": "Search text resets on delivery",
+  "concept": "Preserving input state",
+  "report": "Delivering the last pending search shows the right result, but the search text suddenly clears itself.",
+  "difficulty": "Intermediate",
+  "author": {
+    "name": "indrajitkumar23541-a11y",
+    "url": "https://github.com/indrajitkumar23541-a11y"
+  },
+  "hints": [
+    "Search pine and deliver it. Notice both First result and Number of results look right.",
+    "Watch Search query instead of results when the final pending request resolves.",
+    "Delivery should never clear state.query when pending becomes empty; only Clear resets the query text."
+  ],
+  "causes": [
+    {
+      "id": "reset-on-empty",
+      "label": "Delivery clears the search text once no pending requests remain."
+    },
+    {
+      "id": "stale-result",
+      "label": "Delivery overwrites results with an older request."
+    },
+    {
+      "id": "wrong-count",
+      "label": "Delivery appends duplicate entries to results."
+    }
+  ],
+  "cause": "reset-on-empty",
+  "reasons": [
+    {
+      "id": "hardcoded-query",
+      "label": "It forces the search text to a hardcoded query instead of keeping state.query."
+    },
+    {
+      "id": "preserves-query",
+      "label": "It removes the resolved request while keeping the current search text and guarding against stale replies."
+    },
+    {
+      "id": "early-clear",
+      "label": "It clears the search text on every delivery, even while other requests remain pending."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["query"]
+  },
+  "example": "final",
+  "debrief": "A search result and its count can both be correct while the active search query is silently wiped. Asserting on the query text field catches that regression independently of result count. Keep state.query intact during deliver so only Clear resets the user's input, and never replace it with a hardcoded default query."
+}
