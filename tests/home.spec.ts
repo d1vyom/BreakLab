@@ -1009,6 +1009,57 @@ test("directory bookmarks persist, filter saved labs and survive clearing a lab"
   ).toBe(JSON.stringify(["coupon-boundary"]));
 });
 
+test("bookmark count follows known bookmarks independently of directory search", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "breaklab:bookmarks",
+      JSON.stringify(["unavailable-lab"]),
+    );
+  });
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const search = library.getByRole("searchbox", { name: "Search labs" });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const count = (value: number) =>
+    expect(saved).toHaveText(new RegExp(`Bookmarks\\s*\\(${value}\\)`));
+
+  await search.fill("Coupon boundary");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  await bookmark("Coupon boundary").click();
+  await count(1);
+
+  await search.fill("vanishing cart");
+  await expect(titles(page)).toHaveText(["Vanishing cart"]);
+  await count(1);
+  await bookmark("Vanishing cart").click();
+  await count(2);
+
+  await search.fill("no lab matches this");
+  await expect(titles(page)).toHaveCount(0);
+  await count(2);
+  await saved.click();
+  await count(2);
+
+  await search.fill("Coupon boundary");
+  await bookmark("Coupon boundary").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(1);
+  await search.fill("vanishing cart");
+  await bookmark("Vanishing cart").click();
+  await expect(titles(page)).toHaveCount(0);
+  await count(0);
+  await expect(saved).toHaveAccessibleDescription("(0)");
+  expect(
+    await page.evaluate(() => localStorage.getItem("breaklab:bookmarks")),
+  ).toBe(JSON.stringify(["unavailable-lab"]));
+});
+
 test("the Bookmarks filter shows an empty state before anything is saved", async ({
   page,
 }) => {
@@ -1022,6 +1073,38 @@ test("the Bookmarks filter shows an empty state before anything is saved", async
   ).toContainText("No labs match these filters.");
   await page.getByRole("button", { name: "Reset filters" }).click();
   await expect(titles(page)).toHaveCount(labCount);
+});
+
+test("removing a bookmark in the Bookmarks filter keeps keyboard focus", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const library = page.getByRole("region", { name: "Lab library" });
+  const saved = library.getByRole("button", { name: "Bookmarks", exact: true });
+  const bookmark = (title: string) =>
+    library.getByRole("button", { name: "Bookmark: " + title, exact: true });
+  const search = page.getByRole("searchbox", { name: "Search labs" });
+
+  await bookmark("Vanishing cart").click();
+  await bookmark("Coupon boundary").click();
+  await saved.click();
+  await expect(titles(page)).toHaveCount(2);
+
+  // The focused card leaves the page, so focus moves to the stable search box.
+  await bookmark("Vanishing cart").focus();
+  await page.keyboard.press("Enter");
+  await expect(titles(page)).toHaveText(["Coupon boundary"]);
+  await expect(search).toBeFocused();
+
+  // Control: when the card stays visible, focus stays on its bookmark button.
+  await saved.click();
+  await bookmark("Coupon boundary").focus();
+  await page.keyboard.press("Enter");
+  await expect(bookmark("Coupon boundary")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(bookmark("Coupon boundary")).toBeFocused();
 });
 
 test("bookmark-only filtering and title order survive opening a lab and going Back", async ({

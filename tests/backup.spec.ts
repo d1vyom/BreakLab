@@ -300,3 +300,51 @@ test("the preview summarizes usable, unavailable and already matching labs", asy
   expect(after).toContain("from the backup");
   expect(after).not.toContain("written here");
 });
+
+test("clearing one lab updates the backup export selection after revisiting the directory", async ({
+  page,
+}) => {
+  await draft(page, "cart draft", "vanishing-cart");
+  await draft(page, "coupon draft", "coupon-boundary");
+
+  const exports = section(page).getByRole("group", { name: "Labs to back up" });
+  const cartBox = exports.getByRole("checkbox", { name: /^Vanishing cart/ });
+  const couponBox = exports.getByRole("checkbox", {
+    name: /^Coupon boundary/,
+  });
+  await expect(exports.getByRole("checkbox")).toHaveCount(2);
+  await exports.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(cartBox).toBeChecked();
+  await expect(couponBox).toBeChecked();
+
+  await page
+    .getByRole("region", { name: "Lab library" })
+    .getByRole("link", { name: "Vanishing cart", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/lab\/vanishing-cart\//);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Clear lab data" }).click();
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Labs", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/labs$/);
+
+  await expect(exports.getByRole("checkbox")).toHaveCount(1);
+  await expect(cartBox).toHaveCount(0);
+  await expect(couponBox).toBeChecked();
+
+  await page.reload();
+  await expect(exports.getByRole("checkbox")).toHaveCount(1);
+  await expect(couponBox).toBeChecked();
+
+  const exported = JSON.parse((await backup(page)).toString());
+  await expect(section(page).getByRole("status")).toHaveText(
+    "Backup of 1 lab created.",
+  );
+  expect(exported.labs.map((lab: { id: string }) => lab.id)).toEqual([
+    "coupon-boundary",
+  ]);
+  expect(exported.labs[0].source).toContain("// coupon draft");
+});

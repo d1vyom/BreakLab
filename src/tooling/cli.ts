@@ -21,12 +21,17 @@ function parseArgs(args: string[]): {
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === "--json") format = "json";
-    else if (arg === "--format" || arg.startsWith("--format=")) {
+    if (arg === "--json") {
+      if (format === "markdown")
+        throw new Error(`--json and --format markdown cannot be used together. ${usage}`);
+      format = "json";
+    } else if (arg === "--format" || arg.startsWith("--format=")) {
       const value =
         arg === "--format" ? args[++index] : arg.slice("--format=".length);
       if (value !== "markdown")
         throw new Error(`--format requires markdown. ${usage}`);
+      if (format === "json")
+        throw new Error(`--json and --format markdown cannot be used together. ${usage}`);
       format = "markdown";
     } else if (arg === "--details") details = true;
     else if (arg === "--controls") controls = true;
