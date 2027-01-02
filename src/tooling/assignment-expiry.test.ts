@@ -145,6 +145,7 @@ describe("expiring idle self-assign claims", () => {
       released: 0,
       protected: 1,
     });
+    await expect(expireAssignments(api, now)).resolves.toMatchObject({ released: 0 });
     expect(api.unassign).not.toHaveBeenCalled();
     expect(api.reply).not.toHaveBeenCalled();
   });
