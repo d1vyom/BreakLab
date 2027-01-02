@@ -41,6 +41,7 @@ function sameSteps(a: Action[], b: Action[]) {
 export function Steps({
   lab,
   test,
+  accepted,
   edit,
   copy,
   example,
@@ -50,6 +51,7 @@ export function Steps({
 }: {
   lab: Lab;
   test: Assertion;
+  accepted?: Assertion | null;
   edit: (t: Assertion) => void;
   copy: Action[];
   example: Action[];
@@ -190,6 +192,29 @@ export function Steps({
         : null,
     );
   }
+  function restoreAccepted() {
+    if (!accepted) return;
+    try {
+      validateActions(lab, accepted.actions);
+    } catch (e) {
+      setWarning(
+        (e as Error).message +
+          ". Keep requests in order and deliver each only once after searching.",
+      );
+      return;
+    }
+    edit({
+      actions: accepted.actions.map((a) => ({ ...a })),
+      field: accepted.field,
+      value: accepted.value,
+      event: accepted.event,
+    });
+    setSelection(0);
+    setInsertAt(null);
+    setWarning("");
+    setImportStatus("");
+    setReplaced(null);
+  }
   // Any other change to the draft ends the offer, so an undo never loses newer work.
   const canUndo =
     replaced !== null &&
@@ -262,6 +287,11 @@ export function Steps({
         >
           Use replay
         </button>
+        {accepted && (
+          <button type="button" onClick={restoreAccepted}>
+            Restore accepted case
+          </button>
+        )}
         <input
           ref={importRef}
           type="file"
